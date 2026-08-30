@@ -1,0 +1,99 @@
+import { describe, expect, test } from 'bun:test';
+import type { TransportFetch } from '../transport/transport-types';
+import { announceDeploy } from './announce-deploy';
+
+const DEPLOY_URL = 'http://localhost:3000/deploy';
+
+describe('announceDeploy', () => {
+	test('POSTs { release, environment } with bearer auth', async () => {
+		const calls: { url: string; init?: RequestInit }[] = [];
+		const fetch: TransportFetch = async (input, init) => {
+			calls.push({ url: String(input), init });
+			return Response.json({ ok: true });
+		};
+
+		const result = await announceDeploy({
+			deployUrl: DEPLOY_URL,
+			projectApiKey: 'test-key',
+			release: 'abc123',
+			environment: 'production',
+			fetch,
+		});
+
+		expect(result).toBe('ok');
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.url).toBe(DEPLOY_URL);
+		expect(new Headers(calls[0]?.init?.headers).get('authorization')).toBe('Bearer test-key');
+		expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+			release: 'abc123',
+			environment: 'production',
+		});
+	});
+
+	test('skips when disabled or the environment is blank', async () => {
+		let called = 0;
+		const fetch: TransportFetch = async () => {
+			called += 1;
+			return Response.json({ ok: true });
+		};
+
+		expect(
+			await announceDeploy({
+				deployUrl: DEPLOY_URL,
+				projectApiKey: 'k',
+				environment: 'production',
+				release: 'abcdef0',
+				enabled: false,
+				fetch,
+			}),
+		).toBe('skipped');
+		expect(
+			await announceDeploy({
+				deployUrl: DEPLOY_URL,
+				projectApiKey: 'k',
+				environment: 'production',
+				release: '   ',
+				fetch,
+			}),
+		).toBe('ok');
+		expect(
+			await announceDeploy({
+				deployUrl: DEPLOY_URL,
+				projectApiKey: 'k',
+				environment: '  ',
+				release: 'abcdef0',
+				fetch,
+			}),
+		).toBe('skipped');
+		expect(called).toBe(1);
+	});
+
+	test('returns failed on network error without throwing', async () => {
+		const fetch: TransportFetch = async () => {
+			throw new Error('offline');
+		};
+
+		expect(
+			announceDeploy({
+				deployUrl: DEPLOY_URL,
+				projectApiKey: 'k',
+				release: 'abc',
+				environment: 'production',
+				fetch,
+			}),
+		).resolves.toBe('failed');
+	});
+
+	test('returns failed on non-OK response', async () => {
+		const fetch: TransportFetch = async () => new Response('nope', { status: 401 });
+		expect(
+			announceDeploy({
+				deployUrl: DEPLOY_URL,
+				projectApiKey: 'bad',
+				release: 'abc',
+				environment: 'production',
+				fetch,
+			}),
+		).resolves.toBe('failed');
+	});
+});

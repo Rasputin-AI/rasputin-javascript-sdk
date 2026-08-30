@@ -1,0 +1,10 @@
+{
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"types": ["bun-types"],
+		"noEmit": true,
+		"allowJs": true
+	},
+	"include": ["./captured-errors.ts", "./_gen/**/*.ts", "./sourcemap/**/*.ts"],
+	"exclude": ["./sourcemap/tsc-out/**", "./sourcemap/bun-out/**"]
+}

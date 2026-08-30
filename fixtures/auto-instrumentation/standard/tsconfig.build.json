@@ -1,0 +1,16 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"allowImportingTsExtensions": false,
+		"declaration": false,
+		"inlineSources": true,
+		"module": "ESNext",
+		"noEmit": false,
+		"outDir": "./dist/node",
+		"rootDir": "./src",
+		"sourceMap": true,
+		"target": "ES2022"
+	},
+	"include": ["./src/**/*.ts"],
+	"exclude": ["./dist/**"]
+}

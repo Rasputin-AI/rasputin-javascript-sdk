@@ -1,0 +1,5 @@
+Error: from-lib
+    at fromLib (file:///APP_ROOT/packages/sdk/core/fixtures/_gen/node_modules/fake-lib/index.js:2:8)
+    at throwFromLib (file:///APP_ROOT/packages/sdk/core/fixtures/_gen/sample.ts:17:2)
+    at capture (file:///APP_ROOT/packages/sdk/core/fixtures/_gen/capture-stacks.ts:12:9)
+    at file:///APP_ROOT/packages/sdk/core/fixtures/_gen/capture-stacks.ts:23:7

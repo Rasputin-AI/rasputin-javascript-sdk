@@ -1,0 +1,5 @@
+Error: named-boom
+    at namedThrow (/APP_ROOT/packages/sdk/core/fixtures/_gen/sample.ts:9:12)
+    at <anonymous> (/APP_ROOT/packages/sdk/core/fixtures/_gen/capture-stacks.ts:12:9)
+    at /APP_ROOT/packages/sdk/core/fixtures/_gen/capture-stacks.ts:20:7
+    at asyncModuleEvaluation (native:2)

@@ -1,0 +1,10 @@
+{
+	"extends": "../tsconfig.base.json",
+	"compilerOptions": {
+		"types": ["bun-types"],
+		"noEmit": true,
+		"skipLibCheck": true
+	},
+	"include": ["./harness/**/*.ts", "./scripts/**/*.ts"],
+	"exclude": ["./dist/**"]
+}

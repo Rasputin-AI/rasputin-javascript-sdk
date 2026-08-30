@@ -1,0 +1,10 @@
+/** Register Rasputin's application-source transformer before Bun loads the application entry point. */
+import { plugin } from 'bun';
+import { createRasputinBunPlugin } from '../auto-instrumentation/bun-plugin';
+import { sdkPackageScopeRootFrom } from '../auto-instrumentation/sdk-source-boundary';
+
+plugin(
+	createRasputinBunPlugin({
+		excludedRoots: [sdkPackageScopeRootFrom(import.meta.url)],
+	}),
+);

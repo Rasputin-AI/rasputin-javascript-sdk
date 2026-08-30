@@ -1,0 +1,16 @@
+node_modules
+
+**/*.tsbuildinfo
+dist/
+.rasputin/
+.env
+.turbo
+*.log
+.DS_Store
+
+.idea
+.vscode
+
+core/fixtures/sourcemap/tsc-out
+core/fixtures/sourcemap/bun-out
+core/fixtures/sourcemap/inline.js

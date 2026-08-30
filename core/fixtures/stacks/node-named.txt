@@ -1,0 +1,7 @@
+Error: named-boom
+    at namedThrow (file:///APP_ROOT/packages/sdk/core/fixtures/_gen/sample.ts:9:8)
+    at capture (file:///APP_ROOT/packages/sdk/core/fixtures/_gen/capture-stacks.ts:12:9)
+    at file:///APP_ROOT/packages/sdk/core/fixtures/_gen/capture-stacks.ts:20:7
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)

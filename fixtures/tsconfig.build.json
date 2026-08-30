@@ -1,0 +1,15 @@
+{
+	"compilerOptions": {
+		"target": "ES2022",
+		"module": "NodeNext",
+		"moduleResolution": "NodeNext",
+		"rootDir": "src",
+		"outDir": "dist/tsc-map",
+		"sourceMap": true,
+		"declaration": false,
+		"strict": true,
+		"skipLibCheck": true,
+		"noResolve": true
+	},
+	"include": ["src/**/*.ts", "vendor/rasputin-modules.d.ts"]
+}

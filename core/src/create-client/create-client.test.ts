@@ -1,0 +1,250 @@
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import * as detectReleaseModule from '../detect-release/detect-release';
+import { repoRootFrom } from '../repo-root/repo-root-from';
+import { resetRepoRootSetupWarnings } from '../repo-root/warn-repo-root-setup';
+import type { TransportFetch } from '../transport/transport-types';
+import { createClient, resetSourceMapWarnings } from './create-client';
+import type { CreateClientHooks, RasputinOptions } from './create-client-types';
+import { DEFAULT_API_URL } from './resolve-endpoint-urls';
+
+const LOCAL_API = 'http://localhost:3000';
+const INGEST_URL = `${LOCAL_API}/ingest`;
+
+type Captured = { url: string; body: unknown };
+
+const recordingFetch = (): { fetch: TransportFetch; received: Captured[] } => {
+	const received: Captured[] = [];
+	const fetch: TransportFetch = async (input, init) => {
+		received.push({
+			url: String(input),
+			body: init?.body ? JSON.parse(String(init.body)) : null,
+		});
+		return Response.json({ ok: true });
+	};
+	return { fetch, received };
+};
+
+describe('createClient', () => {
+	const clients: ReturnType<typeof createClient>[] = [];
+
+	afterEach(async () => {
+		resetRepoRootSetupWarnings();
+		while (clients.length) {
+			await clients.pop()?.close();
+		}
+	});
+
+	type ClientOverrides = {
+		projectApiKey?: string;
+		environment?: string;
+		release?: string;
+		enabled?: boolean;
+		apiUrl?: string;
+		repoRoot?: string;
+		moduleUrl?: string;
+	};
+
+	const clientOptions = (overrides: ClientOverrides = {}): RasputinOptions => {
+		const shared = {
+			projectApiKey: overrides.projectApiKey ?? 'test-key',
+			environment: overrides.environment ?? 'test',
+			release: overrides.release ?? 'abcdef0',
+			...('apiUrl' in overrides ? { apiUrl: overrides.apiUrl } : { apiUrl: LOCAL_API }),
+			...('enabled' in overrides ? { enabled: overrides.enabled } : {}),
+		};
+
+		if (overrides.repoRoot) {
+			return {
+				...shared,
+				repoRoot: overrides.repoRoot,
+				...(overrides.moduleUrl ? { moduleUrl: overrides.moduleUrl } : {}),
+			};
+		}
+
+		return {
+			...shared,
+			moduleUrl: overrides.moduleUrl ?? import.meta.url,
+		};
+	};
+
+	const client = (overrides: ClientOverrides = {}, hooks: CreateClientHooks = {}) => {
+		const created = createClient(clientOptions(overrides), {
+			announceDeploy: false,
+			installTransportSignalHandlers: false,
+			...hooks,
+		});
+		clients.push(created);
+		return created;
+	};
+
+	test('captureException enqueues an event that flush POSTs to ingest', async () => {
+		const { fetch, received } = recordingFetch();
+		const rasputin = client({}, { fetch });
+
+		rasputin.captureException(new TypeError('boom'));
+		await rasputin.flush(5_000);
+
+		const ingest = received.find((item) => item.url === INGEST_URL);
+		expect(ingest).toBeDefined();
+		const body = ingest?.body as { events: { type: string; message: string }[] };
+		expect(body.events).toHaveLength(1);
+		expect(body.events[0]).toMatchObject({ type: 'TypeError', message: 'boom' });
+	});
+
+	test('sends runtime state atomically with its error occurrence', async () => {
+		const { fetch, received } = recordingFetch();
+		const rasputin = client({}, { fetch });
+		const runtimeState = {
+			version: 2 as const,
+			executionId: 'exec-atomic',
+			startedAt: '2026-08-25T10:00:00.000Z',
+			durationMs: 7,
+			execution: { kind: 'custom' as const, name: 'import' },
+			functions: [],
+			events: [],
+		};
+
+		rasputin.captureException(new Error('import failed'), { runtimeState });
+		await rasputin.flush(5_000);
+
+		const ingest = received.find((item) => item.url === INGEST_URL);
+		const body = ingest?.body as { events: { message: string; runtime_state?: unknown }[] };
+		expect(body.events).toHaveLength(1);
+		expect(body.events[0]).toEqual(
+			expect.objectContaining({ message: 'import failed', runtime_state: runtimeState }),
+		);
+	});
+
+	test('suppressed summaries share flush-time stack_frames with the exemplar', async () => {
+		const { fetch, received } = recordingFetch();
+		const rasputin = client({}, { fetch });
+		const err = new TypeError('burst');
+
+		for (let i = 0; i < 6; i++) rasputin.captureException(err);
+		await rasputin.flush(5_000);
+
+		const ingest = received.find((item) => item.url === INGEST_URL);
+		const body = ingest?.body as {
+			events: { type: string; stack_frames: unknown[] }[];
+			summaries: { count: number; stack_frames: unknown[] }[];
+		};
+		expect(body.events).toHaveLength(5);
+		expect(body.summaries).toHaveLength(1);
+		expect(body.summaries[0]?.count).toBe(1);
+		expect(body.summaries[0]?.stack_frames).toEqual(body.events[0]?.stack_frames);
+	});
+
+	test('does not send when release cannot be detected', async () => {
+		const detectSpy = spyOn(detectReleaseModule, 'detectRelease').mockReturnValue(undefined);
+		const { fetch, received } = recordingFetch();
+
+		try {
+			const rasputin = client({ release: '' }, { fetch });
+			rasputin.captureException(new Error('nope'));
+			await rasputin.flush(5_000);
+			expect(received).toHaveLength(0);
+		} finally {
+			detectSpy.mockRestore();
+		}
+	});
+
+	test('disabled client does not send', async () => {
+		const { fetch, received } = recordingFetch();
+		const rasputin = client({ enabled: false }, { fetch });
+		rasputin.captureException(new Error('nope'));
+		await rasputin.flush();
+		expect(received).toHaveLength(0);
+	});
+
+	test('captureException never throws on bad input', () => {
+		const rasputin = client({}, { fetch: recordingFetch().fetch });
+		expect(() => rasputin.captureException(undefined)).not.toThrow();
+		expect(() => rasputin.captureException('string throw')).not.toThrow();
+	});
+
+	test('announces deploy on init when enabled', async () => {
+		const { fetch, received } = recordingFetch();
+		client({ release: 'aaaaaaa' }, { fetch, announceDeploy: true });
+		await Bun.sleep(20);
+		expect(received.some((item) => item.url.endsWith('/deploy'))).toBe(true);
+	});
+
+	test('defaults to the production API origin', async () => {
+		const { fetch, received } = recordingFetch();
+		client({ apiUrl: undefined }, { fetch, announceDeploy: true });
+		await Bun.sleep(20);
+		expect(received.some((item) => item.url.startsWith(DEFAULT_API_URL))).toBe(true);
+	});
+
+	test('warns once when generated frames have no source map', async () => {
+		resetSourceMapWarnings();
+		const warns: string[] = [];
+		const warnSpy = spyOn(console, 'warn').mockImplementation((message: string) => {
+			warns.push(String(message));
+		});
+
+		const err = new Error('no-map');
+		err.stack = 'Error: no-map\n    at throwProbe (file:///tmp/dist/index.js:2:8)';
+
+		try {
+			const { fetch } = recordingFetch();
+			const rasputin = client({}, { fetch });
+			rasputin.captureException(err);
+			rasputin.captureException(err);
+			await rasputin.flush(5_000);
+			expect(warns.filter((line) => line.includes('source map'))).toHaveLength(1);
+		} finally {
+			warnSpy.mockRestore();
+		}
+	});
+
+	test('flush to unreachable API does not throw', () => {
+		const rasputin = client({ apiUrl: 'http://127.0.0.1:1' }, { announceDeploy: false });
+		expect(() => rasputin.captureException(new Error('probe'))).not.toThrow();
+		expect(rasputin.flush(500)).resolves.toBeUndefined();
+	});
+
+	test('sends when only repoRoot is set', async () => {
+		const { fetch, received } = recordingFetch();
+		const rasputin = client({ repoRoot: repoRootFrom(import.meta.url) }, { fetch });
+		rasputin.captureException(new TypeError('boom'));
+		await rasputin.flush(5_000);
+		expect(received.some((item) => item.url === INGEST_URL)).toBe(true);
+	});
+
+	test('captures without filesystem root hints', async () => {
+		resetRepoRootSetupWarnings();
+		const warns: string[] = [];
+		const warnSpy = spyOn(console, 'warn').mockImplementation((message: string) => {
+			warns.push(String(message));
+		});
+		const { fetch, received } = recordingFetch();
+
+		try {
+			const rasputin = client({ moduleUrl: '   ' }, { fetch });
+			rasputin.captureException(new Error('nope'));
+			await rasputin.flush(5_000);
+			expect(received.some((item) => item.url === INGEST_URL)).toBe(true);
+			expect(warns.some((line) => line.includes("we don't know where your project is"))).toBe(
+				false,
+			);
+		} finally {
+			warnSpy.mockRestore();
+		}
+	});
+
+	test('warns when repoRoot looks like build output', () => {
+		resetRepoRootSetupWarnings();
+		const warns: string[] = [];
+		const warnSpy = spyOn(console, 'warn').mockImplementation((message: string) => {
+			warns.push(String(message));
+		});
+
+		try {
+			client({ repoRoot: '/app/dist' }, { fetch: recordingFetch().fetch });
+			expect(warns.some((line) => line.includes('looks like a build folder'))).toBe(true);
+		} finally {
+			warnSpy.mockRestore();
+		}
+	});
+});

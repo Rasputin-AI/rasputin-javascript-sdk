@@ -1,0 +1,8 @@
+{
+	"name": "@rasputin-ai/pack-smoke",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "bun test smoke.test.ts"
+	}
+}

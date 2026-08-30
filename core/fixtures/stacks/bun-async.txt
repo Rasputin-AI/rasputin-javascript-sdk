@@ -1,0 +1,3 @@
+Error: async-boom
+    at asyncThrow (/APP_ROOT/packages/sdk/core/fixtures/_gen/sample.ts:5:12)
+    at async <anonymous> (/APP_ROOT/packages/sdk/core/fixtures/_gen/capture-stacks.ts:12:9)

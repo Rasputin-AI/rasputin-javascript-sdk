@@ -1,0 +1,8 @@
+{
+	"compilerOptions": {
+		"types": [],
+		"noEmit": true,
+		"skipLibCheck": true
+	},
+	"include": ["./*.d.ts"]
+}

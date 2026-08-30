@@ -1,0 +1,11 @@
+{
+	"extends": "../tsconfig.base.json",
+	"compilerOptions": {
+		"paths": {
+			"@rasputin-ai/core": ["../core/src/index.ts"]
+		},
+		"types": ["bun-types"]
+	},
+	"include": ["./src/**/*.ts", "./benchmarks/**/*.ts"],
+	"exclude": ["./dist/**"]
+}

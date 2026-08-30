@@ -1,0 +1,49 @@
+name: SDK Publish
+
+on:
+  push:
+    tags:
+      - sdk-v*
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: SDK tag to publish (e.g. sdk-v0.1.3)
+        required: true
+
+concurrency:
+  group: sdk-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - run: bun install --frozen-lockfile
+
+      - name: Verify tag matches package version
+        run: bun scripts/verify-tag-version.ts "${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+
+      - run: bun run version:check
+      - run: bun run test:ci
+      - run: bun run fixtures
+      - run: bun run auto-instrumentation-fixtures
+      - run: bun run pack-smoke
+      - run: bun run pack-check
+
+      - name: Publish to npm
+        run: bun scripts/publish-packages.ts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

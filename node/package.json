@@ -1,0 +1,48 @@
+{
+	"name": "@rasputin-ai/node",
+	"version": "0.4.0",
+	"description": "Official Rasputin AI SDK for Node and Bun.",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./instrument/bun": {
+			"types": "./dist/instrument/bun.d.ts",
+			"import": "./dist/instrument/bun.js",
+			"default": "./dist/instrument/bun.js"
+		},
+		"./instrument/node": {
+			"types": "./dist/instrument/node.d.ts",
+			"import": "./dist/instrument/node.js",
+			"default": "./dist/instrument/node.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "bun ../scripts/build-package.ts .",
+		"prepublishOnly": "npm run build && bun ../scripts/check-lockstep-versions.ts",
+		"pack:check": "npm run build && npm pack --dry-run",
+		"typecheck": "bun ../scripts/build-package.ts ../core && bun ../scripts/generate-sdk-meta.ts . && bunx tsc --noEmit",
+		"lint": "biome check .",
+		"test": "bun test"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"dependencies": {
+		"@jridgewell/trace-mapping": "0.3.31",
+		"@rasputin-ai/core": "0.4.0",
+		"typescript": "5"
+	},
+	"devDependencies": {
+		"@rasputin-ai/core": "workspace:*",
+		"@types/bun": "latest",
+		"@types/node": "22.13.10",
+		"esbuild": "0.25.12"
+	}
+}

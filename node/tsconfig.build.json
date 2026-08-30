@@ -1,0 +1,16 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"rootDir": "./src",
+		"outDir": "./dist",
+		"declaration": true,
+		"declarationMap": true,
+		"emitDeclarationOnly": true,
+		"noEmit": false,
+		"paths": {
+			"@rasputin-ai/core": ["../core/dist/index.d.ts"]
+		},
+		"types": ["node"]
+	},
+	"include": ["./src/index.ts", "./src/instrument/**/*.ts"]
+}

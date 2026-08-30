@@ -1,0 +1,59 @@
+# @rasputin-ai/core
+
+## 0.4.0
+
+### Minor Changes
+
+- 0bf6131: Identify instrumented sources from the nearest `package.json` (`packageName` + package-relative path) instead of deploy filesystem paths. Manifest uploads are schema version 2, verified server-side against the exact Git release, and return a `verification` result with unresolved mappings and candidate paths.
+
+  Add `sourceRoot` and `sourceRoots` for monorepos where the same relative path exists in more than one package. `repoRoot` and `moduleUrl` remain optional helpers for normalizing stack trace display only.
+
+  Add `verifyConfiguration()` on Node and Elysia clients to check source mapping after startup. Print a one-time configuration report when the instrumentation manifest uploads; set `logSuccess: false` to silence successful reports while keeping failure warnings.
+
+## 0.3.0
+
+### Minor Changes
+
+- 14e1def: Add bounded error runtime state, generic execution boundaries, automatic Elysia HTTP scoping, and SDK-owned Bun and Node source instrumentation for application function arguments, returns, throws, nesting, and duration. Repeated successful calls are sampled and represented by source-addressable aggregate events while throwing calls remain fully captured. Repo-relative file, directory, glob, and regular-expression exclusions can omit noisy source subtrees before values are serialized. Successful execution state is discarded and request bodies are never consumed.
+
+### Patch Changes
+
+- 9021126: Keep oversized JSON error messages valid JSON when truncating to the 8KB ingest cap. Dropped array items and object keys record the original count; truncated strings end with an ellipsis.
+- 4ee636a: Require `release` on `RasputinOptions`, ingest events, summaries, and deploy announcements. Every captured error must be tied to a git commit SHA — pass `release: process.env.RASPUTIN_RELEASE!` at init. If no valid release can be resolved, the client stays inert and does not send events.
+- d02cfb3: Send a deploy announcement when release detection fails so Rasputin can warn that error capture is disabled until a commit SHA is configured.
+
+## 0.2.0
+
+### Minor Changes
+
+- 7a1c752: `RasputinInit` now requires `moduleUrl` or `repoRoot` so error file paths match your source. You'll get a warning if the folder looks like compiled output (`dist`, `build`, `out`, `.next`, `coverage`).
+
+### Patch Changes
+
+- 93ce0ca: Updated import for test file
+- cd1e154: Burst grouping now follows the same identity axes as server fingerprints (type, code, and top frames as path:function). Summaries remap stacks at send so counts land on the exemplar group, ingest retries reuse an idempotency key, and SIGTERM waits for the last flush before the process can exit.
+- 8927179: Release detection now prefers `RASPUTIN_RELEASE`, accepts only git SHAs (7–40 hex), falls back to `.git` HEAD when env vars are missing, and documents `release: process.env.RASPUTIN_RELEASE` in init examples.
+
+## 0.1.4
+
+### Patch Changes
+
+- 7206511: Fix Bun module resolution by removing unpublished src export paths from published packages.
+
+## 0.1.3
+
+### Patch Changes
+
+- 822bba3: Added README.md files for packages
+
+## 0.1.2
+
+### Patch Changes
+
+- 44af7bb: Point default apiUrl at https://rasputin-api.fly.dev for ingest and deploy announcements.
+
+## 0.1.1
+
+### Patch Changes
+
+- Add automated SDK releases and publish under the @rasputin-ai npm scope.

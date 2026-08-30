@@ -6,7 +6,7 @@ Most apps install **`@rasputin-ai/node`** (or **`@rasputin-ai/elysia`**). Start 
 
 **Lockstep versioning:** `@rasputin-ai/core`, `@rasputin-ai/node`, and `@rasputin-ai/elysia` always share the **same version** (e.g. all `0.1.0`). `node` and `elysia` pin exact matching versions of their SDK dependencies — never `^` ranges. One release number across the board.
 
-**Changelog:** `packages/sdk/CHANGELOG.md` (copied from `@rasputin-ai/core` on each release).
+**Changelog:** `CHANGELOG.md` (copied from `@rasputin-ai/core` on each release).
 
 ---
 
@@ -36,7 +36,7 @@ bun changeset
 
 Select `@rasputin-ai/core` (or any SDK package — they version together). Write a short summary for consumers.
 
-Internal app changes use [Conventional Commits](../../CONTRIBUTING.md) and root `CHANGELOG.md` (release-please) — no changeset needed.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ### 2. Merge to `main`
 
@@ -53,8 +53,8 @@ Set the `NPM_TOKEN` repository secret (npm access token with publish rights for 
 ```bash
 bun run validate
 bun test
-bun run sdk:pack-smoke
-bun run sdk:pack-check
+bun run pack-smoke
+bun run pack-check
 ```
 
 ### Manual fallback
@@ -62,7 +62,7 @@ bun run sdk:pack-check
 Emergency version bump (bypasses Changesets):
 
 ```bash
-cd packages/sdk && bun run version:patch
+bun run version:patch
 git tag sdk-v0.1.1 && git push origin sdk-v0.1.1
 ```
 
@@ -72,8 +72,8 @@ git tag sdk-v0.1.1 && git push origin sdk-v0.1.1
 
 **On every PR / push to `main`:** `bun run validate` and `bun test` (fixture harness excluded from the root suite).
 
-**When `packages/sdk/**` changes:** include a changeset, run `sdk:pack-smoke`, and the **SDK fixtures** workflow (Node 20/22/24 × Bun 1.2/1.3).
+**When published packages change:** include a changeset, run `pack-smoke`, and the **SDK fixtures** workflow (Node 20/22/24 × Bun 1.2/1.3).
 
-**Local fixture matrix:** `bun run sdk:fixtures` (builds `packages/sdk/fixtures/dist/` then runs the harness).
+**Local fixture matrix:** `bun run fixtures` (builds `fixtures/dist/` then runs the harness).
 
 **On `sdk-v*` tags:** npm publish pipeline.

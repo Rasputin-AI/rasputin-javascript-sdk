@@ -1,0 +1,4 @@
+Error: anon-boom
+    at anonThrow (file:///APP_ROOT/packages/sdk/core/fixtures/_gen/sample.ts:13:8)
+    at capture (file:///APP_ROOT/packages/sdk/core/fixtures/_gen/capture-stacks.ts:12:9)
+    at file:///APP_ROOT/packages/sdk/core/fixtures/_gen/capture-stacks.ts:21:7
