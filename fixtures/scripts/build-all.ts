@@ -82,6 +82,8 @@ rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
 await buildVendorSdk();
+// bun-native must resolve a consumer-style install. This deletes the workspace
+// links; auto-instrumentation runs `bun install` first to put them back.
 installVendorModules(fixtureRoot);
 
 await $`bun build ${join(fixtureRoot, 'src/index.ts')} --target=bun --outdir ${join(dist, 'bun-nomap')}`.cwd(
