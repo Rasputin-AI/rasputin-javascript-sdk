@@ -5,7 +5,7 @@
 			"@rasputin-ai/core": ["../core/src/index.ts"],
 			"@rasputin-ai/node": ["../node/src/index.ts"]
 		},
-		"types": ["bun-types"]
+		"types": ["bun"]
 	},
 	"include": ["./src/**/*.ts", "./benchmarks/**/*.ts"],
 	"exclude": ["./dist/**"]

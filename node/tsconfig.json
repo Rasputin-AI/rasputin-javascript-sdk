@@ -4,7 +4,7 @@
 		"paths": {
 			"@rasputin-ai/core": ["../core/src/index.ts"]
 		},
-		"types": ["bun-types"]
+		"types": ["bun"]
 	},
 	"include": ["./src/**/*.ts", "./benchmarks/**/*.ts"],
 	"exclude": ["./dist/**"]

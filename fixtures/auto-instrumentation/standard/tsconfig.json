@@ -2,7 +2,7 @@
 	"extends": "../../../tsconfig.base.json",
 	"compilerOptions": {
 		"experimentalDecorators": false,
-		"types": ["bun-types"]
+		"types": ["bun"]
 	},
 	"include": ["./src/**/*.ts"]
 }
