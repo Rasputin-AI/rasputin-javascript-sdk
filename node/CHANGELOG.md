@@ -1,5 +1,12 @@
 # @rasputin-ai/node
 
+## 0.4.1
+
+### Patch Changes
+
+- 68b0b45: Add cumulative inline timing stats to `getStats().recorder`: `measuredExecutions`, `totalInlineWallTimeMs`, and `maxInlineWallTimeMs`.
+  - @rasputin-ai/core@0.4.1
+
 ## 0.4.0
 
 ### Patch Changes
