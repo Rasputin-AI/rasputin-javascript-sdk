@@ -10,5 +10,5 @@
 		"version": false,
 		"tag": false
 	},
-	"ignore": ["@rasputin-ai/fixtures", "@rasputin-ai/pack-smoke", "@rasputin-ai/sdk"]
+	"ignore": ["@rasputin-ai/fixtures", "@rasputin-ai/pack-smoke"]
 }
