@@ -394,4 +394,54 @@ describe('execution recorder', () => {
 			activeEstimatedBytes: 0,
 		});
 	});
+
+	test('accumulates inline timing stats for successful, thrown, and concurrent executions', async () => {
+		const execution = createExecutionRecorder({ enabled: true });
+		const traced = execution.trace('src/stats.ts:work', async (delayMs: number) => {
+			if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+			if (delayMs < 0) throw new Error('failed');
+		});
+		const fail = execution.trace('src/stats.ts:fail', () => {
+			throw new Error('failed');
+		});
+
+		await execution.run({ kind: 'job', name: 'success' }, () => traced(0));
+		try {
+			execution.run({ kind: 'job', name: 'failure' }, () => fail());
+		} catch {
+			// The escaped application error is expected.
+		}
+
+		const beforeConcurrent = execution.getStats();
+		await Promise.all([
+			execution.run({ kind: 'job', name: 'concurrent-a' }, () => traced(5)),
+			execution.run({ kind: 'job', name: 'concurrent-b' }, () => traced(1)),
+		]);
+		const afterConcurrent = execution.getStats();
+
+		expect(beforeConcurrent.measuredExecutions).toBe(2);
+		expect(beforeConcurrent.totalInlineWallTimeMs).toBeGreaterThan(0);
+		expect(beforeConcurrent.maxInlineWallTimeMs).toBeGreaterThan(0);
+		expect(beforeConcurrent.maxInlineWallTimeMs).toBeLessThanOrEqual(
+			beforeConcurrent.totalInlineWallTimeMs,
+		);
+
+		expect(afterConcurrent.measuredExecutions).toBe(4);
+		expect(afterConcurrent.totalInlineWallTimeMs).toBeGreaterThan(
+			beforeConcurrent.totalInlineWallTimeMs,
+		);
+		expect(afterConcurrent.maxInlineWallTimeMs).toBeGreaterThanOrEqual(
+			beforeConcurrent.maxInlineWallTimeMs,
+		);
+	});
+
+	test('does not count inline timing for runFunction outside an active execution', () => {
+		const execution = createExecutionRecorder({ enabled: true });
+		execution.runFunction('src/math.ts:add', [1, 2], () => 3);
+		expect(execution.getStats()).toMatchObject({
+			measuredExecutions: 0,
+			totalInlineWallTimeMs: 0,
+			maxInlineWallTimeMs: 0,
+		});
+	});
 });

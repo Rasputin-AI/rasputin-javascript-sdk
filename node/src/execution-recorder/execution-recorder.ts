@@ -194,6 +194,9 @@ const noOpExecution: RasputinExecution = {
 		valuesDroppedByMemoryBudget: 0,
 		eventsDroppedByMemoryBudget: 0,
 		partialErrorSnapshots: 0,
+		measuredExecutions: 0,
+		totalInlineWallTimeMs: 0,
+		maxInlineWallTimeMs: 0,
 	}),
 };
 
@@ -237,6 +240,17 @@ export const createExecutionRecorder = (
 		activeExecutions: 0,
 		peakActiveExecutions: 0,
 		partialErrorSnapshots: 0,
+		measuredExecutions: 0,
+		totalInlineWallTimeMs: 0,
+		maxInlineWallTimeMs: 0,
+	};
+
+	const recordInlineTiming = (recording: ActiveExecution) => {
+		const inlineWallTimeMs = roundedMilliseconds(recording.inlineRecorderTimeNs);
+		stats.measuredExecutions++;
+		stats.totalInlineWallTimeMs =
+			Math.round((stats.totalInlineWallTimeMs + inlineWallTimeMs) * 10_000) / 10_000;
+		stats.maxInlineWallTimeMs = Math.max(stats.maxInlineWallTimeMs, inlineWallTimeMs);
 	};
 
 	const captureValue = (recording: ActiveExecution, value: unknown): unknown =>
@@ -434,6 +448,7 @@ export const createExecutionRecorder = (
 		if (!recording.hasError) stats.successfulExecutionsDiscarded++;
 		recording.finishedAtNs = process.hrtime.bigint();
 		addRecorderTime(recording, recording.finishedAtNs - recorderStartedAtNs);
+		recordInlineTiming(recording);
 	};
 
 	const createScope: RasputinExecution['createScope'] = (metadata) => {

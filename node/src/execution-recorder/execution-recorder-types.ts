@@ -69,6 +69,9 @@ export type ExecutionRecorderStats = {
 	valuesDroppedByMemoryBudget: number;
 	eventsDroppedByMemoryBudget: number;
 	partialErrorSnapshots: number;
+	measuredExecutions: number;
+	totalInlineWallTimeMs: number;
+	maxInlineWallTimeMs: number;
 };
 
 export type ExecutionScope = {
