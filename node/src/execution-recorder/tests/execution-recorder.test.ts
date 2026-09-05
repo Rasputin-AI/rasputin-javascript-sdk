@@ -444,4 +444,28 @@ describe('execution recorder', () => {
 			maxInlineWallTimeMs: 0,
 		});
 	});
+
+	test('reports recorder work factors without counting calls outside a scope', () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxCapturedCallsPerFunction: 1,
+		});
+		const increment = execution.trace('src/stats.ts:increment', (value: number) => value + 1);
+
+		increment(0);
+		execution.run({ kind: 'job', name: 'work-factors' }, () => {
+			increment(1);
+			increment(2);
+		});
+
+		expect(execution.getStats()).toMatchObject({
+			functionCallsObserved: 2,
+			functionCallsCaptured: 1,
+			functionCallsExcluded: 0,
+			repeatedCallsSuppressed: 1,
+			serializedValues: 2,
+			serializedValueNodes: 2,
+		});
+		expect(execution.getStats().serializedValueBytes).toBeGreaterThan(0);
+	});
 });

@@ -7,7 +7,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { type RuntimeFunctionDefinition, runtimeFunctionId } from '@rasputin-ai/core';
 
-import { CallAwareEventBuffer } from './call-aware-event-buffer';
+import {
+	CallAwareEventBuffer,
+	type CompactSuppression,
+	isSuppressionPlaceholder,
+} from './call-aware-event-buffer';
 import type {
 	ExecutionEvent,
 	ExecutionFunctionCallsSuppressedEvent,
@@ -17,13 +21,24 @@ import type {
 	ExecutionState,
 	RasputinExecution,
 } from './execution-recorder-types';
+import {
+	definitionFromEncodedPlan,
+	type EncodedFunctionPlan,
+	estimatedCallBytesFor,
+	type PreparedFunctionPlan,
+} from './function-plan';
 import { type RecorderMemoryAllocation, RecorderMemoryBudget } from './recorder-memory-budget';
-import { safeSerialize, safeSerializeWithBytes } from './safe-serialize';
+import { createSafeSerializer } from './safe-serialize';
 import { createSourceExclusionMatcher } from './source-exclusions';
 
 type RepeatedCallGroup = {
 	observedCalls: number;
-	summary?: ExecutionFunctionCallsSuppressedEvent;
+	suppressed?: CompactSuppression;
+};
+
+type RepeatedCallPlanSlot = {
+	root?: RepeatedCallGroup;
+	byParent?: Map<number, RepeatedCallGroup>;
 };
 
 type ActiveExecution = {
@@ -34,7 +49,7 @@ type ActiveExecution = {
 	execution: ExecutionMetadata;
 	events: CallAwareEventBuffer;
 	functions: Map<string, RuntimeFunctionDefinition>;
-	repeatedCalls: Map<string, Map<number | undefined, RepeatedCallGroup>>;
+	repeatedCalls: Array<RepeatedCallPlanSlot | undefined>;
 	capturedErrors: WeakMap<object, number>;
 	nextCallId: number;
 	finished: boolean;
@@ -170,6 +185,31 @@ const observeRecordedCallback = <T>(
 	return result;
 };
 
+const emptyStats = {
+	functionCallsObserved: 0,
+	functionCallsCaptured: 0,
+	functionCallsExcluded: 0,
+	serializedValues: 0,
+	serializedValueNodes: 0,
+	serializedValueBytes: 0,
+	errorSnapshots: 0,
+	successfulExecutionsDiscarded: 0,
+	truncatedEvents: 0,
+	repeatedCallsSuppressed: 0,
+	activeExecutions: 0,
+	peakActiveExecutions: 0,
+	memoryPressureExecutions: 0,
+	memoryPressureDegradations: 0,
+	valuesDroppedByMemoryBudget: 0,
+	eventsDroppedByMemoryBudget: 0,
+	partialErrorSnapshots: 0,
+	measuredExecutions: 0,
+	totalInlineWallTimeMs: 0,
+	maxInlineWallTimeMs: 0,
+	activeEstimatedBytes: 0,
+	peakActiveEstimatedBytes: 0,
+};
+
 const noOpExecution: RasputinExecution = {
 	createScope: () => ({
 		run: (callback) => callback(),
@@ -179,25 +219,11 @@ const noOpExecution: RasputinExecution = {
 	run: (_metadata, callback) => callback(),
 	getErrorState: () => undefined,
 	runFunction: (_functionId, _args, callback) => callback(),
+	runFunctionPlans: (_plans, _planIndex, _args, callback) => callback(),
+	prepareFunctionPlans: () => [],
+	runPreparedFunction: (_plan, _args, callback) => callback(),
 	trace: (_functionId, fn) => fn,
-	getStats: () => ({
-		errorSnapshots: 0,
-		successfulExecutionsDiscarded: 0,
-		truncatedEvents: 0,
-		repeatedCallsSuppressed: 0,
-		activeExecutions: 0,
-		peakActiveExecutions: 0,
-		activeEstimatedBytes: 0,
-		peakActiveEstimatedBytes: 0,
-		memoryPressureExecutions: 0,
-		memoryPressureDegradations: 0,
-		valuesDroppedByMemoryBudget: 0,
-		eventsDroppedByMemoryBudget: 0,
-		partialErrorSnapshots: 0,
-		measuredExecutions: 0,
-		totalInlineWallTimeMs: 0,
-		maxInlineWallTimeMs: 0,
-	}),
+	getStats: () => ({ ...emptyStats }),
 };
 
 const mergeExecutionMetadata = (
@@ -229,10 +255,20 @@ export const createExecutionRecorder = (
 		maxActiveMemoryBytes,
 		options.maxSerializedValueBytes ?? 8 * 1024,
 	);
+	const serializer = createSafeSerializer(options);
 	const excludesSource = createSourceExclusionMatcher(options.excludeSources);
 	let executionCounter = 0;
+	let nextRuntimePlanId = 1;
+	const internedPlans = new Map<string, PreparedFunctionPlan>();
+	const preparedModules = new WeakMap<readonly EncodedFunctionPlan[], PreparedFunctionPlan[]>();
 	const errorExecutions = new WeakMap<object, ActiveExecution>();
 	const stats = {
+		functionCallsObserved: 0,
+		functionCallsCaptured: 0,
+		functionCallsExcluded: 0,
+		serializedValues: 0,
+		serializedValueNodes: 0,
+		serializedValueBytes: 0,
 		errorSnapshots: 0,
 		successfulExecutionsDiscarded: 0,
 		truncatedEvents: 0,
@@ -253,8 +289,60 @@ export const createExecutionRecorder = (
 		stats.maxInlineWallTimeMs = Math.max(stats.maxInlineWallTimeMs, inlineWallTimeMs);
 	};
 
+	const serializeAndCount = (value: unknown) => {
+		const serialized = serializer.serializeWithBytes(value);
+		stats.serializedValues++;
+		stats.serializedValueNodes += serialized.visitedNodes;
+		stats.serializedValueBytes += serialized.bytes;
+		return serialized;
+	};
+
 	const captureValue = (recording: ActiveExecution, value: unknown): unknown =>
-		memoryBudget.captureValue(recording.memory, () => safeSerializeWithBytes(value, options));
+		memoryBudget.captureValue(recording.memory, () => serializeAndCount(value));
+
+	const preparePlan = (definition: RuntimeFunctionDefinition): PreparedFunctionPlan => {
+		const existing = internedPlans.get(definition.functionId);
+		if (existing) return existing;
+		const plan: PreparedFunctionPlan = {
+			runtimePlanId: nextRuntimePlanId++,
+			definition,
+			functionId: definition.functionId,
+			excluded: excludesSource(definition),
+			estimatedCallBytes: estimatedCallBytesFor(definition.functionId),
+		};
+		internedPlans.set(definition.functionId, plan);
+		return plan;
+	};
+
+	const preparedPlansFor = (plans: readonly EncodedFunctionPlan[]): PreparedFunctionPlan[] => {
+		const cached = preparedModules.get(plans);
+		if (cached) return cached;
+		const prepared = plans.map((encoded) => {
+			const definition = definitionFromEncodedPlan(encoded);
+			return {
+				runtimePlanId: nextRuntimePlanId++,
+				definition,
+				functionId: definition.functionId,
+				excluded: excludesSource(definition),
+				estimatedCallBytes: estimatedCallBytesFor(definition.functionId),
+			};
+		});
+		preparedModules.set(plans, prepared);
+		return prepared;
+	};
+
+	const snapshotSuppressed = (
+		group: CompactSuppression,
+		startedAtNs: bigint,
+	): ExecutionFunctionCallsSuppressedEvent => ({
+		type: 'function_calls_suppressed',
+		functionId: group.functionId,
+		timestampMs: elapsedMs(startedAtNs, group.firstTimestampNs),
+		lastTimestampMs: elapsedMs(startedAtNs, group.lastTimestampNs),
+		suppressedCallCount: group.count,
+		totalDurationMs: roundedMilliseconds(group.totalDurationNs),
+		...(group.parentCallId === undefined ? {} : { parentCallId: group.parentCallId }),
+	});
 
 	const stateFrom = (
 		recording: ActiveExecution,
@@ -263,7 +351,11 @@ export const createExecutionRecorder = (
 		const recorderStartedAtNs = process.hrtime.bigint();
 		const events = recording.events
 			.values()
-			.map((event) => (event.type === 'function_calls_suppressed' ? { ...event } : event));
+			.map((item) =>
+				isSuppressionPlaceholder(item)
+					? snapshotSuppressed(item.group, recording.startedAtNs)
+					: item,
+			);
 		const referencedFunctionIds = new Set(
 			events.flatMap((event) =>
 				event.type === 'function_enter' || event.type === 'function_calls_suppressed'
@@ -321,23 +413,30 @@ export const createExecutionRecorder = (
 		stats.truncatedEvents += recording.events.dropped - droppedBefore;
 	};
 
-	const appendStandaloneEvent = (recording: ActiveExecution, event: ExecutionEvent) => {
+	const appendSuppressedPlaceholder = (recording: ActiveExecution, group: CompactSuppression) => {
 		if (!memoryBudget.reserveStandaloneEvent(recording.memory)) return;
 		const droppedBefore = recording.events.dropped;
-		recording.events.append(event);
+		recording.events.appendSuppressed(group);
 		countDroppedEvents(recording, droppedBefore);
 	};
 
 	const repeatedCallGroup = (
 		recording: ActiveExecution,
-		functionId: string,
+		runtimePlanId: number,
 		parentCallId: number | undefined,
 	): RepeatedCallGroup => {
-		let byParent = recording.repeatedCalls.get(functionId);
-		if (!byParent) {
-			byParent = new Map();
-			recording.repeatedCalls.set(functionId, byParent);
+		const slots = recording.repeatedCalls;
+		let slot = slots[runtimePlanId];
+		if (!slot) {
+			slot = {};
+			slots[runtimePlanId] = slot;
 		}
+		if (parentCallId === undefined) {
+			if (!slot.root) slot.root = { observedCalls: 0 };
+			return slot.root;
+		}
+		if (!slot.byParent) slot.byParent = new Map();
+		const byParent = slot.byParent;
 		let group = byParent.get(parentCallId);
 		if (!group) {
 			group = { observedCalls: 0 };
@@ -361,7 +460,7 @@ export const createExecutionRecorder = (
 		return {
 			// Keep the bounded thrown value even after surrounding capture degrades. A partial
 			// snapshot without the exception itself would not be useful for investigation.
-			value: safeSerialize(error, options),
+			value: serializeAndCount(error).value,
 			commit: () => {
 				if (key) recording.capturedErrors.set(key, callId);
 			},
@@ -370,14 +469,13 @@ export const createExecutionRecorder = (
 
 	const captureCompletedThrow = (
 		recording: ActiveExecution,
-		functionId: string,
+		plan: PreparedFunctionPlan,
 		args: ArrayLike<unknown>,
 		parentCallId: number | undefined,
 		startedAtNs: bigint,
-		startedAtMs: number,
 		error: unknown,
 	) => {
-		if (!memoryBudget.reserveCall(recording.memory, functionId)) {
+		if (!memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes)) {
 			rememberError(error, recording);
 			return;
 		}
@@ -387,8 +485,8 @@ export const createExecutionRecorder = (
 		const enter: ExecutionFunctionEnterEvent = {
 			type: 'function_enter',
 			callId,
-			functionId,
-			timestampMs: startedAtMs,
+			functionId: plan.functionId,
+			timestampMs: elapsedMs(recording.startedAtNs, startedAtNs),
 			args: Array.from(args, (argument) => captureValue(recording, argument)),
 			...(parentCallId === undefined ? {} : { parentCallId }),
 		};
@@ -401,7 +499,10 @@ export const createExecutionRecorder = (
 		};
 		const droppedBefore = recording.events.dropped;
 		const retained = recording.events.forceCompletedCall(enter, terminal);
-		if (retained) capturedError.commit();
+		if (retained) {
+			stats.functionCallsCaptured++;
+			capturedError.commit();
+		}
 		countDroppedEvents(recording, droppedBefore);
 		rememberError(error, recording);
 	};
@@ -411,30 +512,31 @@ export const createExecutionRecorder = (
 		group: RepeatedCallGroup,
 		functionId: string,
 		parentCallId: number | undefined,
-		startedAtMs: number,
-		durationMs: number,
+		startedAtNs: bigint,
+		endedAtNs: bigint,
 	) => {
 		stats.repeatedCallsSuppressed++;
-		const endedAtMs = startedAtMs + durationMs;
-		if (!group.summary) {
-			group.summary = {
-				type: 'function_calls_suppressed',
+		const durationNs = endedAtNs - startedAtNs;
+		if (!group.suppressed) {
+			group.suppressed = {
+				count: 1,
+				firstTimestampNs: startedAtNs,
+				lastTimestampNs: endedAtNs,
+				totalDurationNs: durationNs,
 				functionId,
-				timestampMs: startedAtMs,
-				lastTimestampMs: endedAtMs,
-				suppressedCallCount: 1,
-				totalDurationMs: durationMs,
 				...(parentCallId === undefined ? {} : { parentCallId }),
 			};
-			appendStandaloneEvent(recording, group.summary);
+			appendSuppressedPlaceholder(recording, group.suppressed);
 			return;
 		}
 
-		group.summary.lastTimestampMs = endedAtMs;
-		group.summary.suppressedCallCount++;
-		group.summary.totalDurationMs =
-			Math.round((group.summary.totalDurationMs + durationMs) * 10_000) / 10_000;
-		if (!recording.events.contains(group.summary)) appendStandaloneEvent(recording, group.summary);
+		const suppressed = group.suppressed;
+		suppressed.count++;
+		suppressed.lastTimestampNs = endedAtNs;
+		suppressed.totalDurationNs += durationNs;
+		if (!suppressed.retainedSlot) {
+			appendSuppressedPlaceholder(recording, suppressed);
+		}
 	};
 
 	const finish = (store: ExecutionStore, metadata?: Partial<ExecutionMetadata>) => {
@@ -465,7 +567,7 @@ export const createExecutionRecorder = (
 				},
 				events: new CallAwareEventBuffer(maxEventsPerExecution),
 				functions: new Map(),
-				repeatedCalls: new Map(),
+				repeatedCalls: [],
 				capturedErrors: new WeakMap(),
 				nextCallId: 0,
 				finished: false,
@@ -540,58 +642,78 @@ export const createExecutionRecorder = (
 		}
 	};
 
-	const runFunction: RasputinExecution['runFunction'] = (input, args, callback) => {
+	const runPreparedFunction: RasputinExecution['runPreparedFunction'] = (plan, args, callback) => {
 		const store = storage.getStore();
 		if (!store || store.recording.finished) return callback();
-		const definition = normalizeFunctionDefinition(input);
-		const functionId = definition.functionId;
+		stats.functionCallsObserved++;
 		const recorderStartedAtNs = process.hrtime.bigint();
-		if (store.suppressCapture || excludesSource(definition)) {
+		if (store.suppressCapture || plan.excluded) {
+			stats.functionCallsExcluded++;
 			return storage.run({ ...store, suppressCapture: true }, () => {
 				addRecorderTime(store.recording, process.hrtime.bigint() - recorderStartedAtNs);
 				return callback();
 			});
 		}
-		store.recording.functions.set(functionId, definition);
+
 		const parentCallId = store.currentCallId;
-		const group = repeatedCallGroup(store.recording, functionId, parentCallId);
+		const group = repeatedCallGroup(store.recording, plan.runtimePlanId, parentCallId);
 		group.observedCalls++;
+		if (group.observedCalls === 1) {
+			store.recording.functions.set(plan.functionId, plan.definition);
+		}
+
 		if (group.observedCalls > maxCapturedCallsPerFunction) {
 			const startedAtNs = process.hrtime.bigint();
-			const startedAtMs = elapsedMs(store.recording.startedAtNs, startedAtNs);
-			const captureSuccess = () =>
+			try {
+				const result = callback();
+				if (isPromiseLike(result)) {
+					addRecorderTime(store.recording, startedAtNs - recorderStartedAtNs);
+					return result.then(
+						(value) => {
+							const callbackEndedAtNs = process.hrtime.bigint();
+							recordSuppressedCall(
+								store.recording,
+								group,
+								plan.functionId,
+								parentCallId,
+								startedAtNs,
+								callbackEndedAtNs,
+							);
+							addRecorderTime(store.recording, process.hrtime.bigint() - callbackEndedAtNs);
+							return value;
+						},
+						(error: unknown) => {
+							const callbackEndedAtNs = process.hrtime.bigint();
+							captureCompletedThrow(store.recording, plan, args, parentCallId, startedAtNs, error);
+							addRecorderTime(store.recording, process.hrtime.bigint() - callbackEndedAtNs);
+							throw error;
+						},
+					) as ReturnType<typeof callback>;
+				}
+
+				const callbackEndedAtNs = process.hrtime.bigint();
 				recordSuppressedCall(
 					store.recording,
 					group,
-					functionId,
+					plan.functionId,
 					parentCallId,
-					startedAtMs,
-					elapsedMs(startedAtNs),
+					startedAtNs,
+					callbackEndedAtNs,
 				);
-
-			// This is already inside the execution's async context. Avoiding another context hop
-			// keeps the deliberately cheap repeated-call path from becoming the hot path itself.
-			return observeRecordedCallback(
-				store.recording,
-				recorderStartedAtNs,
-				callback,
-				captureSuccess,
-				(error) =>
-					captureCompletedThrow(
-						store.recording,
-						functionId,
-						args,
-						parentCallId,
-						startedAtNs,
-						startedAtMs,
-						error,
-					),
-			);
+				addRecorderTime(store.recording, startedAtNs - recorderStartedAtNs);
+				addRecorderTime(store.recording, process.hrtime.bigint() - callbackEndedAtNs);
+				return result;
+			} catch (error) {
+				const callbackEndedAtNs = process.hrtime.bigint();
+				captureCompletedThrow(store.recording, plan, args, parentCallId, startedAtNs, error);
+				addRecorderTime(store.recording, startedAtNs - recorderStartedAtNs);
+				addRecorderTime(store.recording, process.hrtime.bigint() - callbackEndedAtNs);
+				throw error;
+			}
 		}
 
 		const startedAtNs = process.hrtime.bigint();
 		if (!store.recording.events.canStartCall()) {
-			const startedAtMs = elapsedMs(store.recording.startedAtNs, startedAtNs);
 			const captureSuccess = () => {
 				const droppedBefore = store.recording.events.dropped;
 				store.recording.events.dropCall();
@@ -604,20 +726,12 @@ export const createExecutionRecorder = (
 					callback,
 					captureSuccess,
 					(error) =>
-						captureCompletedThrow(
-							store.recording,
-							functionId,
-							args,
-							parentCallId,
-							startedAtNs,
-							startedAtMs,
-							error,
-						),
+						captureCompletedThrow(store.recording, plan, args, parentCallId, startedAtNs, error),
 				),
 			);
 		}
 
-		if (!memoryBudget.reserveCall(store.recording.memory, functionId)) {
+		if (!memoryBudget.reserveCall(store.recording.memory, plan.estimatedCallBytes)) {
 			return observeRecordedCallback(
 				store.recording,
 				recorderStartedAtNs,
@@ -631,7 +745,7 @@ export const createExecutionRecorder = (
 		const enter: ExecutionFunctionEnterEvent = {
 			type: 'function_enter',
 			callId,
-			functionId,
+			functionId: plan.functionId,
 			timestampMs: elapsedMs(store.recording.startedAtNs),
 			args: Array.from(args, (argument) => captureValue(store.recording, argument)),
 			...(parentCallId === undefined ? {} : { parentCallId }),
@@ -652,6 +766,7 @@ export const createExecutionRecorder = (
 						durationMs: elapsedMs(startedAtNs),
 						returnValue: captureValue(store.recording, value),
 					});
+					stats.functionCallsCaptured++;
 				},
 				(error) => {
 					const capturedError = serializedError(store.recording, error, callId);
@@ -662,12 +777,29 @@ export const createExecutionRecorder = (
 						durationMs: elapsedMs(startedAtNs),
 						error: capturedError.value,
 					});
+					stats.functionCallsCaptured++;
 					capturedError.commit();
 					rememberError(error, store.recording);
 				},
 			),
 		);
 	};
+
+	const runFunction: RasputinExecution['runFunction'] = (input, args, callback) =>
+		runPreparedFunction(preparePlan(normalizeFunctionDefinition(input)), args, callback);
+
+	const runFunctionPlans: RasputinExecution['runFunctionPlans'] = (
+		plans,
+		planIndex,
+		args,
+		callback,
+	) => {
+		const plan = preparedPlansFor(plans)[planIndex];
+		return plan ? runPreparedFunction(plan, args, callback) : callback();
+	};
+
+	const prepareFunctionPlans: RasputinExecution['prepareFunctionPlans'] = (plans) =>
+		preparedPlansFor(plans);
 
 	function trace<TThis, TArgs extends unknown[], TResult>(
 		input: string | { name: string; source?: RuntimeFunctionDefinition['source'] },
@@ -677,8 +809,9 @@ export const createExecutionRecorder = (
 			typeof input === 'string'
 				? manualFunctionDefinition(input)
 				: { ...input, functionId: runtimeFunctionId(input) };
+		const plan = preparePlan(definition);
 		return function traced(this: TThis, ...args: TArgs): TResult {
-			return runFunction(definition, args, () => fn.apply(this, args));
+			return runPreparedFunction(plan, args, () => fn.apply(this, args));
 		};
 	}
 
@@ -687,6 +820,9 @@ export const createExecutionRecorder = (
 		run,
 		getErrorState,
 		runFunction,
+		runFunctionPlans,
+		prepareFunctionPlans,
+		runPreparedFunction,
 		trace,
 		getStats: () => ({ ...stats, ...memoryBudget.getStats() }),
 	};

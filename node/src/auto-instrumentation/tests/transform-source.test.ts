@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { createExecutionRecorder } from '../../execution-recorder';
-import {
-	decodeAutomaticFunctionSource,
-	installAutomaticExecutionRuntime,
-} from '../../execution-recorder/automatic-runtime';
+import { installAutomaticExecutionRuntime } from '../../execution-recorder/automatic-runtime';
+import { definitionFromEncodedPlan } from '../../execution-recorder/function-plan';
 import { transformSource } from '../transform-source';
 
 const fixturePath = (name: string) => resolve('node/src/auto-instrumentation/tests/fixtures', name);
@@ -251,14 +249,46 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		expect(transformSource(generator, { filePath: resolve('app/src/values.ts') })).toBeUndefined();
 	});
 
+	test('keeps "use strict" and "use client" in the directive prologue', () => {
+		const source = `"use client";\n"use strict";\nfunction leak() { return this; }\n`;
+		const transformed = transformSource(source, {
+			filePath: fixturePath('directives.js'),
+		});
+		expect(transformed?.code.startsWith('"use client";')).toBeTrue();
+		expect(transformed?.code).toMatch(/^"use client";\s*"use strict";/);
+		expect(transformed?.code.split('\n')).toHaveLength(source.split('\n').length);
+		const leak = new Function(`${transformed?.code}; return leak;`)();
+		if (typeof leak !== 'function') throw new Error('expected leak function');
+		expect(leak()).toBeUndefined();
+	});
+
+	test('keeps a shebang and then a directive before the generated helper', () => {
+		const source = `#!/usr/bin/env node\n"use strict";\nconst add = (a, b) => a + b;\n`;
+		const transformed = transformSource(source, {
+			filePath: fixturePath('shebang.js'),
+		});
+		expect(transformed?.code.startsWith('#!/usr/bin/env node\n')).toBeTrue();
+		expect(transformed?.code).toMatch(/^#!\/usr\/bin\/env node\n"use strict";/);
+		expect(transformed?.code).toContain('__rasputinRun__');
+	});
+
+	test('emits a rebound module dispatch cell instead of looking up the runtime on every call', () => {
+		const transformed = transformSource('const add = (a, b) => a + b;', {
+			filePath: fixturePath('dispatch.ts'),
+		});
+		expect(transformed?.code).toContain('modules:[]');
+		expect(transformed?.code).toContain('if(n)n.bind(m)');
+		expect(transformed?.code).not.toContain('n.run(p,i,a,c)');
+	});
+
 	test('uses a decorated method declaration instead of its decorator as the source location', () => {
 		const transformed = transformSource(
 			`class Example {\n\t@logged\n\tmethod(value: number) { return value; }\n}`,
 			{ filePath: fixturePath('example.ts') },
 		);
 
-		const definition = decodeAutomaticFunctionSource(
-			transformed?.delta.functions[0]?.sourceToken ?? '',
+		const definition = definitionFromEncodedPlan(
+			transformed?.delta.functions[0]?.plan ?? ['', '', null, null, null, null],
 		);
 		expect(definition).toMatchObject({
 			name: 'method',

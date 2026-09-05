@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { resolve } from 'node:path';
-import { encodeAutomaticFunctionSource } from '../../execution-recorder/automatic-runtime';
+import { encodeFunctionPlan } from '../../execution-recorder/function-plan';
 import {
 	recordInstrumentationManifestDelta,
 	resetInstrumentationManifestRegistry,
@@ -9,15 +9,12 @@ import { scheduleInstrumentationManifestUpload } from '../schedule-instrumentati
 
 const recordFailFile = () => {
 	const filePath = resolve('node/src/fail.ts');
+	const plan = encodeFunctionPlan({ filePath, name: 'fail', line: 1, column: 7 });
 	recordInstrumentationManifestDelta(filePath, {
 		functions: [
 			{
-				sourceToken: encodeAutomaticFunctionSource({
-					filePath,
-					name: 'fail',
-					line: 1,
-					column: 7,
-				}),
+				plan,
+				functionId: plan[0],
 				filePath,
 				name: 'fail',
 				startLine: 1,

@@ -3,6 +3,7 @@
  * global registry collects static source facts without assuming the deployed filesystem mirrors Git.
  */
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
 	INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
@@ -13,8 +14,8 @@ import {
 	type SourcePosition,
 	sourceLocatorFromFile,
 } from '@rasputin-ai/core';
-import { decodeAutomaticFunctionSource } from '../execution-recorder/automatic-runtime';
-import type { InstrumentationManifestDelta } from './collect-instrumentation-delta';
+import { definitionFromEncodedPlan } from '../execution-recorder/function-plan';
+import type { InstrumentationManifestDelta } from './instrumentation-manifest-delta';
 
 export const INSTRUMENTATION_MANIFEST_SYMBOL = 'rasputin.instrumentation.manifest.v2';
 
@@ -23,6 +24,7 @@ const registrySymbol = Symbol.for(INSTRUMENTATION_MANIFEST_SYMBOL);
 type InstrumentationManifestRegistry = {
 	__rasputinManifestRegistry: true;
 	files: Map<string, InstrumentationManifestDelta>;
+	prebuilt?: InstrumentationManifestContent;
 	generation: number;
 	uploadedGeneration: number;
 	onDirty?: () => void;
@@ -74,14 +76,48 @@ export const recordInstrumentationManifestDelta = (
 	registry.onDirty?.();
 };
 
+export const recordPrebuiltInstrumentationManifest = (
+	manifest: InstrumentationManifestContent,
+): void => {
+	const registry = getRegistry();
+	registry.prebuilt = manifest;
+	registry.generation += 1;
+	registry.onDirty?.();
+};
+
+export const loadInstrumentationManifestFile = (path: string): boolean => {
+	try {
+		const parsed = JSON.parse(readFileSync(path, 'utf8')) as InstrumentationManifestContent;
+		if (parsed.schema_version !== INSTRUMENTATION_MANIFEST_SCHEMA_VERSION) return false;
+		if (!Array.isArray(parsed.functions)) return false;
+		recordPrebuiltInstrumentationManifest(parsed);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+export const loadInstrumentationManifestIfPresent = (path: string | undefined): void => {
+	if (!path || !existsSync(path)) return;
+	loadInstrumentationManifestFile(path);
+};
+
 export const isInstrumentationManifestDirty = (): boolean => {
 	const registry = getRegistry();
-	return registry.generation !== registry.uploadedGeneration && registry.files.size > 0;
+	return (
+		registry.generation !== registry.uploadedGeneration &&
+		(registry.files.size > 0 || registry.prebuilt !== undefined)
+	);
 };
 
 export const instrumentationManifestGeneration = (): number => getRegistry().generation;
 
-export const instrumentationManifestModuleCount = (): number => getRegistry().files.size;
+export const instrumentationManifestModuleCount = (): number => {
+	const registry = getRegistry();
+	if (registry.files.size > 0) return registry.files.size;
+	if (!registry.prebuilt) return 0;
+	return new Set(registry.prebuilt.functions.map((fn) => fn.source.packageRelativePath)).size;
+};
 
 export const snapshotInstrumentationManifest = (
 	options: SnapshotOptions = {},
@@ -92,8 +128,8 @@ export const snapshotInstrumentationManifest = (
 
 	for (const delta of getRegistry().files.values()) {
 		for (const fn of delta.functions) {
-			const definition = decodeAutomaticFunctionSource(fn.sourceToken);
-			if (!definition?.source) continue;
+			const definition = definitionFromEncodedPlan(fn.plan);
+			if (!definition.source) continue;
 			functions.push({
 				functionId: definition.functionId,
 				source: definition.source,
@@ -107,19 +143,18 @@ export const snapshotInstrumentationManifest = (
 		}
 
 		for (const site of delta.callSites) {
-			const caller = decodeAutomaticFunctionSource(site.callerSourceToken);
 			const source = sourceAt(site.filePath, site.line, site.column);
-			if (!caller || !source) continue;
+			if (!source) continue;
 			callSites.push({
 				id: stableId(
 					'cs',
-					caller.functionId,
+					site.callerFunctionId,
 					source.packageName ?? '',
 					source.packageRelativePath,
 					site.line,
 					site.column,
 				),
-				callerFunctionId: caller.functionId,
+				callerFunctionId: site.callerFunctionId,
 				calleeName: site.calleeName,
 				calleeText: site.calleeText,
 				source,
@@ -133,11 +168,10 @@ export const snapshotInstrumentationManifest = (
 		}
 
 		for (const destructure of delta.destructures) {
-			const caller = decodeAutomaticFunctionSource(destructure.callerSourceToken);
 			const source = sourceAt(destructure.filePath, destructure.line, destructure.column);
-			if (!caller || !source) continue;
+			if (!source) continue;
 			destructures.push({
-				callerFunctionId: caller.functionId,
+				callerFunctionId: destructure.callerFunctionId,
 				sourceParam: destructure.sourceParam,
 				source,
 				line: destructure.line,
@@ -145,6 +179,19 @@ export const snapshotInstrumentationManifest = (
 				binding: destructure.binding,
 			});
 		}
+	}
+
+	const registry = getRegistry();
+	if (registry.prebuilt && registry.files.size === 0) {
+		const prebuilt = registry.prebuilt;
+		if (!options.sourceRoot && !options.sourceRoots) return prebuilt;
+		return {
+			...prebuilt,
+			sourceRoots: {
+				...(options.sourceRoot ? { default: options.sourceRoot } : {}),
+				packages: { ...(options.sourceRoots ?? {}) },
+			},
+		};
 	}
 
 	if (functions.length === 0 && callSites.length === 0 && destructures.length === 0) {

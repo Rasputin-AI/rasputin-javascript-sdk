@@ -13,6 +13,7 @@ import type {
 	RuntimeFunctionEnterEvent,
 	SourcePosition,
 } from '@rasputin-ai/core';
+import type { EncodedFunctionPlan, PreparedFunctionPlan } from './function-plan';
 
 export type ExecutionSourceExclusion = string | RegExp;
 
@@ -56,6 +57,18 @@ export type ExecutionFunctionDescriptor = {
 };
 
 export type ExecutionRecorderStats = {
+	/** Function hooks observed while an active execution scope exists. */
+	functionCallsObserved: number;
+	/** Observed calls for which a complete enter/terminal pair was captured. */
+	functionCallsCaptured: number;
+	/** Observed calls omitted because their source or parent subtree was excluded. */
+	functionCallsExcluded: number;
+	/** Values actually traversed by the bounded serializer. */
+	serializedValues: number;
+	/** Application value nodes visited while producing bounded snapshots. */
+	serializedValueNodes: number;
+	/** Bounded serialized bytes produced before values are stored in recorder events. */
+	serializedValueBytes: number;
 	errorSnapshots: number;
 	successfulExecutionsDiscarded: number;
 	truncatedEvents: number;
@@ -94,6 +107,21 @@ export type RasputinExecution = {
 	/** Internal primitive used by SDK-owned source instrumentation. */
 	runFunction: <T>(
 		definition: RuntimeFunctionDefinition | string,
+		args: ArrayLike<unknown>,
+		callback: () => T,
+	) => T;
+	/** Internal prepared-plan path used by automatic instrumentation. */
+	runFunctionPlans: <T>(
+		plans: readonly EncodedFunctionPlan[],
+		planIndex: number,
+		args: ArrayLike<unknown>,
+		callback: () => T,
+	) => T;
+	/** Resolve a module plan table once so generated wrappers can bind to prepared plans. */
+	prepareFunctionPlans: (plans: readonly EncodedFunctionPlan[]) => PreparedFunctionPlan[];
+	/** Internal primitive used after a module's function plans have been resolved. */
+	runPreparedFunction: <T>(
+		plan: PreparedFunctionPlan,
 		args: ArrayLike<unknown>,
 		callback: () => T,
 	) => T;

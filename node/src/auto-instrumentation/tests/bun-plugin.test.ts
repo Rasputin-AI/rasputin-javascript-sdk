@@ -86,7 +86,7 @@ describe('loaded source classification', () => {
 		const result = await loadSourceForInstrumentation(fixture);
 
 		expect(result.transformed).toBeTrue();
-		expect(result.contents).toContain('__rasputinAutoRun__');
+		expect(result.contents).toContain('__rasputinRun__');
 	});
 
 	test('does not rewrite SDK source under excludedRoots', async () => {

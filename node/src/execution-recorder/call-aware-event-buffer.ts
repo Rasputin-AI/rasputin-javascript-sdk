@@ -5,8 +5,28 @@
  */
 import type { ExecutionEvent, ExecutionFunctionEnterEvent } from './execution-recorder-types';
 
+export type CompactSuppression = {
+	count: number;
+	firstTimestampNs: bigint;
+	lastTimestampNs: bigint;
+	totalDurationNs: bigint;
+	functionId: string;
+	parentCallId?: number;
+	retainedSlot?: SuppressionPlaceholder;
+};
+
+export type SuppressionPlaceholder = {
+	kind: 'suppressed';
+	group: CompactSuppression;
+};
+
+export type BufferItem = ExecutionEvent | SuppressionPlaceholder;
+
+export const isSuppressionPlaceholder = (item: BufferItem): item is SuppressionPlaceholder =>
+	'kind' in item && item.kind === 'suppressed';
+
 export class CallAwareEventBuffer {
-	private readonly items: ExecutionEvent[] = [];
+	private readonly items: BufferItem[] = [];
 	private readonly openCallIds = new Set<number>();
 
 	dropped = 0;
@@ -32,13 +52,15 @@ export class CallAwareEventBuffer {
 		this.dropped += 2;
 	}
 
-	append(event: ExecutionEvent): boolean {
+	appendSuppressed(group: CompactSuppression): boolean {
 		if (this.items.length + this.openCallIds.size + 1 > this.capacity) {
 			this.dropped++;
 			return false;
 		}
 
-		this.items.push(event);
+		const placeholder: SuppressionPlaceholder = { kind: 'suppressed', group };
+		this.items.push(placeholder);
+		group.retainedSlot = placeholder;
 		return true;
 	}
 
@@ -54,38 +76,36 @@ export class CallAwareEventBuffer {
 		return true;
 	}
 
-	values(): ExecutionEvent[] {
+	values(): BufferItem[] {
 		return [...this.items];
 	}
 
-	contains(target: ExecutionEvent): boolean {
-		return this.items.includes(target);
-	}
-
 	private evictCompletedLeafOrSummary(): boolean {
-		const summaryIndex = this.items.findIndex(
-			(event) => event.type === 'function_calls_suppressed',
-		);
+		const summaryIndex = this.items.findIndex((item) => isSuppressionPlaceholder(item));
 		if (summaryIndex >= 0) {
+			const summary = this.items[summaryIndex];
+			if (summary && isSuppressionPlaceholder(summary)) summary.group.retainedSlot = undefined;
 			this.items.splice(summaryIndex, 1);
 			this.dropped++;
 			return true;
 		}
 
 		const parentCallIds = new Set<number>();
-		for (const event of this.items) {
-			if (
-				(event.type === 'function_enter' || event.type === 'function_calls_suppressed') &&
-				event.parentCallId !== undefined
-			) {
-				parentCallIds.add(event.parentCallId);
-			}
+		for (const item of this.items) {
+			const parentCallId = isSuppressionPlaceholder(item)
+				? item.group.parentCallId
+				: item.type === 'function_enter'
+					? item.parentCallId
+					: undefined;
+			if (parentCallId !== undefined) parentCallIds.add(parentCallId);
 		}
 
 		for (let index = 0; index < this.items.length; index++) {
 			const event = this.items[index];
 			if (
-				event?.type !== 'function_enter' ||
+				!event ||
+				isSuppressionPlaceholder(event) ||
+				event.type !== 'function_enter' ||
 				this.openCallIds.has(event.callId) ||
 				parentCallIds.has(event.callId)
 			) {
@@ -94,6 +114,7 @@ export class CallAwareEventBuffer {
 
 			const terminalIndex = this.items.findIndex(
 				(candidate) =>
+					!isSuppressionPlaceholder(candidate) &&
 					(candidate.type === 'function_exit' || candidate.type === 'function_throw') &&
 					candidate.callId === event.callId,
 			);

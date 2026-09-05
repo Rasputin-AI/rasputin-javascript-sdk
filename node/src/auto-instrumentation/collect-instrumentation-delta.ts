@@ -6,6 +6,11 @@
  */
 import type { InstrumentationArgIdentifier, InstrumentationParamBinding } from '@rasputin-ai/core';
 import ts from 'typescript';
+import type {
+	RawManifestCallSite,
+	RawManifestDestructure,
+	RawManifestFunction,
+} from './instrumentation-manifest-delta';
 
 type SourceLocation = {
 	filePath: string;
@@ -15,50 +20,10 @@ type SourceLocation = {
 
 type SourceLocationMapper = (location: SourceLocation) => SourceLocation | undefined;
 
-type RawManifestCallSite = {
-	callerSourceToken: string;
-	calleeName: string;
-	calleeText: string;
-	filePath: string;
-	line: number;
-	column: number;
-	endLine: number;
-	endColumn: number;
-	resultBinding: string | null;
-	argIdentifiers: InstrumentationArgIdentifier[];
-};
-
-type RawManifestDestructure = {
-	callerSourceToken: string;
-	sourceParam: string;
-	filePath: string;
-	line: number;
-	column: number;
-	binding: InstrumentationParamBinding;
-};
-
 type CollectContext = {
 	sourceFile: ts.SourceFile;
 	mapLocation?: SourceLocationMapper;
 	absolutePath: string;
-};
-
-export type RawManifestFunction = {
-	sourceToken: string;
-	filePath: string;
-	name: string;
-	startLine: number;
-	startColumn: number;
-	endLine: number;
-	endColumn: number;
-	params: InstrumentationParamBinding[];
-	paramNames: Set<string>;
-};
-
-export type InstrumentationManifestDelta = {
-	functions: RawManifestFunction[];
-	callSites: RawManifestCallSite[];
-	destructures: RawManifestDestructure[];
 };
 
 const paramBindingFromName = (
@@ -239,7 +204,7 @@ export const collectCallSite = (
 	);
 	if (!start || !end) return null;
 	return {
-		callerSourceToken: caller.sourceToken,
+		callerFunctionId: caller.functionId,
 		calleeName: callee.calleeName,
 		calleeText: callee.calleeText,
 		filePath: start.filePath,
@@ -271,7 +236,7 @@ export const collectParamDestructure = (
 	);
 	if (!start) return null;
 	return {
-		callerSourceToken: caller.sourceToken,
+		callerFunctionId: caller.functionId,
 		sourceParam,
 		filePath: start.filePath,
 		line: start.line,

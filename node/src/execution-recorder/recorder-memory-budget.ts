@@ -4,12 +4,9 @@
  * still be reported without risking an application OOM. Telemetry completeness is intentionally
  * sacrificed before application health.
  */
-import { Buffer } from 'node:buffer';
-
 import type { SafeSerializedValue } from './safe-serialize';
 
 const EXECUTION_BASE_ESTIMATED_BYTES = 1_024;
-const EVENT_PAIR_BASE_ESTIMATED_BYTES = 512;
 const SUMMARY_EVENT_BASE_ESTIMATED_BYTES = 256;
 const VALUE_HEAP_ESTIMATE_MULTIPLIER = 2;
 const MEMORY_BUDGET_VALUE_MARKER = {
@@ -103,14 +100,12 @@ export class RecorderMemoryBudget {
 		return serialized.value;
 	}
 
-	reserveCall(allocation: RecorderMemoryAllocation, functionId: string): boolean {
+	reserveCall(allocation: RecorderMemoryAllocation, estimatedBytes: number): boolean {
 		if (allocation.mode === 'metadata-only') {
 			this.dropEvents(allocation, 2);
 			return false;
 		}
 
-		const estimatedBytes =
-			EVENT_PAIR_BASE_ESTIMATED_BYTES + Buffer.byteLength(functionId, 'utf8') * 2;
 		if (this.reserve(allocation, estimatedBytes)) return true;
 
 		this.markPressure(allocation, 'metadata-only');

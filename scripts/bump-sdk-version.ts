@@ -26,8 +26,8 @@ const bumpSemver = (version: string, kind: BumpKind): string => {
 
 const parseArg = (arg: string | undefined): BumpKind | string => {
 	if (arg === 'patch' || arg === 'minor' || arg === 'major') return arg;
-	if (arg && /^\d+\.\d+\.\d+$/.test(arg)) return arg;
-	throw new Error('usage: bump-sdk-version.ts <patch|minor|major|x.y.z>');
+	if (arg && /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/.test(arg)) return arg;
+	throw new Error('usage: bump-sdk-version.ts <patch|minor|major|x.y.z|x.y.z-beta.N>');
 };
 
 const syncPackage = (name: SdkPackageName, version: string) => {

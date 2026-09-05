@@ -2,14 +2,14 @@ import { readPackageJson, readSdkManifest } from './sdk-packages';
 
 export const parseSdkTag = (tag: string): string | null => {
 	const normalized = tag.replace(/^refs\/tags\//, '');
-	const match = normalized.match(/^sdk-v(\d+\.\d+\.\d+)$/);
+	const match = normalized.match(/^sdk-v(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?)$/);
 	return match?.[1] ?? null;
 };
 
 export const collectTagVersionErrors = (tag: string): string[] => {
 	const version = parseSdkTag(tag);
 	if (!version) {
-		return [`invalid SDK release tag "${tag}" (expected sdk-vX.Y.Z)`];
+		return [`invalid SDK release tag "${tag}" (expected sdk-vX.Y.Z or sdk-vX.Y.Z-beta.N)`];
 	}
 
 	const errors: string[] = [];
@@ -29,7 +29,7 @@ export const collectTagVersionErrors = (tag: string): string[] => {
 if (import.meta.main) {
 	const tag = process.argv[2] ?? process.env.GITHUB_REF_NAME;
 	if (!tag) {
-		console.error('usage: verify-tag-version.ts <sdk-vX.Y.Z>');
+		console.error('usage: verify-tag-version.ts <sdk-vX.Y.Z or sdk-vX.Y.Z-beta.N>');
 		process.exit(1);
 	}
 

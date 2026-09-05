@@ -13,6 +13,11 @@ describe('verify-tag-version', () => {
 		expect(parseSdkTag('refs/tags/sdk-v1.2.3')).toBe('1.2.3');
 	});
 
+	test('parseSdkTag accepts prerelease tags', () => {
+		expect(parseSdkTag('sdk-v0.8.0-beta.3')).toBe('0.8.0-beta.3');
+		expect(parseSdkTag('refs/tags/sdk-v1.2.3-rc.1')).toBe('1.2.3-rc.1');
+	});
+
 	test('parseSdkTag rejects other tags', () => {
 		expect(parseSdkTag('v0.1.0')).toBeNull();
 		expect(parseSdkTag('sdk-v0.1')).toBeNull();

@@ -3,6 +3,7 @@
  * recorder. Centralizing this wiring keeps initialization fail-safe and ensures every capture path
  * attaches runtime state using the same limits and lifecycle rules.
  */
+import { join } from 'node:path';
 import {
 	type CaptureContext,
 	createClient,
@@ -12,6 +13,7 @@ import {
 	type RasputinOptions,
 	type SourceVerification,
 } from '@rasputin-ai/core';
+import { loadInstrumentationManifestIfPresent } from './auto-instrumentation/instrumentation-manifest-registry';
 import { scheduleInstrumentationManifestUpload } from './auto-instrumentation/schedule-instrumentation-manifest-upload';
 import {
 	createExecutionRecorder,
@@ -26,6 +28,11 @@ import { SDK_NAME, SDK_VERSION } from './sdk-meta';
 export type RasputinNodeOptions = RasputinOptions & {
 	/** Bounded runtime-state capture. Enabled by default; successful executions are discarded. */
 	executionRecorder?: ExecutionRecorderOptions;
+	/**
+	 * Path to a build-time instrumentation manifest. Defaults to RASPUTIN_INSTRUMENTATION_MANIFEST
+	 * or `.rasputin/instrumentation-manifest.json` in the current working directory.
+	 */
+	instrumentationManifestPath?: string;
 };
 
 export type RasputinNodeClientStats = RasputinClientStats & {
@@ -109,6 +116,12 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 			...options.executionRecorder,
 			enabled: recorderEnabled,
 		});
+
+		loadInstrumentationManifestIfPresent(
+			options.instrumentationManifestPath ??
+				process.env.RASPUTIN_INSTRUMENTATION_MANIFEST ??
+				join(process.cwd(), '.rasputin', 'instrumentation-manifest.json'),
+		);
 
 		const wrappedClient = withExecution(client, execution, recorderEnabled, {
 			projectApiKey: options.projectApiKey,

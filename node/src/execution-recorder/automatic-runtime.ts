@@ -1,105 +1,103 @@
 /**
  * Compiler-instrumented functions and the initialized SDK can live in separate bundles. This
  * versioned global registry joins them without generated code importing a physical SDK file. Source
- * tokens contain only package-relative identity, so Docker paths never leak into runtime events.
+ * identity is encoded once per module as a compact plan table so call sites pass only a numeric index.
  */
-import {
-	type RuntimeFunctionDefinition,
-	runtimeFunctionId,
-	sourceLocatorFromFile,
-} from '@rasputin-ai/core';
 import type { RasputinExecution } from './execution-recorder-types';
+import type { EncodedFunctionPlan } from './function-plan';
 
 export const AUTOMATIC_RUNTIME_SYMBOL = 'rasputin.execution.runtime.v2';
 
-const AUTOMATIC_SOURCE_PREFIX = 'rasputin-source-v2:';
 const runtimeSymbol = Symbol.for(AUTOMATIC_RUNTIME_SYMBOL);
 
-type AutomaticFunctionSource = {
-	filePath: string;
-	name: string;
-	line: number;
-	column: number;
+type ModuleRunner = <T>(planIndex: number, args: ArrayLike<unknown>, callback: () => T) => T;
+
+type DispatchCell = {
+	run: ModuleRunner;
 };
 
-type EncodedAutomaticFunctionSource = Omit<RuntimeFunctionDefinition, 'functionId'>;
+type RegisteredModule = {
+	plans: readonly EncodedFunctionPlan[];
+	cell: DispatchCell;
+};
 
 type AutomaticRuntime = {
-	run: <T>(sourceToken: string, args: ArrayLike<unknown>, callback: () => T) => T;
+	bind: (module: RegisteredModule) => void;
 };
 
-type AutomaticRuntimeRegistry = AutomaticRuntime & {
-	__rasputinRuntimeRegistry: true;
+type AutomaticRuntimeRegistry = {
 	runtimes: AutomaticRuntime[];
+	modules: RegisteredModule[];
+	register: (plans: readonly EncodedFunctionPlan[]) => ModuleRunner;
 };
 
-/** Resolve package ownership at transform time, never on the user's request hot path. */
-export const encodeAutomaticFunctionSource = (source: AutomaticFunctionSource): string => {
-	const locator = sourceLocatorFromFile(source.filePath);
-	const value: EncodedAutomaticFunctionSource = {
-		name: source.name,
-		...(locator ? { source: { ...locator, line: source.line, column: source.column } } : {}),
-	};
-	return `${AUTOMATIC_SOURCE_PREFIX}${JSON.stringify(value)}`;
+const passthrough: ModuleRunner = (_planIndex, _args, callback) => callback();
+
+const bindPassthrough = (module: RegisteredModule) => {
+	module.cell.run = passthrough;
 };
 
-export const decodeAutomaticFunctionSource = (
-	sourceToken: string,
-): RuntimeFunctionDefinition | undefined => {
-	if (!sourceToken.startsWith(AUTOMATIC_SOURCE_PREFIX)) return undefined;
-	try {
-		const parsed = JSON.parse(
-			sourceToken.slice(AUTOMATIC_SOURCE_PREFIX.length),
-		) as Partial<EncodedAutomaticFunctionSource>;
-		if (typeof parsed.name !== 'string' || !parsed.name) return undefined;
-		const definition = {
-			name: parsed.name,
-			...(parsed.source ? { source: parsed.source } : {}),
-		};
-		return { ...definition, functionId: runtimeFunctionId(definition) };
-	} catch {
-		return undefined;
-	}
+const isRegistry = (value: object): value is AutomaticRuntimeRegistry =>
+	Array.isArray(Reflect.get(value, 'runtimes')) &&
+	Array.isArray(Reflect.get(value, 'modules')) &&
+	typeof Reflect.get(value, 'register') === 'function';
+
+const registerModule = (
+	registry: AutomaticRuntimeRegistry,
+	plans: readonly EncodedFunctionPlan[],
+): ModuleRunner => {
+	const cell: DispatchCell = { run: passthrough };
+	const module: RegisteredModule = { plans, cell };
+	registry.modules.push(module);
+	registry.runtimes.at(-1)?.bind(module);
+	return (planIndex, args, callback) => cell.run(planIndex, args, callback);
 };
 
-const getRegistry = (): AutomaticRuntimeRegistry => {
-	const existing = Reflect.get(globalThis, runtimeSymbol) as
-		| Partial<AutomaticRuntimeRegistry>
-		| undefined;
-	if (existing?.__rasputinRuntimeRegistry && Array.isArray(existing.runtimes)) {
-		return existing as AutomaticRuntimeRegistry;
-	}
-
-	const runtimes: AutomaticRuntime[] = [];
+const createRegistry = (): AutomaticRuntimeRegistry => {
 	const registry: AutomaticRuntimeRegistry = {
-		__rasputinRuntimeRegistry: true,
-		runtimes,
-		run: (sourceToken, args, callback) => {
-			const runtime = runtimes.at(-1);
-			return runtime ? runtime.run(sourceToken, args, callback) : callback();
+		runtimes: [],
+		modules: [],
+		register(plans) {
+			return registerModule(registry, plans);
 		},
 	};
+	return registry;
+};
+
+export const getAutomaticRuntimeRegistry = (): AutomaticRuntimeRegistry => {
+	const existing = Reflect.get(globalThis, runtimeSymbol);
+	if (existing && typeof existing === 'object' && isRegistry(existing)) return existing;
+
+	const registry = createRegistry();
 	Reflect.set(globalThis, runtimeSymbol, registry);
 	return registry;
 };
 
+export const resetAutomaticExecutionRuntime = (): void => {
+	Reflect.deleteProperty(globalThis, runtimeSymbol);
+};
+
 /** Connect transformed application functions to this SDK instance. */
 export const installAutomaticExecutionRuntime = (execution: RasputinExecution): (() => void) => {
-	const registry = getRegistry();
-	const definitions = new Map<string, RuntimeFunctionDefinition | undefined>();
+	const registry = getAutomaticRuntimeRegistry();
 	const runtime: AutomaticRuntime = {
-		run: (sourceToken, args, callback) => {
-			let definition = definitions.get(sourceToken);
-			if (!definitions.has(sourceToken)) {
-				definition = decodeAutomaticFunctionSource(sourceToken);
-				definitions.set(sourceToken, definition);
-			}
-			return definition ? execution.runFunction(definition, args, callback) : callback();
+		bind(module) {
+			const prepared = execution.prepareFunctionPlans(module.plans);
+			module.cell.run = (planIndex, args, callback) => {
+				const plan = prepared[planIndex];
+				return plan ? execution.runPreparedFunction(plan, args, callback) : callback();
+			};
 		},
 	};
 	registry.runtimes.push(runtime);
+	for (const module of registry.modules) runtime.bind(module);
 	return () => {
 		const index = registry.runtimes.lastIndexOf(runtime);
 		if (index >= 0) registry.runtimes.splice(index, 1);
+		const current = registry.runtimes.at(-1);
+		for (const module of registry.modules) {
+			if (current) current.bind(module);
+			else bindPassthrough(module);
+		}
 	};
 };

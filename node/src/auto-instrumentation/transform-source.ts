@@ -5,18 +5,18 @@
  */
 import { resolve } from 'node:path';
 import ts from 'typescript';
-import {
-	AUTOMATIC_RUNTIME_SYMBOL,
-	encodeAutomaticFunctionSource,
-} from '../execution-recorder/automatic-runtime';
+import { AUTOMATIC_RUNTIME_SYMBOL } from '../execution-recorder/automatic-runtime';
+import { encodeFunctionPlan } from '../execution-recorder/function-plan';
 import {
 	collectCallSite,
 	collectFunctionParams,
 	collectParamDestructure,
-	type InstrumentationManifestDelta,
 	mappedLocation,
-	type RawManifestFunction,
 } from './collect-instrumentation-delta';
+import type {
+	InstrumentationManifestDelta,
+	RawManifestFunction,
+} from './instrumentation-manifest-delta';
 
 type Edit = { position: number; text: string; order: number };
 
@@ -118,8 +118,33 @@ const isSupportedFunction = (
 	return true;
 };
 
-const helperDeclaration = (helperName: string) =>
-	`const ${helperName}=(functionId,args,callback)=>{const runtime=Reflect.get(globalThis,Symbol.for(${JSON.stringify(AUTOMATIC_RUNTIME_SYMBOL)}));return runtime?runtime.run(functionId,args,callback):callback()};`;
+const uniqueName = (source: string, base: string) => {
+	let name = base;
+	while (source.includes(name)) name += '_';
+	return name;
+};
+
+const isDirectivePrologue = (statement: ts.Statement): boolean =>
+	ts.isExpressionStatement(statement) && ts.isStringLiteral(statement.expression);
+
+const insertPositionAfterPrologue = (source: string, sourceFile: ts.SourceFile): number => {
+	const shebangEnd = source.startsWith('#!') ? source.indexOf('\n') + 1 : 0;
+	let end = shebangEnd;
+	for (const statement of sourceFile.statements) {
+		if (!isDirectivePrologue(statement)) break;
+		end = statement.end;
+	}
+	return end;
+};
+
+const preambleInsert = (source: string, position: number, preamble: string): string => {
+	if (position <= 0) return preamble;
+	const previous = source[position - 1];
+	return previous === ';' || previous === '\n' || previous === '\r' ? preamble : `;${preamble}`;
+};
+
+const modulePreamble = (runName: string, plansName: string, plansJson: string) =>
+	`const ${plansName}=${plansJson};const ${runName}=((g,k)=>{const r=g[k]??(g[k]={runtimes:[],modules:[],register(p){const d={run:(i,a,c)=>c()};const m={plans:p,cell:d};this.modules.push(m);const n=this.runtimes.at(-1);if(n)n.bind(m);return(i,a,c)=>d.run(i,a,c)}});return r.register(${plansName})})(globalThis,Symbol.for(${JSON.stringify(AUTOMATIC_RUNTIME_SYMBOL)}));`;
 
 const collectWrappedFunction = (
 	node: SupportedFunction & { body: ts.ConciseBody },
@@ -137,13 +162,15 @@ const collectWrappedFunction = (
 	const end = mappedLocation(sourceFile, node.end, absolutePath, mapLocation) ?? start;
 	const name = functionName(node, sourceFile).replace(/@\d+:\d+$/, '');
 	const { params, paramNames } = collectFunctionParams(node, sourceFile);
+	const plan = encodeFunctionPlan({
+		filePath: start.filePath,
+		name,
+		line: start.line,
+		column: start.column,
+	});
 	return {
-		sourceToken: encodeAutomaticFunctionSource({
-			filePath: start.filePath,
-			name,
-			line: start.line,
-			column: start.column,
-		}),
+		plan,
+		functionId: plan[0],
 		filePath: start.filePath,
 		name,
 		startLine: start.line,
@@ -168,8 +195,8 @@ export const transformSource = (
 		true,
 		scriptKindFor(options.filePath),
 	);
-	let helperName = '__rasputinAutoRun__';
-	while (source.includes(helperName)) helperName += '_';
+	const runName = uniqueName(source, '__rasputinRun__');
+	const plansName = uniqueName(source, '__rasputinPlans__');
 	const absolutePath = resolve(options.filePath);
 	const edits: Edit[] = [];
 	let order = 0;
@@ -191,6 +218,7 @@ export const transformSource = (
 				ts.forEachChild(node, (child) => visit(child, caller));
 				return;
 			}
+			const planIndex = delta.functions.length;
 			delta.functions.push(collected);
 			const args = ts.isArrowFunction(node) ? arrowArguments(node) : 'arguments';
 			const asyncCallback = node.modifiers?.some(
@@ -201,14 +229,14 @@ export const transformSource = (
 			if (ts.isBlock(node.body)) {
 				edits.push({
 					position: node.body.getStart(sourceFile) + 1,
-					text: `return ${helperName}(${JSON.stringify(collected.sourceToken)},${args},${asyncCallback}()=>{`,
+					text: `return ${runName}(${planIndex},${args},${asyncCallback}()=>{`,
 					order: order++,
 				});
 				edits.push({ position: node.body.end - 1, text: '});', order: order++ });
 			} else {
 				edits.push({
 					position: node.body.getStart(sourceFile),
-					text: `${helperName}(${JSON.stringify(collected.sourceToken)},${args},${asyncCallback}()=>(`,
+					text: `${runName}(${planIndex},${args},${asyncCallback}()=>(`,
 					order: order++,
 				});
 				edits.push({ position: node.body.end, text: '))', order: order++ });
@@ -232,8 +260,16 @@ export const transformSource = (
 	visit(sourceFile);
 	if (edits.length === 0) return undefined;
 
-	const shebangEnd = source.startsWith('#!') ? source.indexOf('\n') + 1 : 0;
-	edits.push({ position: shebangEnd, text: helperDeclaration(helperName), order: -1 });
+	const insertAt = insertPositionAfterPrologue(source, sourceFile);
+	edits.push({
+		position: insertAt,
+		text: preambleInsert(
+			source,
+			insertAt,
+			modulePreamble(runName, plansName, JSON.stringify(delta.functions.map((fn) => fn.plan))),
+		),
+		order: -1,
+	});
 	edits.sort((left, right) => right.position - left.position || right.order - left.order);
 	let transformed = source;
 	for (const edit of edits) {

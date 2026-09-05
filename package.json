@@ -1,7 +1,7 @@
 {
 	"name": "@rasputin-ai/sdk",
 	"private": true,
-	"version": "0.4.1",
+	"version": "0.5.0-alpha.2",
 	"type": "module",
 	"workspaces": [
 		"core",
@@ -31,6 +31,7 @@
 		"benchmark:recorder-stress": "bun node/benchmarks/error-only-overhead.bench.ts --stress",
 		"benchmark:recorder-soak": "bun node/benchmarks/error-only-overhead.bench.ts --soak",
 		"benchmark:recorder-http": "bun elysia/benchmarks/http-recorder.bench.ts",
+		"benchmark:recorder-hotpath": "bun node/benchmarks/recorder-hotpath.bench.ts",
 		"benchmark:transport-pressure": "bun core/benchmarks/transport-pressure.bench.ts"
 	},
 	"devDependencies": {

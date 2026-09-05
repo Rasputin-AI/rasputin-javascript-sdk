@@ -1,6 +1,6 @@
 {
 	"name": "@rasputin-ai/node",
-	"version": "0.4.1",
+	"version": "0.5.0-alpha.2",
 	"description": "Official Rasputin AI SDK for Node and Bun.",
 	"type": "module",
 	"exports": {
@@ -18,7 +18,15 @@
 			"types": "./dist/instrument/node.d.ts",
 			"import": "./dist/instrument/node.js",
 			"default": "./dist/instrument/node.js"
+		},
+		"./instrument/build": {
+			"types": "./dist/instrument/build.d.ts",
+			"import": "./dist/instrument/build.js",
+			"default": "./dist/instrument/build.js"
 		}
+	},
+	"bin": {
+		"rasputin-instrument": "./dist/instrument/build.js"
 	},
 	"files": [
 		"dist"
@@ -36,7 +44,7 @@
 	},
 	"dependencies": {
 		"@jridgewell/trace-mapping": "0.3.31",
-		"@rasputin-ai/core": "0.4.1",
+		"@rasputin-ai/core": "0.5.0-alpha.2",
 		"typescript": "5"
 	},
 	"devDependencies": {
