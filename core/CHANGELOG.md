@@ -1,5 +1,21 @@
 # @rasputin-ai/core
 
+## 0.5.0
+
+### Minor Changes
+
+- 265f52b: Restore in-place async instrumentation with hardened suspend/resume around supported `await` expressions so automatic capture keeps native async settlement semantics.
+- c786bc7: Reduce recorder CPU on repeated and primitive calls without changing what Rasputin captures or how safely it captures it. Keep build-time `rasputin-instrument` as the production default and document `--import` / `--preload` as higher-RSS compatibility fallbacks.
+
+### Patch Changes
+
+- 265f52b: Skip deploy announcement when environment is missing, absorb announce failures so they cannot crash the host, and preserve the call receiver for `execution.trace()`.
+- 265f52b: Treat missing or blank API keys as fully inert, observe process failures without taking over crash policy, redact URL userinfo on URL-like fields, and mark later executions when a plan was disabled after an attribution invariant.
+- 265f52b: Make process initialization idempotent, treat a blank release as fully inert, skip already-instrumented modules, and replace `execution.run()` with caller-owned `createScope()`.
+- 265f52b: Isolate generated `H.run` from AsyncLocalStorage failures, bump the automatic runtime contract to v3, fold only positively identified Rasputin/ALS frames, record skipped async functions honestly, and redact structured header pairs plus sensitive query keys on URL-like fields.
+- 265f52b: Expose bounded transport attempt, retry, replay, timeout, and categorical failure counters through `client.getStats()` so production queue-drain failures can be diagnosed without logging payloads or sensitive error text.
+- 265f52b: Ensure an empty transport flush cannot leave a stale completed flush promise that prevents later queued events from being sent.
+
 ## 0.4.1
 
 ## 0.4.0
