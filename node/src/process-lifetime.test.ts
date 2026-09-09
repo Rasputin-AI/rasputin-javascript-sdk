@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { buildNodeProbe } from '../../scripts/build-node-probe';
 
 const SHUTDOWN_LIMIT_MS = 5_000;
 const PROBE = resolve('node/src/process-lifetime-probe.ts');
@@ -31,23 +32,10 @@ const listen = async (): Promise<{ url: string; close: () => Promise<void>; hits
 
 let nodeProbe: string | undefined;
 
-const nodeProbePath = async (): Promise<string> => {
+const nodeProbePath = (): string => {
 	if (nodeProbe) return nodeProbe;
-	const built = await Bun.build({
-		entrypoints: [PROBE],
-		target: 'node',
-		format: 'esm',
-	});
-	const artifact = built.outputs[0];
-	if (!built.success || !artifact) {
-		throw new Error(
-			built.logs.map((log) => String(log)).join('\n') || 'lifetime probe build failed',
-		);
-	}
-	const outfile = join(tmpdir(), `rasputin-lifetime-probe-${process.pid}.mjs`);
-	await Bun.write(outfile, artifact);
-	nodeProbe = outfile;
-	return outfile;
+	nodeProbe = buildNodeProbe(PROBE, join(tmpdir(), `rasputin-lifetime-probe-${process.pid}.mjs`));
+	return nodeProbe;
 };
 
 afterAll(async () => {
@@ -64,7 +52,7 @@ const runChild = async (
 	apiUrl: string,
 	scenario: string,
 ): Promise<{ code: number | null; ms: number; stderr: string }> => {
-	const command = runtime === 'bun' ? [process.execPath, PROBE] : ['node', await nodeProbePath()];
+	const command = runtime === 'bun' ? [process.execPath, PROBE] : ['node', nodeProbePath()];
 	const started = Date.now();
 	const child = spawn(command[0] as string, command.slice(1), {
 		stdio: ['ignore', 'pipe', 'pipe'],

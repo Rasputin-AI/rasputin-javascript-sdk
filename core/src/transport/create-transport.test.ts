@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { buildNodeProbe } from '../../../scripts/build-node-probe';
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
 import { createTransport } from './create-transport';
@@ -834,22 +835,7 @@ describe('process.exit subprocess semantics', () => {
 				? [process.execPath, probeSource]
 				: [
 						'node',
-						await (async () => {
-							const built = await Bun.build({
-								entrypoints: [probeSource],
-								target: 'node',
-								format: 'esm',
-							});
-							const artifact = built.outputs[0];
-							if (!built.success || !artifact) {
-								throw new Error(
-									built.logs.map((log) => String(log)).join('\n') || 'exit probe build failed',
-								);
-							}
-							const outfile = join(tmpdir(), `rasputin-exit-probe-${process.pid}.mjs`);
-							await Bun.write(outfile, artifact);
-							return outfile;
-						})(),
+						buildNodeProbe(probeSource, join(tmpdir(), `rasputin-exit-probe-${process.pid}.mjs`)),
 					];
 		const child = spawn(command[0] as string, command.slice(1), {
 			stdio: ['ignore', 'pipe', 'pipe'],

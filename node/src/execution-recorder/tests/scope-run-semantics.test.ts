@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { buildNodeProbe } from '../../../../scripts/build-node-probe';
 import { transformSource } from '../../auto-instrumentation/transform-source';
 import {
 	installAutomaticExecutionRuntime,
@@ -24,21 +25,10 @@ const load = <T>(source: string, fileName: string, exports: string): T => {
 const probe = resolve('node/src/execution-recorder/tests/scope-run-probe.ts');
 let nodeProbe: string | undefined;
 
-const nodeProbePath = async (): Promise<string> => {
+const nodeProbePath = (): string => {
 	if (nodeProbe) return nodeProbe;
-	const built = await Bun.build({
-		entrypoints: [probe],
-		target: 'node',
-		format: 'esm',
-	});
-	const artifact = built.outputs[0];
-	if (!built.success || !artifact) {
-		throw new Error(built.logs.map((log) => String(log)).join('\n') || 'scope probe build failed');
-	}
-	const outfile = join(tmpdir(), `rasputin-scope-probe-${process.pid}.mjs`);
-	await Bun.write(outfile, artifact);
-	nodeProbe = outfile;
-	return outfile;
+	nodeProbe = buildNodeProbe(probe, join(tmpdir(), `rasputin-scope-probe-${process.pid}.mjs`));
+	return nodeProbe;
 };
 
 afterAll(async () => {
@@ -52,9 +42,7 @@ afterAll(async () => {
 
 const spawnProbe = async (runtime: 'bun' | 'node', scenario: string) => {
 	const command =
-		runtime === 'bun'
-			? [process.execPath, probe, scenario]
-			: ['node', await nodeProbePath(), scenario];
+		runtime === 'bun' ? [process.execPath, probe, scenario] : ['node', nodeProbePath(), scenario];
 	const child = spawn(command[0] as string, command.slice(1), {
 		stdio: ['ignore', 'pipe', 'pipe'],
 	});

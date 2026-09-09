@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { buildNodeProbe } from '../../scripts/build-node-probe';
 import { installGlobalHandlers } from './install-global-handlers';
 
 afterEach(() => {
@@ -16,23 +17,10 @@ const probe = resolve('node/src/install-global-handlers-probe.ts');
 
 let nodeProbe: string | undefined;
 
-const nodeProbePath = async (): Promise<string> => {
+const nodeProbePath = (): string => {
 	if (nodeProbe) return nodeProbe;
-	const built = await Bun.build({
-		entrypoints: [probe],
-		target: 'node',
-		format: 'esm',
-	});
-	const artifact = built.outputs[0];
-	if (!built.success || !artifact) {
-		throw new Error(
-			built.logs.map((log) => String(log)).join('\n') || 'handler probe build failed',
-		);
-	}
-	const outfile = join(tmpdir(), `rasputin-handler-probe-${process.pid}.mjs`);
-	await Bun.write(outfile, artifact);
-	nodeProbe = outfile;
-	return outfile;
+	nodeProbe = buildNodeProbe(probe, join(tmpdir(), `rasputin-handler-probe-${process.pid}.mjs`));
+	return nodeProbe;
 };
 
 afterAll(async () => {
@@ -277,8 +265,8 @@ describe('process rejection and fatal-error semantics', () => {
 	const runtimes = ['bun', 'node'] as const;
 
 	for (const runtime of runtimes) {
-		test(`${runtime} fatal unhandledRejection matches the host when Rasputin is the only listener`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} fatal unhandledRejection matches the host when Rasputin is the only listener`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const plain = runProbe(runtime, 'plain', 'unhandled', [], entry);
 			const rasputin = runProbe(runtime, 'rasputin', 'unhandled', [], entry);
 			expect(rasputin.status).toBe(plain.status);
@@ -291,8 +279,8 @@ describe('process rejection and fatal-error semantics', () => {
 			expect(rasputin.elapsedMs).toBeLessThan(2_000);
 		});
 
-		test(`${runtime} empty-loop unhandledRejection matches the host`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} empty-loop unhandledRejection matches the host`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const plain = runProbe(runtime, 'plain', 'unhandled-empty', [], entry);
 			const rasputin = runProbe(runtime, 'rasputin', 'unhandled-empty', [], entry);
 			expect(rasputin.status).toBe(plain.status);
@@ -302,8 +290,8 @@ describe('process rejection and fatal-error semantics', () => {
 			expect(rasputin.elapsedMs).toBeLessThan(2_000);
 		});
 
-		test(`${runtime} recovering uncaughtException still recovers from a rejection`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} recovering uncaughtException still recovers from a rejection`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const plain = runProbe(runtime, 'plain', 'ue-recover', [], entry);
 			const rasputin = runProbe(runtime, 'rasputin', 'ue-recover', [], entry);
 			expect(rasputin.status).toBe(plain.status);
@@ -316,8 +304,8 @@ describe('process rejection and fatal-error semantics', () => {
 			}
 		});
 
-		test(`${runtime} existing unhandledRejection listener still runs`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} existing unhandledRejection listener still runs`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const plain = runProbe(runtime, 'plain', 'ur-existing', [], entry);
 			const rasputin = runProbe(runtime, 'rasputin', 'ur-existing', [], entry);
 			expect(rasputin.status).toBe(plain.status);
@@ -327,8 +315,8 @@ describe('process rejection and fatal-error semantics', () => {
 			}
 		});
 
-		test(`${runtime} both host listeners keep host policy`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} both host listeners keep host policy`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const plain = runProbe(runtime, 'plain', 'both', [], entry);
 			const rasputin = runProbe(runtime, 'rasputin', 'both', [], entry);
 			expect(rasputin.status).toBe(plain.status);
@@ -343,8 +331,8 @@ describe('process rejection and fatal-error semantics', () => {
 			}
 		});
 
-		test(`${runtime} late rejectionHandled matches the host`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} late rejectionHandled matches the host`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const plain = runProbe(runtime, 'plain', 'late-handled', [], entry);
 			const rasputin = runProbe(runtime, 'rasputin', 'late-handled', [], entry);
 			expect(rasputin.status).toBe(plain.status);
@@ -356,8 +344,8 @@ describe('process rejection and fatal-error semantics', () => {
 			}
 		});
 
-		test(`${runtime} late catch with a recovering uncaughtException matches the host`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} late catch with a recovering uncaughtException matches the host`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const plain = runProbe(runtime, 'plain', 'late-handled-ue', [], entry);
 			const rasputin = runProbe(runtime, 'rasputin', 'late-handled-ue', [], entry);
 			expect(rasputin.status).toBe(plain.status);
@@ -369,8 +357,8 @@ describe('process rejection and fatal-error semantics', () => {
 			}
 		});
 
-		test(`${runtime} fatal uncaughtException still prints and exits`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} fatal uncaughtException still prints and exits`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const plain = runProbe(runtime, 'plain', 'uncaught', [], entry);
 			const rasputin = runProbe(runtime, 'rasputin', 'uncaught', [], entry);
 			expect(rasputin.status).not.toBe(0);
@@ -379,8 +367,8 @@ describe('process rejection and fatal-error semantics', () => {
 			expect(rasputin.elapsedMs).toBeLessThan(2_000);
 		});
 
-		test(`${runtime} warn-mode unhandledRejection stays nonfatal`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} warn-mode unhandledRejection stays nonfatal`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const rasputin = runProbe(
 				runtime,
 				'rasputin',
@@ -393,8 +381,8 @@ describe('process rejection and fatal-error semantics', () => {
 			expect(rasputin.stderr).toContain('probe-unhandled');
 		});
 
-		test(`${runtime} strict unhandledRejection matches the host`, async () => {
-			const entry = runtime === 'node' ? await nodeProbePath() : probe;
+		test(`${runtime} strict unhandledRejection matches the host`, () => {
+			const entry = runtime === 'node' ? nodeProbePath() : probe;
 			const args = ['--unhandled-rejections=strict'];
 			const plain = runProbe(runtime, 'plain', 'unhandled', args, entry);
 			const rasputin = runProbe(runtime, 'rasputin', 'unhandled', args, entry);

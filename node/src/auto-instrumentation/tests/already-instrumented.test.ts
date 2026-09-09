@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { buildNodeProbe } from '../../../../scripts/build-node-probe';
 import { loadSourceForInstrumentation } from '../bun-plugin';
 import { instrumentCompiledDirectory } from '../instrument-compiled-esm';
 import {
@@ -23,21 +24,13 @@ afterEach(() => {
 
 let nodeHook: string | undefined;
 
-const nodeHookPath = async (): Promise<string> => {
+const nodeHookPath = (): string => {
 	if (nodeHook) return nodeHook;
-	const built = await Bun.build({
-		entrypoints: [resolve('node/src/auto-instrumentation/tests/already-instrumented-node-hook.ts')],
-		target: 'node',
-		format: 'esm',
-	});
-	const artifact = built.outputs[0];
-	if (!built.success || !artifact) {
-		throw new Error(built.logs.map((log) => String(log)).join('\n') || 'node hook build failed');
-	}
-	const outfile = join(tmpdir(), `rasputin-already-hook-${process.pid}.mjs`);
-	await Bun.write(outfile, artifact);
-	nodeHook = outfile;
-	return outfile;
+	nodeHook = buildNodeProbe(
+		resolve('node/src/auto-instrumentation/tests/already-instrumented-node-hook.ts'),
+		join(tmpdir(), `rasputin-already-hook-${process.pid}.mjs`),
+	);
+	return nodeHook;
 };
 
 afterAll(async () => {
@@ -52,7 +45,7 @@ afterAll(async () => {
 const runNodeAlreadyInstrumented = async (directory: string) => {
 	const child = spawn(
 		'node',
-		['--import', pathToFileURL(await nodeHookPath()).href, join(directory, 'main.mjs')],
+		['--import', pathToFileURL(nodeHookPath()).href, join(directory, 'main.mjs')],
 		{
 			stdio: ['ignore', 'pipe', 'pipe'],
 			env: {

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { buildNodeProbe } from '../../../../scripts/build-node-probe';
 import { safeSerialize } from '../safe-serialize';
 
 const elapsedMs = (work: () => unknown) => {
@@ -216,19 +217,10 @@ describe('bounded freeze work', () => {
 
 	test('Error, DataView, and DOMException capture matches on Node and Bun', async () => {
 		const probe = resolve('node/src/execution-recorder/tests/freeze-fidelity-probe.ts');
-		const built = await Bun.build({
-			entrypoints: [probe],
-			target: 'node',
-			format: 'esm',
-		});
-		const artifact = built.outputs[0];
-		if (!built.success || !artifact) {
-			throw new Error(
-				built.logs.map((log) => String(log)).join('\n') || 'freeze probe build failed',
-			);
-		}
-		const outfile = join(tmpdir(), `rasputin-freeze-probe-${process.pid}.mjs`);
-		await Bun.write(outfile, artifact);
+		const outfile = buildNodeProbe(
+			probe,
+			join(tmpdir(), `rasputin-freeze-probe-${process.pid}.mjs`),
+		);
 		const runtimes = [process.execPath, 'node'];
 		const scripts = [probe, outfile];
 		try {

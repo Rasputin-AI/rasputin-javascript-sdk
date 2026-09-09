@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { transformSync } from 'esbuild';
+import { buildNodeProbe } from '../../../../scripts/build-node-probe';
 import { resetAutomaticExecutionRuntime } from '../../execution-recorder/automatic-runtime';
 import {
 	generatedAwaitPositionPrograms,
@@ -86,11 +87,10 @@ describe('differential semantic harness', () => {
 
 	test('Node legacy ALS and AsyncContextFrame match the same suite', () => {
 		const runner = resolve('node/src/auto-instrumentation/tests/differential-node-runner.ts');
-		const outFile = join(mkdtempSync(join(tmpdir(), 'rasputin-diff-')), 'harness.mjs');
-		const built = spawnSync('bun', ['build', runner, '--target=node', '--outfile', outFile], {
-			encoding: 'utf8',
-		});
-		expect(built.status, built.stderr).toBe(0);
+		const outFile = buildNodeProbe(
+			runner,
+			join(mkdtempSync(join(tmpdir(), 'rasputin-diff-')), 'harness.mjs'),
+		);
 		for (const args of [[], ['--experimental-async-context-frame']]) {
 			const result = spawnSync('node', [...args, outFile], {
 				encoding: 'utf8',

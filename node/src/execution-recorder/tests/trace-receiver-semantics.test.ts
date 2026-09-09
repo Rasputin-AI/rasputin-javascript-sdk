@@ -2,26 +2,16 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { buildNodeProbe } from '../../../../scripts/build-node-probe';
 import { createExecutionRecorder } from '../execution-recorder';
 
 const probe = resolve('node/src/execution-recorder/tests/trace-receiver-probe.ts');
 let nodeProbe: string | undefined;
 
-const nodeProbePath = async (): Promise<string> => {
+const nodeProbePath = (): string => {
 	if (nodeProbe) return nodeProbe;
-	const built = await Bun.build({
-		entrypoints: [probe],
-		target: 'node',
-		format: 'esm',
-	});
-	const artifact = built.outputs[0];
-	if (!built.success || !artifact) {
-		throw new Error(built.logs.map((log) => String(log)).join('\n') || 'trace probe build failed');
-	}
-	const outfile = join(tmpdir(), `rasputin-trace-receiver-${process.pid}.mjs`);
-	await Bun.write(outfile, artifact);
-	nodeProbe = outfile;
-	return outfile;
+	nodeProbe = buildNodeProbe(probe, join(tmpdir(), `rasputin-trace-receiver-${process.pid}.mjs`));
+	return nodeProbe;
 };
 
 afterAll(async () => {
@@ -34,7 +24,7 @@ afterAll(async () => {
 });
 
 const spawnProbe = async (runtime: 'bun' | 'node') => {
-	const command = runtime === 'bun' ? [process.execPath, probe] : ['node', await nodeProbePath()];
+	const command = runtime === 'bun' ? [process.execPath, probe] : ['node', nodeProbePath()];
 	const child = spawn(command[0] as string, command.slice(1), {
 		stdio: ['ignore', 'pipe', 'pipe'],
 	});
