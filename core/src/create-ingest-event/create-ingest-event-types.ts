@@ -37,10 +37,13 @@ export type IngestEvent = {
 	runtime_state?: RuntimeExecutionState;
 };
 
+/** HTTP details attached to an error. Framework plugins fill this in for route failures. */
 export type RequestContext = {
+	/** HTTP method, such as `GET` or `POST`. */
 	method?: string | null;
-	/** Route pattern (`/users/:id`), never a resolved URL with IDs. */
+	/** Route pattern (`/users/:id`), never a URL with a real user id in it. */
 	route?: string | null;
+	/** Response status when the error was reported, such as `500`. */
 	status?: number | null;
 };
 

@@ -24,10 +24,14 @@ const client = RasputinInit({
 	enabled: true,
 });
 
+const scope = client.execution.createScope({ kind: 'job', name: 'automatic-checkout' });
 try {
-	await client.execution.run({ kind: 'job', name: 'automatic-checkout' }, checkout);
+	await scope.run(checkout);
 } catch (error) {
+	scope.associateError(error);
 	client.captureException(error);
+} finally {
+	scope.finish();
 }
 
 await client.flush(5_000);

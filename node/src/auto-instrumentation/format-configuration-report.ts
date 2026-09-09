@@ -5,6 +5,10 @@ type ConfigurationReportInput = {
 	runtime: string;
 	modules: number;
 	functions: number;
+	skippedFunctions?: number;
+	instrumentedAsync?: number;
+	skippedByReason?: Partial<Record<string, number>>;
+	attributionDegradations?: number;
 	packageNames: string[];
 	verification: SourceVerification;
 	uploaded: boolean;
@@ -72,6 +76,21 @@ export const formatConfigurationReport = (input: ConfigurationReportInput): stri
 		'Instrumentation',
 		`✓ ${counted(input.modules, 'application module', 'application modules')} observed`,
 		`✓ ${counted(input.functions, 'function', 'functions')} instrumented`,
+		...(input.instrumentedAsync
+			? [`✓ ${counted(input.instrumentedAsync, 'async function', 'async functions')} instrumented`]
+			: []),
+		...(input.skippedFunctions
+			? [`! ${counted(input.skippedFunctions, 'function', 'functions')} skipped`]
+			: []),
+		...Object.entries(input.skippedByReason ?? {})
+			.filter(([, count]) => (count ?? 0) > 0)
+			.sort(([left], [right]) => left.localeCompare(right))
+			.map(([reason, count]) => `  ${reason}: ${count}`),
+		...(input.attributionDegradations
+			? [
+					`! ${counted(input.attributionDegradations, 'runtime attribution degradation', 'runtime attribution degradations')}`,
+				]
+			: []),
 		`✓ ${counted(input.packageNames.length, 'workspace package', 'workspace packages')} detected`,
 	];
 

@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { announceDeploy } from '../announce-deploy/announce-deploy';
 import {
 	createIngestEvent,
@@ -5,8 +6,8 @@ import {
 	withResolvedFrames,
 } from '../create-ingest-event/create-ingest-event';
 import { finalizeResolution } from '../create-ingest-event/finalize-resolution';
-import { detectRelease } from '../detect-release/detect-release';
 import { normalizeFrames } from '../normalize-frames/normalize-frames';
+import { foldSyntheticFrames } from '../parse-stack/fold-synthetic-frames';
 import { parseStack } from '../parse-stack/parse-stack';
 import type { RawFrame } from '../parse-stack/raw-frame';
 import { resolveRepoRoot } from '../repo-root/resolve-repo-root';
@@ -17,7 +18,7 @@ import { SDK_NAME, SDK_VERSION } from '../sdk-meta';
 import { createSuppression } from '../suppression/create-suppression';
 import { createTransport } from '../transport/create-transport';
 import type { CreateClientHooks, RasputinClient, RasputinOptions } from './create-client-types';
-import { isClientEnabled, noopClient } from './is-client-enabled';
+import { noopClient, resolveClientActivation } from './is-client-enabled';
 import { resolveEndpointUrls } from './resolve-endpoint-urls';
 
 let warnedUnresolvedMaps = false;
@@ -65,23 +66,12 @@ export const createClient = (
 	hooks: CreateClientHooks = {},
 ): RasputinClient => {
 	try {
-		if (!isClientEnabled(options)) return noopClient();
+		const activation = resolveClientActivation(options);
+		if (!activation.enabled) return noopClient();
 
-		const projectApiKey = options.projectApiKey.trim();
-		const release = detectRelease({ release: options.release });
+		const { projectApiKey, release } = activation;
 		const environment = options.environment;
 		const { ingestUrl, deployUrl } = resolveEndpointUrls(options.apiUrl);
-		if (!release) {
-			if (hooks.announceDeploy ?? true) {
-				void announceDeploy({
-					deployUrl,
-					projectApiKey,
-					environment,
-					fetch: hooks.fetch,
-				});
-			}
-			return noopClient();
-		}
 		const repoRoot = resolveRepoRoot(options);
 		if (repoRoot) warnIfSuspiciousRepoRoot(repoRoot);
 
@@ -125,6 +115,9 @@ export const createClient = (
 			return pending;
 		};
 
+		const suppression = createSuppression();
+		let enqueuePendingSummaries = () => {};
+
 		const transport = createTransport({
 			ingestUrl,
 			projectApiKey,
@@ -133,6 +126,7 @@ export const createClient = (
 			installSignalHandlers: hooks.installTransportSignalHandlers,
 			sdkVersion: hooks.sdkVersion ?? SDK_VERSION,
 			sdkName: hooks.sdkName ?? SDK_NAME,
+			beforeFlush: () => enqueuePendingSummaries(),
 			prepareEvent: async ({ event, rawFrames }) => {
 				const prepared = await resolveStack(rawFrames);
 				return withResolvedFrames(event, prepared.frames, prepared.resolution);
@@ -143,8 +137,6 @@ export const createClient = (
 			},
 		});
 
-		const suppression = createSuppression();
-
 		if (hooks.announceDeploy ?? true) {
 			void announceDeploy({
 				deployUrl,
@@ -153,12 +145,12 @@ export const createClient = (
 				release,
 				enabled: true,
 				fetch: hooks.fetch,
-			});
+			}).catch(() => {});
 		}
 
 		const captureException: RasputinClient['captureException'] = (error, context) => {
 			try {
-				const rawFrames = parseStack(stackOf(error));
+				const rawFrames = foldSyntheticFrames(parseStack(stackOf(error)));
 				// Burst key uses capture-time frames (pre-maps) — same RECIPE as
 				// server fingerprint, not the same hash. Wire fingerprint is the
 				// flush-time mapped stack_frames below.
@@ -171,7 +163,6 @@ export const createClient = (
 					origin: 'server',
 					resolution: 'none',
 					request: context?.request,
-					runtimeState: context?.runtimeState,
 				});
 
 				const decision = suppression.decide({
@@ -186,15 +177,23 @@ export const createClient = (
 					route: context?.request?.route,
 				});
 
-				if (decision.action === 'send') {
-					transport.enqueue(event, decision.priority, rawFrames);
+				if (decision.action !== 'send') return;
+
+				const runtimeState = context?.runtimeState ?? hooks.resolveRuntimeState?.(error, context);
+				if (runtimeState) event.runtime_state = runtimeState;
+				let encodedBytes: number | undefined;
+				try {
+					encodedBytes = Buffer.byteLength(JSON.stringify(event), 'utf8');
+				} catch {
+					encodedBytes = undefined;
 				}
+				transport.enqueue(event, decision.priority, rawFrames, encodedBytes);
 			} catch {
 				// SDK must never throw into the host app
 			}
 		};
 
-		const enqueuePendingSummaries = () => {
+		enqueuePendingSummaries = () => {
 			for (const { summary, rawFrames } of suppression.drainSummaries()) {
 				transport.enqueueSummary(summary, rawFrames);
 			}

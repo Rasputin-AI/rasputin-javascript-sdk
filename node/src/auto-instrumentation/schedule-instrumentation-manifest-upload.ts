@@ -12,6 +12,7 @@ import {
 } from '@rasputin-ai/core';
 import { formatConfigurationReport, runtimeLabel } from './format-configuration-report';
 import {
+	instrumentationCoverageStats,
 	instrumentationManifestGeneration,
 	instrumentationManifestModuleCount,
 	isInstrumentationManifestDirty,
@@ -33,7 +34,7 @@ type ScheduleInstrumentationManifestUploadOptions = {
 
 type InstrumentationManifestUploadHandle = {
 	flushSoon: () => void;
-	wait: () => Promise<void>;
+	wait: (timeoutMs?: number) => Promise<void>;
 	disconnect: () => void;
 	verify: () => Promise<SourceVerification>;
 };
@@ -57,16 +58,25 @@ const noopHandle: InstrumentationManifestUploadHandle = {
 export const scheduleInstrumentationManifestUpload = (
 	options: ScheduleInstrumentationManifestUploadOptions,
 ): InstrumentationManifestUploadHandle => {
-	const release = detectRelease({ release: options.release });
-	if (!options.enabled || !release || !options.projectApiKey.trim()) {
+	if (!options.enabled || !(options.projectApiKey ?? '').trim()) {
 		return noopHandle;
 	}
 
+	// Users should not see the "no release detected" warning if `options.enabled` is false.
+	// This is why we have this if statement here, and don't have it in the `if` statement above.
+	const release = detectRelease({ release: options.release });
+	if (!release) return noopHandle;
+
 	const { instrumentationManifestUrl } = resolveEndpointUrls(options.apiUrl);
-	let inflight: Promise<void> | undefined;
+	let inflight: Promise<void> = Promise.resolve();
 	let verification: SourceVerification = unavailable();
 	let loggedSuccess = false;
 	let loggedFailure = false;
+	let stopped = false;
+	let working = false;
+	let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+	const sessionAbort = new AbortController();
+	const debounceMs = 500; // Wait until module loading quiets so startup does not upload once per file.
 
 	const packageNamesOf = (
 		manifest: NonNullable<ReturnType<typeof snapshotInstrumentationManifest>>,
@@ -84,75 +94,151 @@ export const scheduleInstrumentationManifestUpload = (
 		uploaded: boolean,
 		next: SourceVerification,
 	) => {
+		const coverage = instrumentationCoverageStats();
 		return formatConfigurationReport({
 			release,
 			runtime: runtimeLabel(),
 			modules: instrumentationManifestModuleCount(),
-			functions: manifest.functions.length,
+			functions: manifest.functions.filter((fn) => fn.instrumented !== false).length,
+			skippedFunctions: manifest.functions.filter((fn) => fn.instrumented === false).length,
+			instrumentedAsync: coverage.instrumentedAsync,
+			skippedByReason: coverage.skippedByReason,
 			packageNames: packageNamesOf(manifest),
 			verification: next,
 			uploaded,
 		});
 	};
 
-	const flushSoon = () => {
-		if (!isInstrumentationManifestDirty()) return;
-		const generation = instrumentationManifestGeneration();
-		const manifest = snapshotInstrumentationManifest({
-			sourceRoot: options.sourceRoot,
-			sourceRoots: options.sourceRoots,
-		});
-		if (!manifest) {
-			markInstrumentationManifestUploaded(generation);
-			return;
-		}
-
-		const work = uploadInstrumentationManifest({
-			url: instrumentationManifestUrl,
-			projectApiKey: options.projectApiKey,
-			release,
-			manifest,
-			fetch: options.fetch,
-		}).then((result) => {
-			if (result.ok) {
-				verification = result.verification;
-				markInstrumentationManifestUploaded(generation);
-
-				if (verification.status === 'verified') {
-					if (!loggedSuccess && options.logSuccess !== false) {
-						loggedSuccess = true;
-						console.info(report(manifest, true, verification));
-					}
-					return;
-				}
-
-				if (!loggedFailure) {
-					loggedFailure = true;
-					console.warn(report(manifest, true, verification));
-				}
-
-				return;
-			}
-
-			if (!loggedFailure) {
-				loggedFailure = true;
-				console.warn(report(manifest, false, unavailable()));
-			}
-		});
-
-		inflight = inflight ? inflight.then(() => work) : work;
+	const clearDebounce = () => {
+		if (debounceTimer === undefined) return;
+		clearTimeout(debounceTimer);
+		debounceTimer = undefined;
 	};
 
-	setInstrumentationManifestOnDirty(flushSoon);
-	flushSoon();
+	const flushSoon = () => {
+		clearDebounce();
+		if (stopped || !isInstrumentationManifestDirty() || working) return;
+		working = true;
+		inflight = inflight
+			.catch(() => {})
+			.then(async () => {
+				try {
+					while (!stopped && isInstrumentationManifestDirty()) {
+						const generation = instrumentationManifestGeneration();
+						const manifest = snapshotInstrumentationManifest({
+							sourceRoot: options.sourceRoot,
+							sourceRoots: options.sourceRoots,
+						});
+						if (!manifest) {
+							markInstrumentationManifestUploaded(generation);
+							continue;
+						}
+
+						const controller = new AbortController();
+						const timeout = setTimeout(() => controller.abort(), 2_000);
+						timeout.unref?.();
+						const abortUpload = () => controller.abort();
+						sessionAbort.signal.addEventListener('abort', abortUpload, { once: true });
+						if (sessionAbort.signal.aborted) controller.abort();
+						const aborted = new Promise<never>((_, reject) => {
+							const fail = () => reject(controller.signal.reason ?? new Error('aborted'));
+							if (controller.signal.aborted) {
+								fail();
+								return;
+							}
+							controller.signal.addEventListener('abort', fail, { once: true });
+						});
+						try {
+							const result = await Promise.race([
+								uploadInstrumentationManifest({
+									url: instrumentationManifestUrl,
+									projectApiKey: options.projectApiKey,
+									release,
+									manifest,
+									fetch: options.fetch,
+									signal: controller.signal,
+								}),
+								aborted,
+							]);
+							if (stopped) return;
+							if (result.ok) {
+								verification = result.verification;
+								markInstrumentationManifestUploaded(generation);
+
+								if (verification.status === 'verified') {
+									if (!loggedSuccess && options.logSuccess !== false) {
+										loggedSuccess = true;
+										console.info(report(manifest, true, verification));
+									}
+									continue;
+								}
+
+								if (!loggedFailure) {
+									loggedFailure = true;
+									console.warn(report(manifest, true, verification));
+								}
+								continue;
+							}
+
+							if (!loggedFailure) {
+								loggedFailure = true;
+								console.warn(report(manifest, false, unavailable()));
+							}
+							break;
+						} catch {
+							if (stopped) return;
+							break;
+						} finally {
+							clearTimeout(timeout);
+							sessionAbort.signal.removeEventListener('abort', abortUpload);
+						}
+					}
+				} finally {
+					working = false;
+				}
+			});
+	};
+
+	const armFlush = () => {
+		if (stopped || !isInstrumentationManifestDirty()) return;
+		clearDebounce();
+		debounceTimer = setTimeout(() => {
+			debounceTimer = undefined;
+			flushSoon();
+		}, debounceMs);
+		debounceTimer.unref?.();
+	};
+
+	setInstrumentationManifestOnDirty(armFlush);
+	if (isInstrumentationManifestDirty()) armFlush();
 
 	return {
 		flushSoon,
-		wait: async () => {
-			await inflight;
+		wait: async (timeoutMs?: number) => {
+			flushSoon();
+			if (timeoutMs === undefined) {
+				await inflight;
+				return;
+			}
+			await new Promise<void>((resolve) => {
+				const timer = setTimeout(resolve, timeoutMs);
+				void inflight.then(
+					() => {
+						clearTimeout(timer);
+						resolve();
+					},
+					() => {
+						clearTimeout(timer);
+						resolve();
+					},
+				);
+			});
 		},
 		disconnect: () => {
+			stopped = true;
+			clearDebounce();
 			setInstrumentationManifestOnDirty(undefined);
+			sessionAbort.abort();
 		},
 		verify: async () => {
 			flushSoon();

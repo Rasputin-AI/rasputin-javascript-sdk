@@ -31,6 +31,7 @@ const functionDelta = (
 		endColumn: 2,
 		params: [{ kind: 'identifier', name: 'id' }],
 		paramNames: new Set(['id']),
+		instrumented: true,
 	};
 };
 
@@ -58,7 +59,7 @@ describe('instrumentation manifest registry', () => {
 		});
 
 		const snapshot = snapshotInstrumentationManifest();
-		expect(snapshot?.schema_version).toBe(2);
+		expect(snapshot?.schema_version).toBe(3);
 		expect(snapshot?.functions).toHaveLength(1);
 		expect(snapshot?.functions[0]).toMatchObject({
 			functionId: expect.stringMatching(/^rf_/),
@@ -99,7 +100,7 @@ describe('instrumentation manifest registry', () => {
 
 	test('returns a prebuilt build-time manifest when no runtime deltas exist', () => {
 		recordPrebuiltInstrumentationManifest({
-			schema_version: 2,
+			schema_version: 3,
 			functions: [
 				{
 					functionId: 'rf_prebuilt',

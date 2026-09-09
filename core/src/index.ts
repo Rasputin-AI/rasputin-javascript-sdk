@@ -11,6 +11,8 @@ export { resolveEndpointUrls } from './create-client/resolve-endpoint-urls';
 export { createIngestEvent } from './create-ingest-event/create-ingest-event';
 export type { RequestContext } from './create-ingest-event/create-ingest-event-types';
 export type {
+	RuntimeCaptureCoverage,
+	RuntimeCaptureProfile,
 	RuntimeExecutionEvent,
 	RuntimeExecutionKind,
 	RuntimeExecutionMetadata,
@@ -21,8 +23,25 @@ export type {
 	RuntimeFunctionEnterEvent,
 	RuntimeFunctionExitEvent,
 	RuntimeFunctionThrowEvent,
+	RuntimeStateSizeTruncation,
 	RuntimeThrowLocation,
 } from './create-ingest-event/runtime-execution-state-types';
+export { hashInstrumentationManifest } from './derivation/hash-instrumentation-manifest';
+export {
+	isRasputinTaggedValue,
+	RASPUTIN_WIRE_TAG,
+	type RasputinTaggedValue,
+	rasputinOmitted,
+	rasputinRedacted,
+	rasputinTagKind,
+	rasputinTruncated,
+	rasputinUnavailable,
+	rasputinUnknown,
+} from './derivation/rasputin-wire-tag';
+export {
+	defaultSensitivePropertyNames,
+	propertyNameIsSensitive,
+} from './derivation/sensitive-property-name';
 export { detectRelease } from './detect-release/detect-release';
 export type {
 	InstrumentationArgIdentifier,
@@ -31,6 +50,7 @@ export type {
 	InstrumentationManifestDestructure,
 	InstrumentationManifestFunction,
 	InstrumentationParamBinding,
+	InstrumentationSkipReason,
 	SourceVerification,
 	SourceVerificationIssue,
 } from './instrumentation-manifest/instrumentation-manifest-types';
@@ -38,6 +58,11 @@ export { INSTRUMENTATION_MANIFEST_SCHEMA_VERSION } from './instrumentation-manif
 export { uploadInstrumentationManifest } from './instrumentation-manifest/upload-instrumentation-manifest';
 export type { Frame } from './normalize-frames/normalize-frames';
 export { normalizeFrames } from './normalize-frames/normalize-frames';
+export {
+	foldSyntheticFrames,
+	isRasputinHandleRunFrame,
+	isRasputinShellFrame,
+} from './parse-stack/fold-synthetic-frames';
 export { parseStack } from './parse-stack/parse-stack';
 export type { RawFrame } from './parse-stack/raw-frame';
 export { repoRootFrom } from './repo-root/repo-root-from';

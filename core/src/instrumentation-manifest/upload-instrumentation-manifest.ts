@@ -1,3 +1,4 @@
+import { defaultIngestFetch } from '../transport/node-http-fetch';
 import type { TransportFetch } from '../transport/transport-types';
 import type {
 	InstrumentationManifestContent,
@@ -10,6 +11,7 @@ type UploadInstrumentationManifestOptions = {
 	release: string;
 	manifest: InstrumentationManifestContent;
 	fetch?: TransportFetch;
+	signal?: AbortSignal;
 };
 
 /**
@@ -21,7 +23,7 @@ export const uploadInstrumentationManifest = async (
 ): Promise<{ ok: true; verification: SourceVerification } | { ok: false }> => {
 	const release = options.release.trim();
 	if (!release) return { ok: false };
-	const fetchFn = options.fetch ?? globalThis.fetch;
+	const fetchFn = options.fetch ?? defaultIngestFetch();
 
 	try {
 		const response = await fetchFn(options.url, {
@@ -32,6 +34,7 @@ export const uploadInstrumentationManifest = async (
 				Accept: 'application/json',
 			},
 			body: JSON.stringify({ release, manifest: options.manifest }),
+			...(options.signal ? { signal: options.signal } : {}),
 		});
 		if (!response.ok) return { ok: false };
 		const body = (await response.json()) as {

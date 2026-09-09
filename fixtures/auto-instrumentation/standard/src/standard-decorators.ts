@@ -76,13 +76,17 @@ const client = RasputinInit({
 	enabled: true,
 });
 
+const scope = client.execution.createScope({
+	kind: 'custom',
+	name: 'standard-decorator-compatibility',
+});
 try {
-	await client.execution.run(
-		{ kind: 'custom', name: 'standard-decorator-compatibility' },
-		verifyStandardDecorators,
-	);
+	await scope.run(() => verifyStandardDecorators());
 } catch (error) {
+	scope.associateError(error);
 	client.captureException(error);
+} finally {
+	scope.finish();
 }
 
 await client.flush(5_000);

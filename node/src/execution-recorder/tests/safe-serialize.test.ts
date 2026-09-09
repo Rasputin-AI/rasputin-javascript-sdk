@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Buffer } from 'node:buffer';
 
-import { createSafeSerializer, safeSerialize } from '../safe-serialize';
+import { createSafeSerializer, jsonLiteralUtf8Bytes, safeSerialize } from '../safe-serialize';
 
 describe('safeSerialize', () => {
 	test('handles unusual JavaScript values and redacts sensitive keys', () => {
@@ -62,6 +62,22 @@ describe('safeSerialize', () => {
 		});
 	});
 
+	test('serializes Date at maxDepth instead of replacing it with a truncation stub', () => {
+		const createdAt = new Date('2026-08-24T15:02:20.532Z');
+		const serialized = safeSerialize(
+			{ status: 'success', payload: [{ created_at: createdAt, name: 'wallet' }] },
+			{ maxDepth: 3 },
+		) as {
+			payload: { created_at: unknown; name: string }[];
+		};
+
+		expect(serialized.payload[0]?.created_at).toEqual({
+			__rasputin_type: 'Date',
+			value: '2026-08-24T15:02:20.532Z',
+		});
+		expect(serialized.payload[0]?.name).toBe('wallet');
+	});
+
 	test('matches golden snapshots for primitives, special objects, and accessors', () => {
 		const serializer = createSafeSerializer();
 		expect(serializer.serialize(null)).toBe(null);
@@ -92,7 +108,11 @@ describe('safeSerialize', () => {
 		class Wallet {
 			id = 1;
 		}
-		expect(serializer.serialize(new Wallet())).toEqual({ __rasputin_type: 'Wallet', id: 1 });
+		expect(serializer.serialize(new Wallet())).toEqual({
+			__rasputin_type: 'instance',
+			__rasputin_class: 'Wallet',
+			id: 1,
+		});
 
 		const accessor: { visible?: string } = {};
 		Object.defineProperty(accessor, 'visible', {
@@ -144,8 +164,7 @@ describe('safeSerialize', () => {
 			},
 		);
 		expect(safeSerialize(exploding)).toEqual({
-			__rasputin_type: 'unserializable',
-			value: 'inspection failed',
+			__rasputin_type: 'Proxy',
 		});
 	});
 
@@ -172,7 +191,6 @@ describe('safeSerialize', () => {
 			a: 1,
 			__rasputin_truncated: true,
 			__reason: 'max_object_keys',
-			__original_length: 3,
 		});
 	});
 
@@ -225,11 +243,135 @@ describe('safeSerialize', () => {
 							? { __rasputin_type: 'symbol', value: String(value) }
 							: typeof value === 'function'
 								? { __rasputin_type: 'function', value: value.name || 'anonymous' }
-								: value;
+								: typeof value === 'number' && Number.isNaN(value)
+									? { __rasputin_type: 'NaN' }
+									: value === Infinity
+										? { __rasputin_type: 'Infinity' }
+										: value === -Infinity
+											? { __rasputin_type: '-Infinity' }
+											: Object.is(value, -0)
+												? { __rasputin_type: '-0' }
+												: value;
 			expect(result.value).toEqual(expectedValue);
 			expect(result.visitedNodes).toBe(1);
 			expect(result.bytes).toBe(Buffer.byteLength(JSON.stringify(result.value), 'utf8'));
 		}
+	});
+
+	test('counts exact JSON UTF-8 bytes against JSON.stringify for every encoding class', () => {
+		const serializer = createSafeSerializer({
+			maxDepth: 4,
+			maxArrayElements: 8,
+			maxObjectKeys: 8,
+			maxStringLength: 20,
+			maxSerializedValueBytes: 8 * 1024,
+			redactKeys: ['customToken'],
+		});
+		const circular: { self?: unknown; ok: number } = { ok: 1 };
+		circular.self = circular;
+		const getter: { visible?: string } = {};
+		Object.defineProperty(getter, 'visible', {
+			enumerable: true,
+			get() {
+				throw new Error('getter must not run');
+			},
+		});
+		class Widget {
+			id = 7;
+		}
+
+		const values: unknown[] = [
+			null,
+			true,
+			false,
+			0,
+			-0,
+			1,
+			-12.5,
+			1e21,
+			1e-7,
+			Number.NaN,
+			Number.POSITIVE_INFINITY,
+			Number.NEGATIVE_INFINITY,
+			'',
+			'ascii',
+			'a"b\\c',
+			'line\nbreak',
+			'\u0001\u0007\u001f',
+			'café',
+			'😀',
+			'\uD800',
+			'\uD800\uDC00',
+			'quotes " and \\ and \t',
+			undefined,
+			12n,
+			Symbol('id'),
+			() => {},
+			new Date('2026-01-01T00:00:00.000Z'),
+			Buffer.from('hello'),
+			new Error('broken'),
+			new Map([['key', 'value']]),
+			new Set(['value', 1]),
+			Promise.resolve(1),
+			new Widget(),
+			getter,
+			circular,
+			{ password: 'secret', customToken: 'tok', nested: { apiKey: 'k' } },
+			{ text: 'abcdefghijklmnopqrstuvwxyz' },
+			[1, 2, 3, 4, 5, 6, 7, 8, 9],
+			{ a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9 },
+			{ value: { nested: { tooDeep: true } } },
+			{ items: [1, { inner: [2, { deeper: 3 }] }] },
+		];
+
+		for (const value of values) {
+			const result = serializer.serializeWithBytes(value);
+			expect(result.bytes).toBe(Buffer.byteLength(JSON.stringify(result.value), 'utf8'));
+			expect(result.bytes).toBe(jsonLiteralUtf8Bytes(result.value));
+		}
+	});
+
+	test('stops walking once the byte limit is exceeded', () => {
+		const serializer = createSafeSerializer({ maxSerializedValueBytes: 40, maxDepth: 8 });
+		const value = {
+			items: Array.from({ length: 20 }, (_, index) => ({ index, text: 'item' })),
+		};
+		const unlimited = createSafeSerializer({
+			maxSerializedValueBytes: 1_000_000,
+			maxDepth: 8,
+			maxArrayElements: 20,
+			maxObjectKeys: 30,
+		}).serializeWithBytes(value);
+		const bounded = serializer.serializeWithBytes(value);
+		const marker = bounded.value as {
+			__rasputin_truncated: boolean;
+			__reason: string;
+			__serialized_bytes: number;
+		};
+
+		expect(marker).toMatchObject({
+			__rasputin_truncated: true,
+			__reason: 'max_serialized_value_bytes',
+		});
+		expect(marker.__serialized_bytes).toBeGreaterThan(40);
+		expect(marker.__serialized_bytes).toBeLessThanOrEqual(unlimited.bytes);
+		expect(bounded.visitedNodes).toBeLessThan(unlimited.visitedNodes);
+		expect(bounded.bytes).toBe(Buffer.byteLength(JSON.stringify(bounded.value), 'utf8'));
+	});
+
+	test('redacts mixed-case custom keys without requiring every lookup to allocate', () => {
+		expect(
+			safeSerialize(
+				{ APIKEY: 'x', Password: 'y', customToken: 'z', CustomToken: 'w', id: 1 },
+				{ redactKeys: ['customToken'] },
+			),
+		).toEqual({
+			APIKEY: '[RASPUTIN_REDACTED]',
+			Password: '[RASPUTIN_REDACTED]',
+			customToken: '[RASPUTIN_REDACTED]',
+			CustomToken: '[RASPUTIN_REDACTED]',
+			id: 1,
+		});
 	});
 
 	test('keeps JSON.stringify for strings that require escaping or truncation', () => {

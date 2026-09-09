@@ -215,7 +215,13 @@ describe('createIngestEvent', () => {
 
 	test('includes bounded runtime state in the same wire event', () => {
 		const runtimeState = {
-			version: 2 as const,
+			version: 4 as const,
+			captureProfile: {
+				source: 'scope-only' as const,
+				functionBoundaries: 'none' as const,
+				functionValues: 'none' as const,
+				timings: 'none' as const,
+			},
 			executionId: 'exec-1',
 			startedAt: '2026-08-25T10:00:00.000Z',
 			durationMs: 4.2,

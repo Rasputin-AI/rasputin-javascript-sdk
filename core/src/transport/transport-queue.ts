@@ -7,12 +7,44 @@ const RANK: Record<TransportPriority, number> = {
 };
 
 /** Bounded queue — drops lower-priority items first when full. */
-export const createQueue = (maxSize: number) => {
+export const createQueue = (maxSize: number, maxBytes = 8 * 1024 * 1024) => {
 	const items: QueuedEvent[] = [];
+	const itemBytes: number[] = [];
 
 	let enqueued = 0;
 	let droppedIncoming = 0;
 	let droppedQueued = 0;
+	let queuedBytes = 0;
+
+	let reservedBytes = 0;
+
+	const estimateBytes = (item: QueuedEvent): number => {
+		let bytes = 256;
+		try {
+			bytes = Buffer.byteLength(
+				JSON.stringify(item.kind === 'event' ? item.event : item.summary),
+				'utf8',
+			);
+		} catch {
+			bytes = 256;
+		}
+		for (const frame of item.rawFrames) {
+			try {
+				bytes += Buffer.byteLength(JSON.stringify(frame), 'utf8');
+			} catch {
+				bytes += 64;
+			}
+		}
+		return bytes;
+	};
+
+	const dropAt = (index: number) => {
+		const bytes = itemBytes[index] ?? 0;
+		items.splice(index, 1);
+		itemBytes.splice(index, 1);
+		queuedBytes = Math.max(0, queuedBytes - bytes);
+		droppedQueued++;
+	};
 
 	const oldestLowestIndex = () => {
 		let best = 0;
@@ -26,26 +58,45 @@ export const createQueue = (maxSize: number) => {
 	};
 
 	const enqueue = (item: QueuedEvent) => {
-		while (items.length >= maxSize) {
+		const bytes = item.encodedBytes ?? estimateBytes(item);
+		item.encodedBytes = bytes;
+		if (bytes > maxBytes) {
+			droppedIncoming++;
+			return;
+		}
+		while (items.length >= maxSize || queuedBytes + reservedBytes + bytes > maxBytes) {
+			if (items.length === 0) {
+				droppedIncoming++;
+				return;
+			}
 			const victimIndex = oldestLowestIndex();
 			const victim = items[victimIndex];
 			if (!victim) break;
 			if (RANK[item.priority] < RANK[victim.priority]) {
 				droppedIncoming++;
-				return; // drop incoming
+				return;
 			}
-			items.splice(victimIndex, 1);
-			droppedQueued++;
+			dropAt(victimIndex);
 		}
 		items.push(item);
+		itemBytes.push(bytes);
+		queuedBytes += bytes;
 		enqueued++;
 	};
 
-	const drain = (count: number): QueuedEvent[] => items.splice(0, count);
+	const drain = (count: number): QueuedEvent[] => {
+		const drained = items.splice(0, count);
+		const drainedBytes = itemBytes.splice(0, count);
+		for (const size of drainedBytes) queuedBytes = Math.max(0, queuedBytes - size);
+		return drained;
+	};
 
 	return {
 		enqueue,
 		drain,
+		setReservedBytes: (bytes: number) => {
+			reservedBytes = Math.max(0, bytes);
+		},
 		size: () => items.length,
 		getStats: () => ({
 			queued: items.length,
@@ -56,6 +107,8 @@ export const createQueue = (maxSize: number) => {
 		}),
 		clear: () => {
 			items.length = 0;
+			itemBytes.length = 0;
+			queuedBytes = 0;
 		},
 	};
 };

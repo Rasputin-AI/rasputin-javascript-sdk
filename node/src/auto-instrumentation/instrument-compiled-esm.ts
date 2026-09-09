@@ -4,7 +4,10 @@
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import type { InstrumentationManifestContent } from '@rasputin-ai/core';
+import {
+	hashInstrumentationManifest,
+	type InstrumentationManifestContent,
+} from '@rasputin-ai/core';
 import {
 	recordInstrumentationManifestDelta,
 	resetInstrumentationManifestRegistry,
@@ -12,7 +15,7 @@ import {
 } from './instrumentation-manifest-registry';
 import { isApplicationSource } from './source-classification';
 import { createSourceMapLocationMapper } from './source-map-locations';
-import { transformSource } from './transform-source';
+import { sourceIsRasputinInstrumented, transformSource } from './transform-source';
 
 const compiledJavaScript = /\.[cm]?js$/i;
 
@@ -75,7 +78,11 @@ export const instrumentCompiledDirectory = (
 		}
 
 		const source = readFileSync(filePath, 'utf8');
-		if (source.includes('__rasputinRun__') || source.includes('__rasputinPlans__')) continue;
+		if (sourceIsRasputinInstrumented(source)) {
+			const outputPath = join(outputDir, relative(inputDir, filePath));
+			if (outputPath !== filePath) writeText(outputPath, source);
+			continue;
+		}
 
 		const transformed = transformSource(source, {
 			filePath,
@@ -95,6 +102,10 @@ export const instrumentCompiledDirectory = (
 	});
 	if (manifest) {
 		writeText(manifestPath, `${JSON.stringify(manifest, null, '\t')}\n`);
+		writeText(
+			`${manifestPath.replace(/\.json$/i, '')}.hash`,
+			`${hashInstrumentationManifest(manifest)}\n`,
+		);
 	}
 
 	return { transformedFiles, manifest, manifestPath };

@@ -73,7 +73,11 @@ Optionally attach the runtime state that led to an error — arguments, return v
 
 ## Automatic instrumentation
 
-Build-time instrumentation is the production default. Transform compiled unbundled JavaScript after `tsc` so the running process never loads the TypeScript compiler:
+Rasputin wraps your functions so it can show what ran when an error happened.
+
+**Compiled JavaScript (use this in production)**
+
+Build as you already do, then run `rasputin-instrument` on the output. Start the process normally — no extra flags:
 
 ```json
 {
@@ -85,30 +89,55 @@ Build-time instrumentation is the production default. Transform compiled unbundl
 }
 ```
 
-Emit adjacent source maps from TypeScript so function identities stay pointed at the original files. The instrumenter writes `.rasputin/instrumentation-manifest.json` next to the output. RasputinInit loads that file automatically, or from `RASPUTIN_INSTRUMENTATION_MANIFEST`.
+Have TypeScript write `.js.map` files next to the output so recorded functions still point at your `.ts` sources. The instrumenter writes `.rasputin/instrumentation-manifest.json` beside `dist`, and `RasputinInit` loads it automatically.
 
-Node `--import` and Bun `--preload` remain compatibility and development fallbacks. They transform application source as it loads, which pulls compiler infrastructure into the process and has materially higher RSS. Do not use those loader measurements in low-overhead comparisons. In `NODE_ENV=production` the loaders print a one-time warning recommending `rasputin-instrument`. Set `RASPUTIN_SUPPRESS_RUNTIME_TRANSFORM_WARNING=1` to hide it.
+**Running TypeScript directly**
+
+`rasputin-instrument` rewrites compiled `.js` files on disk. It does not run when you start TypeScript with Bun (`bun src/app.ts`, `bun run src/app.ts`, and similar). Use `--preload` so Bun wraps files as they load:
 
 ```json
 {
   "scripts": {
-    "start:node": "node --import @rasputin-ai/node/instrument/node dist/app.js",
     "start:bun": "bun --preload @rasputin-ai/node/instrument/bun src/app.ts"
   }
 }
 ```
 
-Runtime state is retained only inside an active execution and attached when that execution throws.
+On Node you can wrap compiled files as they load instead of instrumenting at build time:
+
+```json
+{
+  "scripts": {
+    "start:node": "node --import @rasputin-ai/node/instrument/node dist/app.js"
+  }
+}
+```
+
+Use `--preload` / `--import` while you run TypeScript locally. In production, instrument at build time instead — wrapping files at startup is slower and uses more memory.
+
+Runtime state is kept only while a request or job is running, and is attached when that work throws.
 
 ## Manual capture
 
 Wrap each meaningful unit of work — an HTTP request, background job, scheduled task, or worker iteration — in an execution:
 
 ```ts
-await rasputin.execution.run({ kind: 'job', name: 'sync-invoices' }, async () => {
-  await syncInvoices();
-});
+const scope = rasputin.execution.createScope({
+  kind: 'job',
+  name: 'sync-invoices',
+})
+
+try {
+  return await scope.run(() => syncInvoices())
+} catch (error) {
+  scope.associateError(error)
+  throw error
+} finally {
+  scope.finish()
+}
 ```
+
+`scope.run()` executes the callback under this recording's async context and returns exactly what the callback returned. It does not wrap, replace, or observe Promises. The caller owns `await`, error association, and `finish()`.
 
 When automatic instrumentation is unavailable, mark individual functions explicitly:
 
@@ -121,20 +150,24 @@ const syncInvoices = rasputin.execution.trace(
 );
 ```
 
+`trace()` preserves the call receiver (`this`) for methods and `.call` / `.apply` / `.bind`. It is not a constructor — do not use `new` on the wrapped function.
+
 Framework packages such as `@rasputin-ai/elysia` create HTTP executions automatically.
 
 ## Runtime support
 
 | Environment | Support |
 | --- | --- |
-| TypeScript compiled to multiple JavaScript files | Preferred: `rasputin-instrument dist` after `tsc`, with adjacent source maps |
-| Bun 1.3.x loading application source directly | Supported using `instrument/bun` as a compatibility fallback |
-| Node.js 22.15 or newer loading unbundled ESM/CJS | Supported using `instrument/node` as a compatibility fallback; Node 22 and 24 are the supported LTS lines |
-| Single-file bundles (esbuild, tsup, webpack, Vite SSR, Next.js) | Automatic instrumentation not supported |
-| `tsx`, custom Node loader stacks, and Node's native TypeScript execution | Automatic instrumentation not supported |
+| TypeScript compiled to multiple JavaScript files | Use `rasputin-instrument dist` after `tsc`, with adjacent source maps |
+| Bun 1.3.x running `.ts` or `.js` files directly | Use `--preload @rasputin-ai/node/instrument/bun` |
+| Node.js 22.15 or newer, unbundled ESM/CJS | Use `rasputin-instrument`, or `--import @rasputin-ai/node/instrument/node`; Node 22 and 24 are the supported LTS lines |
+
+On Node.js 22, start the process with `--experimental-async-context-frame` (or set `NODE_OPTIONS`) so `AsyncLocalStorage` uses the faster implementation that Node.js 24 enables by default. Rasputin logs this once when the flag is missing; set `RASPUTIN_SUPPRESS_ASYNC_CONTEXT_FRAME_WARNING=1` to hide it.
+| Single-file bundles (esbuild, tsup, webpack, Vite SSR, Next.js) | Automatic instrumentation is not supported |
+| `tsx`, custom Node loader stacks, and Node's native TypeScript execution | Automatic instrumentation is not supported |
 | Deno and edge runtimes | Not supported |
 
-Tested on Bun 1.3.13, Node.js 24.19.0. Node.js 22.15.0 is the minimum for automatic instrumentation (synchronous module hooks). Use `execution.run()` and `execution.trace()` when automatic instrumentation is not available.
+Tested on Bun 1.3.13 and Node.js 24.19.0. Node.js 22.15.0 is the minimum for automatic instrumentation. Use `execution.createScope()` and `execution.trace()` when automatic instrumentation is not available.
 
 ## Recorder configuration
 
@@ -151,8 +184,12 @@ Defaults work for most apps. Customize to exclude noisy sources, redact fields, 
 | `maxArrayElements` | `20` | Maximum items retained from one array, map, or set |
 | `maxStringLength` | `500` | Maximum characters retained from one string |
 | `maxSerializedValueBytes` | `8 KiB` | Maximum retained size of one captured value |
-| `redactKeys` | `[]` | Additional case-insensitive property names to redact |
+| `runtimeStateTargetBytes` | `256 KiB` | Soft size goal for the snapshot sent with an error; extra reconstruction data is dropped first |
+| `maxRuntimeStateBytes` | `512 KiB` | Hard size limit for that snapshot; values are dropped before call history |
+| `redactKeys` | `[]` | Additional property names to redact (case- and separator-insensitive, trailing digits ignored) |
 | `excludeSources` | `[]` | Source globs or function-name patterns to exclude |
+| `maxExecutionHoldMs` | `60s` | How long one recording may hold process-wide memory, including finished work with in-flight calls |
+| `maxRetainedErrorRecordings` | `32` | Finished error snapshots kept for later `getErrorState`. Older ones report `unavailable` / `retained_state_evicted` |
 
 ```ts
 const rasputin = RasputinInit({
@@ -165,7 +202,13 @@ const rasputin = RasputinInit({
 });
 ```
 
-Runtime state can include application data. Use `redactKeys` for sensitive fields.
+Runtime state can include application data. Rasputin redacts **property names** that look like secrets (`password`, `token`, `DATABASE_URL`, `jwt`, `sessionId`, and similar, including digit suffixes like `password2`). It does **not** scan ordinary string values for embedded secrets. Use `redactKeys` for additional field names.
+
+`captureProfile.functionBoundaries: "full"` means every retained function boundary is complete. Repeated successful calls may still be summarized into `function_calls_suppressed` events.
+
+Short-lived processes flush telemetry for at most about two seconds on exit. If ingest is unreachable, Rasputin drops the leftover events and prints one stderr line rather than holding a CLI or cron job open.
+
+The on-disk transform cache includes the verification mode in its key, so an unverified rewrite cannot be reused by a verifying process. On POSIX the cache directory must be owned by the process user and not world-writable. Windows cannot enforce those ownership bits, so a project-local cache is trusted when the directory can be created.
 
 ## Diagnostics
 
@@ -173,16 +216,4 @@ Runtime state can include application data. Use `redactKeys` for sensitive field
 const { recorder, transport } = rasputin.getStats();
 ```
 
-Counters are local to the current process and reset on restart.
-
-Recorder work counters support performance diagnosis without retaining successful execution state:
-
-- `functionCallsObserved` counts hooks reached inside active execution scopes.
-- `functionCallsCaptured` counts complete enter/terminal pairs recorded before any later eviction.
-- `functionCallsExcluded` counts hooks omitted by source or excluded-subtree rules.
-- `repeatedCallsSuppressed` counts successful repetitions represented by suppression summaries.
-- `serializedValues`, `serializedValueNodes`, and `serializedValueBytes` describe bounded value
-  capture work. Redacted subtrees are not traversed or included in the node count.
-
-All counters are cumulative. Compare before/after snapshots for a measurement window rather than
-dividing the process-lifetime totals by a single request count.
+These counters describe what this process has recorded and sent since it started. They reset on restart. Compare two snapshots if you want activity over a window, rather than dividing lifetime totals by one request.

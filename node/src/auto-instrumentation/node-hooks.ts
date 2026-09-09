@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { recordInstrumentationManifestDelta } from './instrumentation-manifest-registry';
 import { isApplicationSource } from './source-classification';
 import { createSourceMapLocationMapper } from './source-map-locations';
-import { transformSource } from './transform-source';
+import { transformSourceCached } from './transform-disk-cache';
 
 export type RasputinNodeInstrumentationOptions = {
 	/** Internal package roots that must never be transformed, including workspace-linked SDKs. */
@@ -76,16 +76,25 @@ export const registerRasputinNodeHooks = (
 			const source = sourceText(result.source);
 			if (source === undefined) return result;
 			try {
-				const transformed = transformSource(source, {
+				const transformed = transformSourceCached(source, {
 					filePath,
 					mapLocation: createSourceMapLocationMapper(filePath, source),
 				});
 				if (!transformed) return result;
 				recordInstrumentationManifestDelta(filePath, transformed.delta);
-				if (debug) console.info(`[rasputin] instrumented ${filePath}`);
+				if (debug) {
+					console.info(
+						transformed.delta.alreadyInstrumented
+							? `[rasputin] already instrumented ${filePath}`
+							: `[rasputin] instrumented ${filePath}`,
+					);
+				}
 				return { ...result, source: transformed.code };
-			} catch {
-				// Instrumentation is observational. A transform failure must never prevent app startup.
+			} catch (error) {
+				if (debug) {
+					const detail = error instanceof Error ? error.message : 'unknown error';
+					console.info(`[rasputin] skipped instrumentation for ${filePath}: ${detail}`);
+				}
 				return result;
 			}
 		},

@@ -12,5 +12,5 @@
 		},
 		"types": ["node"]
 	},
-	"include": ["./src/index.ts", "./src/instrument/**/*.ts"]
+	"include": ["./src/index.ts", "./src/internal.ts", "./src/instrument/**/*.ts"]
 }

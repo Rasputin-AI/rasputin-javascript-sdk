@@ -1,7 +1,7 @@
 {
 	"name": "@rasputin-ai/sdk",
 	"private": true,
-	"version": "0.5.0-alpha.2",
+	"version": "0.5.0",
 	"type": "module",
 	"workspaces": [
 		"core",
@@ -12,13 +12,15 @@
 	],
 	"scripts": {
 		"build": "bun scripts/build-packages.ts",
-		"validate": "turbo run lint typecheck && bun run version:check",
-		"test": "bun test \"--path-ignore-patterns=fixtures/**\" --isolate",
+		"validate": "turbo run lint typecheck && bun run version:check && bun run tier0:check",
+		"tier0": "bun benchmarks/tier0/run.ts",
+		"tier0:check": "biome check benchmarks && tsc -p benchmarks/tsconfig.json --noEmit",
+		"test": "bun test \"--path-ignore-patterns=fixtures/**\" \"--path-ignore-patterns=artifacts/**\" --isolate",
 		"test:ci": "bun run test",
 		"fixtures": "bun run --cwd fixtures test",
 		"auto-instrumentation-fixtures": "bun run --cwd fixtures test:auto-instrumentation",
 		"version:check": "bun scripts/check-lockstep-versions.ts",
-		"pack-smoke": "bun test pack-smoke/smoke.test.ts",
+		"pack-smoke": "bun test pack-smoke/smoke.test.ts \"--path-ignore-patterns=artifacts/**\"",
 		"pack-check": "bun scripts/pack-check.ts",
 		"changeset": "changeset",
 		"version-packages": "changeset version && bun scripts/post-changeset-version.ts",
@@ -26,13 +28,7 @@
 		"format": "biome check --write .",
 		"version:patch": "bun scripts/bump-sdk-version.ts patch",
 		"version:minor": "bun scripts/bump-sdk-version.ts minor",
-		"version:major": "bun scripts/bump-sdk-version.ts major",
-		"benchmark:recorder-errors": "bun node/benchmarks/error-only-overhead.bench.ts",
-		"benchmark:recorder-stress": "bun node/benchmarks/error-only-overhead.bench.ts --stress",
-		"benchmark:recorder-soak": "bun node/benchmarks/error-only-overhead.bench.ts --soak",
-		"benchmark:recorder-http": "bun elysia/benchmarks/http-recorder.bench.ts",
-		"benchmark:recorder-hotpath": "bun node/benchmarks/recorder-hotpath.bench.ts",
-		"benchmark:transport-pressure": "bun core/benchmarks/transport-pressure.bench.ts"
+		"version:major": "bun scripts/bump-sdk-version.ts major"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.5.1",

@@ -19,6 +19,7 @@ import {
 	createExecutionRecorder,
 	type ExecutionRecorderOptions,
 	type ExecutionRecorderStats,
+	type ExecutionRuntime,
 	type RasputinExecution,
 } from './execution-recorder';
 import { installAutomaticExecutionRuntime } from './execution-recorder/automatic-runtime';
@@ -26,30 +27,63 @@ import { installGlobalHandlers } from './install-global-handlers';
 import { SDK_NAME, SDK_VERSION } from './sdk-meta';
 
 export type RasputinNodeOptions = RasputinOptions & {
-	/** Bounded runtime-state capture. Enabled by default; successful executions are discarded. */
+	/**
+	 * Limits and redaction for the runtime recorder. Recording is on unless you
+	 * set `enabled: false`. Successful requests and jobs are not kept.
+	 */
 	executionRecorder?: ExecutionRecorderOptions;
 	/**
-	 * Path to a build-time instrumentation manifest. Defaults to RASPUTIN_INSTRUMENTATION_MANIFEST
-	 * or `.rasputin/instrumentation-manifest.json` in the current working directory.
+	 * Path to the JSON file `rasputin-instrument` writes at build time.
+	 * Defaults to `RASPUTIN_INSTRUMENTATION_MANIFEST`, or
+	 * `.rasputin/instrumentation-manifest.json` in the current working directory.
 	 */
 	instrumentationManifestPath?: string;
+	/**
+	 * Observe `uncaughtException` / nonfatal `unhandledRejection`. Default true.
+	 * Rasputin does not become the host crash/recovery owner: it exits only when
+	 * it is the sole `uncaughtException` listener. Set false when the host owns
+	 * process diagnostics.
+	 */
+	installGlobalHandlers?: boolean;
+	/**
+	 * Install SIGINT / SIGTERM / beforeExit flush hooks. Default true.
+	 * Set false when the host owns process shutdown.
+	 */
+	installTransportSignalHandlers?: boolean;
 };
 
 export type RasputinNodeClientStats = RasputinClientStats & {
-	/** Process-local recorder safety, truncation, and memory-pressure counters. */
+	/** What this process has recorded since it started. See `ExecutionRecorderStats`. */
 	recorder: ExecutionRecorderStats;
 };
 
 export type RasputinNodeClient = Omit<RasputinClient, 'getStats'> & {
+	/** Wrap background jobs, inspect recorder stats, or mark functions by hand. */
 	execution: RasputinExecution;
 	getStats: () => RasputinNodeClientStats;
-	/** Verify package source locators against the configured Git repository and exact release. */
+	/**
+	 * Check that every recorded source file maps to the Git commit in `release`.
+	 * Call this from a deploy check, not on every request.
+	 */
 	verifyConfiguration: () => Promise<SourceVerification>;
 };
 
+const publicExecution = (runtime: ExecutionRuntime): RasputinExecution => ({
+	createScope: (metadata) => {
+		const scope = runtime.createScope(metadata);
+		return {
+			run: scope.run,
+			associateError: scope.associateError,
+			finish: scope.finish,
+		};
+	},
+	trace: runtime.trace,
+	getStats: runtime.getStats,
+});
+
 const withExecution = (
 	client: RasputinClient,
-	execution: RasputinExecution,
+	runtime: ExecutionRuntime,
 	installRuntime: boolean,
 	manifest: {
 		projectApiKey: string;
@@ -60,35 +94,37 @@ const withExecution = (
 		sourceRoots?: Record<string, string>;
 		logSuccess?: boolean;
 	},
+	uninstallHandlers: () => void = () => {},
 ): RasputinNodeClient => {
-	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(execution) : () => {};
+	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(runtime) : () => {};
 	const manifestUpload = scheduleInstrumentationManifestUpload(manifest);
+	const execution = publicExecution(runtime);
 	return {
 		...client,
 		execution,
 		getStats: () => ({ ...client.getStats(), recorder: execution.getStats() }),
 		verifyConfiguration: manifestUpload.verify,
 		captureException: (error: unknown, context?: CaptureContext) => {
-			const runtimeState =
-				context?.runtimeState ??
-				execution.getErrorState(
-					error,
-					context?.request ? { kind: 'http', request: context.request } : undefined,
-				);
-			const result = client.captureException(error, { ...context, runtimeState });
-			// Retry if init upload failed. Late imports already flush via the registry hook.
+			const result = client.captureException(error, context);
 			manifestUpload.flushSoon();
 			return result;
 		},
 		flush: async (timeoutMs) => {
+			const startedAt = Date.now();
 			await client.flush(timeoutMs);
-			await manifestUpload.wait();
+			if (timeoutMs === undefined) {
+				await manifestUpload.wait();
+				return;
+			}
+			await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 		},
 		close: async () => {
+			uninstallHandlers();
 			uninstallRuntime();
 			manifestUpload.disconnect();
+			const startedAt = Date.now();
 			await client.close();
-			await manifestUpload.wait();
+			await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 		},
 	};
 };
@@ -107,34 +143,52 @@ const withExecution = (
  */
 export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient => {
 	try {
-		const client = createClient(options, { sdkVersion: SDK_VERSION, sdkName: SDK_NAME });
+		const enabled = isClientEnabled(options);
+		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
 
-		const recorderEnabled =
-			isClientEnabled(options) && options.executionRecorder?.enabled !== false;
-
-		const execution = createExecutionRecorder({
+		const runtime = createExecutionRecorder({
 			...options.executionRecorder,
 			enabled: recorderEnabled,
 		});
 
-		loadInstrumentationManifestIfPresent(
-			options.instrumentationManifestPath ??
-				process.env.RASPUTIN_INSTRUMENTATION_MANIFEST ??
-				join(process.cwd(), '.rasputin', 'instrumentation-manifest.json'),
-		);
-
-		const wrappedClient = withExecution(client, execution, recorderEnabled, {
-			projectApiKey: options.projectApiKey,
-			release: options.release,
-			apiUrl: options.apiUrl,
-			enabled: isClientEnabled(options),
-			sourceRoot: options.sourceRoot,
-			sourceRoots: options.sourceRoots,
-			logSuccess: options.logSuccess,
+		const client = createClient(options, {
+			sdkVersion: SDK_VERSION,
+			sdkName: SDK_NAME,
+			installTransportSignalHandlers: options.installTransportSignalHandlers,
+			resolveRuntimeState: (error, context) =>
+				runtime.getErrorState(
+					error,
+					context?.request ? { kind: 'http', request: context.request } : undefined,
+				),
 		});
 
-		if (isClientEnabled(options)) {
-			installGlobalHandlers(wrappedClient);
+		if (enabled) {
+			loadInstrumentationManifestIfPresent(
+				options.instrumentationManifestPath ??
+					process.env.RASPUTIN_INSTRUMENTATION_MANIFEST ??
+					join(process.cwd(), '.rasputin', 'instrumentation-manifest.json'),
+			);
+		}
+
+		let uninstallHandlers = () => {};
+		const wrappedClient = withExecution(
+			client,
+			runtime,
+			recorderEnabled,
+			{
+				projectApiKey: options.projectApiKey ?? '',
+				release: options.release,
+				apiUrl: options.apiUrl,
+				enabled,
+				sourceRoot: options.sourceRoot,
+				sourceRoots: options.sourceRoots,
+				logSuccess: options.logSuccess,
+			},
+			() => uninstallHandlers(),
+		);
+
+		if (enabled && options.installGlobalHandlers !== false) {
+			uninstallHandlers = installGlobalHandlers(wrappedClient);
 		}
 
 		return wrappedClient;
@@ -144,7 +198,7 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 			createExecutionRecorder({ enabled: false }),
 			false,
 			{
-				projectApiKey: options.projectApiKey,
+				projectApiKey: options.projectApiKey ?? '',
 				release: options.release,
 				apiUrl: options.apiUrl,
 				enabled: false,

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import * as announceDeployModule from '../announce-deploy/announce-deploy';
 import * as detectReleaseModule from '../detect-release/detect-release';
 import { repoRootFrom } from '../repo-root/repo-root-from';
 import { resetRepoRootSetupWarnings } from '../repo-root/warn-repo-root-setup';
@@ -91,11 +92,40 @@ describe('createClient', () => {
 		expect(body.events[0]).toMatchObject({ type: 'TypeError', message: 'boom' });
 	});
 
+	test('does not materialize runtime state for a suppressed repeat', async () => {
+		const { fetch, received } = recordingFetch();
+		let materializations = 0;
+		const rasputin = client(
+			{},
+			{
+				fetch,
+				resolveRuntimeState: () => {
+					materializations += 1;
+					return undefined;
+				},
+			},
+		);
+		const err = new TypeError('burst-materialize');
+		for (let i = 0; i < 6; i++) rasputin.captureException(err);
+		await rasputin.flush(5_000);
+		const ingest = received.find((item) => item.url === INGEST_URL);
+		const body = ingest?.body as { events: unknown[]; summaries: { count: number }[] };
+		expect(body.events).toHaveLength(5);
+		expect(body.summaries).toHaveLength(1);
+		expect(materializations).toBe(5);
+	});
+
 	test('sends runtime state atomically with its error occurrence', async () => {
 		const { fetch, received } = recordingFetch();
 		const rasputin = client({}, { fetch });
 		const runtimeState = {
-			version: 2 as const,
+			version: 4 as const,
+			captureProfile: {
+				source: 'scope-only' as const,
+				functionBoundaries: 'none' as const,
+				functionValues: 'none' as const,
+				timings: 'none' as const,
+			},
 			executionId: 'exec-atomic',
 			startedAt: '2026-08-25T10:00:00.000Z',
 			durationMs: 7,
@@ -156,6 +186,28 @@ describe('createClient', () => {
 		expect(received).toHaveLength(0);
 	});
 
+	test('empty and whitespace API keys do not send or announce', async () => {
+		for (const projectApiKey of ['', '   ']) {
+			const { fetch, received } = recordingFetch();
+			const rasputin = client({ projectApiKey }, { fetch, announceDeploy: true });
+			rasputin.captureException(new Error('nope'));
+			await rasputin.flush(5_000);
+			await Bun.sleep(20);
+			expect(received).toHaveLength(0);
+		}
+	});
+
+	test('empty and whitespace releases do not send or announce', async () => {
+		for (const release of ['', '   ']) {
+			const { fetch, received } = recordingFetch();
+			const rasputin = client({ release }, { fetch, announceDeploy: true });
+			rasputin.captureException(new Error('nope'));
+			await rasputin.flush(5_000);
+			await Bun.sleep(20);
+			expect(received).toHaveLength(0);
+		}
+	});
+
 	test('captureException never throws on bad input', () => {
 		const rasputin = client({}, { fetch: recordingFetch().fetch });
 		expect(() => rasputin.captureException(undefined)).not.toThrow();
@@ -167,6 +219,36 @@ describe('createClient', () => {
 		client({ release: 'aaaaaaa' }, { fetch, announceDeploy: true });
 		await Bun.sleep(20);
 		expect(received.some((item) => item.url.endsWith('/deploy'))).toBe(true);
+	});
+
+	test('missing environment skips deploy announcement', async () => {
+		for (const environment of [undefined, null, '', '   ']) {
+			const { fetch, received } = recordingFetch();
+			const options = clientOptions();
+			Object.assign(options, { environment });
+			const created = createClient(options, {
+				fetch,
+				announceDeploy: true,
+				installTransportSignalHandlers: false,
+			});
+			clients.push(created);
+			await Bun.sleep(20);
+			expect(received.some((item) => item.url.endsWith('/deploy'))).toBe(false);
+		}
+	});
+
+	test('unexpected announceDeploy rejection does not become unhandled', async () => {
+		const announce = spyOn(announceDeployModule, 'announceDeploy').mockImplementation(() =>
+			Promise.reject(new Error('unexpected announce failure')),
+		);
+		try {
+			const { fetch } = recordingFetch();
+			expect(() => client({ environment: 'test' }, { fetch, announceDeploy: true })).not.toThrow();
+			await Bun.sleep(30);
+			expect(announce).toHaveBeenCalled();
+		} finally {
+			announce.mockRestore();
+		}
 	});
 
 	test('defaults to the production API origin', async () => {

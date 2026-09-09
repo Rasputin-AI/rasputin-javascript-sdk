@@ -1,16 +1,22 @@
 declare module '@rasputin-ai/node' {
 	import type { RasputinClient, RasputinOptions } from '@rasputin-ai/core';
 
+	type ExecutionScope = {
+		run: <T>(callback: () => T) => T;
+		associateError: (error: unknown) => void;
+		finish: (metadata?: { kind?: string; name?: string }) => void;
+	};
+
 	type RasputinExecution = {
-		run: <T>(
-			metadata: { kind: 'http' | 'serverless' | 'job' | 'scheduled' | 'custom'; name?: string },
-			callback: () => T,
-		) => T;
+		createScope: (metadata: {
+			kind: 'http' | 'serverless' | 'job' | 'scheduled' | 'custom';
+			name?: string;
+		}) => ExecutionScope;
 		trace: <TArgs extends unknown[], TResult>(
 			functionId: string,
 			fn: (...args: TArgs) => TResult,
 		) => (...args: TArgs) => TResult;
-		getErrorState: (error: unknown) => unknown;
+		getStats: () => unknown;
 	};
 
 	export function RasputinInit(

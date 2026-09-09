@@ -14,6 +14,7 @@ const DEFAULTS = {
 	windowMs: 60_000,
 	capPerWindow: 5,
 	maxBurstBuckets: 1_000,
+	maxPendingSummaries: 1_000,
 } as const;
 
 type BurstBucket = {
@@ -59,9 +60,16 @@ export const createSuppression = (options: CreateSuppressionOptions = {}) => {
 	const windowMs = options.windowMs ?? DEFAULTS.windowMs;
 	const capPerWindow = options.capPerWindow ?? DEFAULTS.capPerWindow;
 	const maxBurstBuckets = options.maxBurstBuckets ?? DEFAULTS.maxBurstBuckets;
+	const maxPendingSummaries = options.maxPendingSummaries ?? DEFAULTS.maxPendingSummaries;
 
 	const burstBuckets = new Map<string, BurstBucket>();
 	const pending: SummaryDraft[] = [];
+
+	const pushPending = (draft: SummaryDraft) => {
+		pending.push(draft);
+		if (pending.length > maxPendingSummaries)
+			pending.splice(0, pending.length - maxPendingSummaries);
+	};
 
 	const touch = (burstKey: string, bucket: BurstBucket) => {
 		burstBuckets.delete(burstKey);
@@ -75,7 +83,7 @@ export const createSuppression = (options: CreateSuppressionOptions = {}) => {
 			if (oldest === undefined) break;
 			const bucket = burstBuckets.get(oldest);
 			if (bucket && bucket.suppressed > 0) {
-				pending.push(toDraft(bucket, Date.now()));
+				pushPending(toDraft(bucket, Date.now()));
 			}
 			burstBuckets.delete(oldest);
 		}
@@ -102,7 +110,7 @@ export const createSuppression = (options: CreateSuppressionOptions = {}) => {
 
 	const flushSuppressed = (bucket: BurstBucket, windowEndMs: number) => {
 		if (bucket.suppressed <= 0) return;
-		pending.push(toDraft(bucket, windowEndMs));
+		pushPending(toDraft(bucket, windowEndMs));
 		bucket.suppressed = 0;
 	};
 

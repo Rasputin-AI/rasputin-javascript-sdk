@@ -21,19 +21,18 @@ const failFixture = client.execution.trace('src/manual-recorder.ts:failFixture',
 	throwProbe();
 });
 
-let runtimeState: ReturnType<typeof client.execution.getErrorState>;
-try {
-	client.execution.run({ kind: 'custom', name: 'manual-recorder-fixture' }, () =>
-		failFixture('fixture-value'),
-	);
-} catch (error) {
-	runtimeState = client.execution.getErrorState(error);
+function runManualRecorderFixture() {
+	failFixture('fixture-value');
 }
 
+const scope = client.execution.createScope({ kind: 'custom', name: 'manual-recorder-fixture' });
 try {
-	throwProbe();
+	scope.run(runManualRecorderFixture);
 } catch (error) {
-	client.captureException(error, { runtimeState });
+	scope.associateError(error);
+	client.captureException(error);
+} finally {
+	scope.finish();
 }
 
 await client.flush();

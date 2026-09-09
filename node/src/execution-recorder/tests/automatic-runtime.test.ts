@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { rasputinOmitted } from '@rasputin-ai/core';
+import { transformSource } from '../../auto-instrumentation/transform-source';
+import { runScoped } from '../../test-helpers/run-scoped';
 import {
+	AUTOMATIC_RUNTIME_SYMBOL,
 	getAutomaticRuntimeRegistry,
 	installAutomaticExecutionRuntime,
 	resetAutomaticExecutionRuntime,
@@ -35,7 +39,7 @@ describe('automatic execution runtime plans', () => {
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'custom' }, () =>
+			runScoped(execution, { kind: 'custom' }, () =>
 				run(0, [4, 5], () => {
 					throw new Error('late init');
 				}),
@@ -64,7 +68,7 @@ describe('automatic execution runtime plans', () => {
 		const uninstallSecond = installAutomaticExecutionRuntime(second);
 		let thrown: unknown;
 		try {
-			second.run({ kind: 'custom' }, () =>
+			runScoped(second, { kind: 'custom' }, () =>
 				run(0, [], () => {
 					throw new Error('second');
 				}),
@@ -87,7 +91,7 @@ describe('automatic execution runtime plans', () => {
 
 		let thrown: unknown;
 		try {
-			second.run({ kind: 'custom' }, () =>
+			runScoped(second, { kind: 'custom' }, () =>
 				run(0, ['x'], () => {
 					throw new Error('active');
 				}),
@@ -113,7 +117,7 @@ describe('automatic execution runtime plans', () => {
 
 		let thrown: unknown;
 		try {
-			first.run({ kind: 'custom' }, () =>
+			runScoped(first, { kind: 'custom' }, () =>
 				run(0, ['restored'], () => {
 					throw new Error('first-again');
 				}),
@@ -134,12 +138,177 @@ describe('automatic execution runtime plans', () => {
 		uninstall();
 
 		expect(() =>
-			execution.run({ kind: 'custom' }, () =>
+			runScoped(execution, { kind: 'custom' }, () =>
 				run(0, [1], () => {
 					throw new Error('uninstalled');
 				}),
 			),
 		).toThrow('uninstalled');
 		expect(execution.getStats().functionCallsObserved).toBe(0);
+	});
+
+	test('prepares each module once per runtime bind and never calls runFunctionPlans', () => {
+		const execution = createExecutionRecorder({ enabled: true });
+		let prepareCalls = 0;
+		let encodedPlanCalls = 0;
+		let preparedCalls = 0;
+		const prepareFunctionPlans = execution.prepareFunctionPlans.bind(execution);
+		const runFunctionPlans = execution.runFunctionPlans.bind(execution);
+		const runPreparedFunction = execution.runPreparedFunction.bind(execution);
+		execution.prepareFunctionPlans = (modulePlans) => {
+			prepareCalls++;
+			return prepareFunctionPlans(modulePlans);
+		};
+		execution.runFunctionPlans = (modulePlans, planIndex, args, callback, omitValues) => {
+			encodedPlanCalls++;
+			return runFunctionPlans(modulePlans, planIndex, args, callback, omitValues);
+		};
+		execution.runPreparedFunction = (plan, args, callback, omitValues) => {
+			preparedCalls++;
+			return runPreparedFunction(plan, args, callback, omitValues);
+		};
+
+		const uninstall = installAutomaticExecutionRuntime(execution);
+		const run = getAutomaticRuntimeRegistry().register(plans);
+		expect(prepareCalls).toBe(1);
+
+		runScoped(execution, { kind: 'custom' }, () => {
+			expect(run(0, [1, 2], () => 3)).toBe(3);
+			expect(run(0, [4, 5], () => 9)).toBe(9);
+		});
+
+		expect(prepareCalls).toBe(1);
+		expect(encodedPlanCalls).toBe(0);
+		expect(preparedCalls).toBe(2);
+		uninstall();
+	});
+
+	test('rebinds prepared plans when the active runtime is replaced or uninstalled', () => {
+		const first = createExecutionRecorder({ enabled: true });
+		const second = createExecutionRecorder({ enabled: true });
+		let firstPrepares = 0;
+		let secondPrepares = 0;
+		const firstPrepare = first.prepareFunctionPlans.bind(first);
+		const secondPrepare = second.prepareFunctionPlans.bind(second);
+		first.prepareFunctionPlans = (modulePlans) => {
+			firstPrepares++;
+			return firstPrepare(modulePlans);
+		};
+		second.prepareFunctionPlans = (modulePlans) => {
+			secondPrepares++;
+			return secondPrepare(modulePlans);
+		};
+
+		const uninstallFirst = installAutomaticExecutionRuntime(first);
+		const run = getAutomaticRuntimeRegistry().register(plans);
+		expect(firstPrepares).toBe(1);
+		expect(secondPrepares).toBe(0);
+
+		const uninstallSecond = installAutomaticExecutionRuntime(second);
+		expect(secondPrepares).toBe(1);
+
+		uninstallSecond();
+		expect(firstPrepares).toBe(2);
+
+		let thrown: unknown;
+		try {
+			runScoped(first, { kind: 'custom' }, () =>
+				run(0, ['rebound'], () => {
+					throw new Error('rebound');
+				}),
+			);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(first.getErrorState(thrown)?.events[0]).toMatchObject({ args: ['rebound'] });
+		expect(second.getErrorState(thrown)).toBeUndefined();
+		uninstallFirst();
+	});
+
+	test('generated wrappers label captureProfile as automatic', () => {
+		const execution = createExecutionRecorder({ enabled: true });
+		const uninstall = installAutomaticExecutionRuntime(execution);
+		const run = getAutomaticRuntimeRegistry().register(plans);
+		let thrown: unknown;
+		try {
+			runScoped(execution, { kind: 'custom' }, () =>
+				run(0, [1, 2], () => {
+					throw new Error('automatic');
+				}),
+			);
+		} catch (error) {
+			thrown = error;
+		}
+		uninstall();
+
+		expect(execution.getErrorState(thrown)?.captureProfile).toEqual({
+			source: 'automatic',
+			functionBoundaries: 'full',
+			functionValues: 'full',
+			timings: 'full',
+		});
+	});
+
+	test('a v2 runtime without H.run cannot bind a newly transformed module', async () => {
+		const v2 = Symbol.for('rasputin.execution.runtime.v2');
+		Reflect.set(globalThis, v2, {
+			runtimes: [
+				{
+					bind() {
+						throw new Error('v2 must not bind v3 modules');
+					},
+				},
+			],
+			modules: [],
+			register() {
+				throw new Error('v2 must not register v3 modules');
+			},
+		});
+		try {
+			expect(AUTOMATIC_RUNTIME_SYMBOL).toBe('rasputin.execution.runtime.v3');
+			const transformed = transformSource('async function work(){ return 7 }', {
+				filePath: resolve('node/src/execution-recorder/tests/fixtures', 'runtime-v3.js'),
+			});
+			if (!transformed) throw new Error('transform failed');
+			expect(transformed.code).toContain('rasputin.execution.runtime.v3');
+			expect(transformed.code).not.toContain('rasputin.execution.runtime.v2');
+			const work = new Function(`${transformed.code}; return work;`)() as () => Promise<number>;
+			expect(await work()).toBe(7);
+		} finally {
+			Reflect.deleteProperty(globalThis, v2);
+		}
+	});
+
+	test('selective omitValues still reaches the recorder through generated wrappers', () => {
+		const execution = createExecutionRecorder({ enabled: true });
+		const uninstall = installAutomaticExecutionRuntime(execution);
+		const run = getAutomaticRuntimeRegistry().register(plans);
+		let thrown: unknown;
+		try {
+			runScoped(execution, { kind: 'custom' }, () =>
+				run(
+					0,
+					[1, 2],
+					() => {
+						throw new Error('selective');
+					},
+					true,
+				),
+			);
+		} catch (error) {
+			thrown = error;
+		}
+		uninstall();
+
+		const state = execution.getErrorState(thrown);
+		expect(state?.captureProfile).toMatchObject({
+			source: 'automatic',
+			functionValues: 'selective',
+		});
+		expect(state?.events[0]).toMatchObject({
+			type: 'function_enter',
+			args: [rasputinOmitted(), rasputinOmitted()],
+		});
 	});
 });

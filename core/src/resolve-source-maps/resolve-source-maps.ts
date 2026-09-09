@@ -9,7 +9,40 @@ const SOURCE_EXT = /\.(ts|tsx|mts|cts)$/i;
 const SOURCEMAP_COMMENT =
 	/(?:\/\/[#@][ \t]*sourceMappingURL=([^\s'"]+)|\/\*[#@][ \t]*sourceMappingURL=([^\s*'"]+)[ \t]*\*\/)\s*$/;
 
+const MAX_MAP_CACHE = 64;
+const MAX_MAP_CACHE_BYTES = 8 * 1024 * 1024;
 const mapCache = new Map<string, TraceMap | null>();
+const mapCacheBytesByPath = new Map<string, number>();
+let mapCacheBytes = 0;
+
+const evictOldestMap = () => {
+	const oldest = mapCache.keys().next().value;
+	if (oldest === undefined) return false;
+	mapCache.delete(oldest);
+	mapCacheBytes = Math.max(0, mapCacheBytes - (mapCacheBytesByPath.get(oldest) ?? 0));
+	mapCacheBytesByPath.delete(oldest);
+	return true;
+};
+
+const setMapCache = (generatedPath: string, map: TraceMap | null, bytes: number) => {
+	const previous = mapCacheBytesByPath.get(generatedPath) ?? 0;
+	if (mapCache.has(generatedPath)) {
+		mapCache.delete(generatedPath);
+		mapCacheBytes = Math.max(0, mapCacheBytes - previous);
+		mapCacheBytesByPath.delete(generatedPath);
+	}
+	if (bytes > MAX_MAP_CACHE_BYTES) return;
+	while (
+		(mapCache.size >= MAX_MAP_CACHE || mapCacheBytes + bytes > MAX_MAP_CACHE_BYTES) &&
+		evictOldestMap()
+	) {
+		// keep evicting until this map fits
+	}
+	if (mapCacheBytes + bytes > MAX_MAP_CACHE_BYTES) return;
+	mapCache.set(generatedPath, map);
+	mapCacheBytesByPath.set(generatedPath, bytes);
+	mapCacheBytes += bytes;
+};
 
 const toPath = (file: string) => {
 	if (file.startsWith('file://')) {
@@ -77,20 +110,27 @@ const readMapPayload = async (generatedPath: string): Promise<string | null> => 
 
 const loadTraceMap = async (generatedPath: string): Promise<TraceMap | null> => {
 	const cached = mapCache.get(generatedPath);
-	if (cached !== undefined) return cached;
+	if (cached !== undefined) {
+		const bytes = mapCacheBytesByPath.get(generatedPath) ?? 0;
+		mapCache.delete(generatedPath);
+		mapCacheBytesByPath.delete(generatedPath);
+		mapCache.set(generatedPath, cached);
+		mapCacheBytesByPath.set(generatedPath, bytes);
+		return cached;
+	}
 
 	const payload = await readMapPayload(generatedPath);
 	if (!payload) {
-		mapCache.set(generatedPath, null);
+		setMapCache(generatedPath, null, 0);
 		return null;
 	}
 
 	try {
 		const map = new TraceMap(payload);
-		mapCache.set(generatedPath, map);
+		setMapCache(generatedPath, map, payload.length);
 		return map;
 	} catch {
-		mapCache.set(generatedPath, null);
+		setMapCache(generatedPath, null, payload.length);
 		return null;
 	}
 };

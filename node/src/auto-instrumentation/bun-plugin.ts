@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import type { BunPlugin, Loader } from 'bun';
 import { recordInstrumentationManifestDelta } from './instrumentation-manifest-registry';
 import { isApplicationSource } from './source-classification';
-import { transformSource } from './transform-source';
+import { transformSourceCached } from './transform-disk-cache';
 
 export type RasputinBunInstrumentationOptions = {
 	/** Optional explicit source boundary. By default, all loaded local source is considered. */
@@ -57,7 +57,7 @@ export const loadSourceForInstrumentation = async (
 	}
 
 	try {
-		const transformed = transformSource(source, { filePath: absolutePath });
+		const transformed = transformSourceCached(source, { filePath: absolutePath });
 		if (transformed) {
 			recordInstrumentationManifestDelta(absolutePath, transformed.delta);
 		}
@@ -66,8 +66,11 @@ export const loadSourceForInstrumentation = async (
 			loader: loaderFor(absolutePath),
 			transformed: transformed !== undefined,
 		};
-	} catch {
-		// Return the original source. Instrumentation must never stop a module from loading.
+	} catch (error) {
+		if (options.debug ?? process.env.RASPUTIN_DEBUG === '1') {
+			const detail = error instanceof Error ? error.message : 'unknown error';
+			console.info(`[rasputin] skipped instrumentation for ${absolutePath}: ${detail}`);
+		}
 		return { contents: source, loader: loaderFor(absolutePath), transformed: false };
 	}
 };

@@ -39,6 +39,14 @@ const toFilePath = (source: string, generatedPath: string): string => {
 	return isAbsolute(source) ? source : join(dirname(generatedPath), source);
 };
 
+export const sourceMapPayloadForCache = (generatedPath: string, source: string): string => {
+	try {
+		return sourceMapFor(generatedPath, source)?.payload ?? '';
+	} catch {
+		return '';
+	}
+};
+
 export const createSourceMapLocationMapper = (
 	generatedPath: string,
 	source: string,

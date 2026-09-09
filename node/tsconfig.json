@@ -6,6 +6,6 @@
 		},
 		"types": ["bun"]
 	},
-	"include": ["./src/**/*.ts", "./benchmarks/**/*.ts"],
+	"include": ["./src/**/*.ts"],
 	"exclude": ["./dist/**"]
 }

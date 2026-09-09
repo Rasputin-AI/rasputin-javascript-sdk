@@ -5,8 +5,11 @@ export type {
 	ExecutionMetadata,
 	ExecutionRecorderOptions,
 	ExecutionRecorderStats,
+	ExecutionRuntime,
+	ExecutionRuntimeScope,
 	ExecutionScope,
 	ExecutionSourceExclusion,
 	ExecutionState,
+	PreparedCallHandle,
 	RasputinExecution,
 } from './execution-recorder-types';

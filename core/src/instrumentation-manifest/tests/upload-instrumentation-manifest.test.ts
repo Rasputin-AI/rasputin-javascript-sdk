@@ -18,7 +18,7 @@ describe('uploadInstrumentationManifest', () => {
 		};
 
 		const manifest = {
-			schema_version: 2 as const,
+			schema_version: 3 as const,
 			functions: [],
 			callSites: [],
 			destructures: [],
@@ -51,7 +51,12 @@ describe('uploadInstrumentationManifest', () => {
 				url: URL,
 				projectApiKey: 'k',
 				release: '   ',
-				manifest: { schema_version: 2, functions: [], callSites: [], destructures: [] },
+				manifest: {
+					schema_version: 3,
+					functions: [],
+					callSites: [],
+					destructures: [],
+				},
 			}),
 		).toEqual({ ok: false });
 
@@ -60,7 +65,12 @@ describe('uploadInstrumentationManifest', () => {
 				url: URL,
 				projectApiKey: 'k',
 				release: 'abc1234',
-				manifest: { schema_version: 2, functions: [], callSites: [], destructures: [] },
+				manifest: {
+					schema_version: 3,
+					functions: [],
+					callSites: [],
+					destructures: [],
+				},
 				fetch: async () => {
 					throw new Error('offline');
 				},
@@ -72,7 +82,12 @@ describe('uploadInstrumentationManifest', () => {
 				url: URL,
 				projectApiKey: 'k',
 				release: 'abc1234',
-				manifest: { schema_version: 2, functions: [], callSites: [], destructures: [] },
+				manifest: {
+					schema_version: 3,
+					functions: [],
+					callSites: [],
+					destructures: [],
+				},
 				fetch: async () => new Response('nope', { status: 401 }),
 			}),
 		).toEqual({ ok: false });

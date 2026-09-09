@@ -13,6 +13,6 @@ export const warnIfProductionRuntimeTransform = (): void => {
 	if (Reflect.get(globalThis, warnedSymbol)) return;
 	Reflect.set(globalThis, warnedSymbol, true);
 	console.warn(
-		'[rasputin] Production is using load-time source transformation (`--import` / `--preload`). Prefer build-time `rasputin-instrument` so the process does not load the TypeScript compiler. Set RASPUTIN_SUPPRESS_RUNTIME_TRANSFORM_WARNING=1 to hide this warning.',
+		'[rasputin] This production process is wrapping source as it loads (`--import` / `--preload`). Instrument compiled output at build time with `rasputin-instrument` instead — wrapping at startup is slower and uses more memory. Set RASPUTIN_SUPPRESS_RUNTIME_TRANSFORM_WARNING=1 to hide this warning.',
 	);
 };

@@ -1,41 +1,35 @@
+/**
+ * Bounded in-memory queue that batches ingest events and flushes them in the background. Successful
+ * app work must not wait on telemetry, and process shutdown has to drain or drop the queue without
+ * hanging the host.
+ */
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
-import { sendBatch } from './send-batch';
+import { defaultIngestFetch } from './node-http-fetch';
+import { registerProcessShutdownHooks } from './process-shutdown-hooks';
+import { type SendBatchFailureKind, sendBatch } from './send-batch';
 import { createQueue } from './transport-queue';
 import type { CreateTransportOptions, QueuedEvent, Transport } from './transport-types';
 
 const DEFAULTS = {
 	enabled: true,
 	maxQueueSize: 500,
+	maxQueueBytes: 8 * 1024 * 1024,
 	batchSize: 30,
 	flushIntervalMs: 5_000,
 	gzipThresholdBytes: 10 * 1024,
 	maxRetries: 5,
 	installSignalHandlers: true,
+	maxBatchReplays: 8,
+	maxRetryBatchAgeMs: 60_000,
+	shutdownFlushMs: 2_000,
 } as const;
 
-// Bun's Process.off override only lists "memoryPressure".
-const removeProcessListener = process.off.bind(process) as unknown as (
-	event: string | symbol,
-	listener: (...args: never[]) => void,
-) => void;
-
-const holdProcessExitUntil = (done: Promise<void>) => {
-	const nativeExit = process.exit.bind(process);
-	let heldCode: number | string | null | undefined;
-
-	const restore = () => {
-		process.exit = nativeExit;
-		if (heldCode !== undefined) nativeExit(heldCode);
-	};
-
-	// Host SIGTERM handlers call process.exit immediately; delay until flush finishes.
-	const holdExit: typeof process.exit = ((code?: number | string | null) => {
-		heldCode = code ?? 0;
-	}) as typeof process.exit;
-	process.exit = holdExit;
-
-	void done.finally(restore);
+type RetryBatch = {
+	items: QueuedEvent[];
+	idempotencyKey: string;
+	createdAt: number;
+	replays: number;
 };
 
 export const createTransport = (options: CreateTransportOptions): Transport => {
@@ -44,19 +38,76 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	const flushIntervalMs = options.flushIntervalMs ?? DEFAULTS.flushIntervalMs;
 	const gzipThresholdBytes = options.gzipThresholdBytes ?? DEFAULTS.gzipThresholdBytes;
 	const maxRetries = options.maxRetries ?? DEFAULTS.maxRetries;
-	const fetchFn = options.fetch ?? globalThis.fetch;
-	const queue = createQueue(options.maxQueueSize ?? DEFAULTS.maxQueueSize);
+	const requestTimeoutMs = options.requestTimeoutMs ?? 2_000;
+	const fetchFn = options.fetch ?? defaultIngestFetch();
+	const queue = createQueue(
+		options.maxQueueSize ?? DEFAULTS.maxQueueSize,
+		options.maxQueueBytes ?? DEFAULTS.maxQueueBytes,
+	);
 
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let flushing: Promise<void> | undefined;
 	let closed = false;
 	let shuttingDown = false;
-	let retryBatch: { items: QueuedEvent[]; idempotencyKey: string } | null = null;
+	let retryBatch: RetryBatch | null = null;
+	let flushesStarted = 0;
+	let flushesJoined = 0;
+	let sendAttempts = 0;
+	let sendRetries = 0;
+	let batchReplays = 0;
+	let batchesSucceeded = 0;
+	let batchesDropped = 0;
+	let batchesFailed = 0;
+	let flushTimeouts = 0;
+	let networkErrors = 0;
+	let rateLimitedResponses = 0;
+	let serverErrorResponses = 0;
+	let lastFailureKind: SendBatchFailureKind | null = null;
+	let lastFailureStatusCode: number | null = null;
+	let flushAbort: AbortController | undefined;
+	let flushAbortTimer: ReturnType<typeof setTimeout> | undefined;
+	let flushDeadlineMs = 0;
+	let inFlightBytes = 0;
+	let retryBytes = 0;
+
+	const estimateItemsBytes = (items: QueuedEvent[]): number => {
+		let bytes = 0;
+		for (const item of items) {
+			bytes += item.encodedBytes ?? 256;
+		}
+		return bytes;
+	};
+
+	const syncReservedBytes = () => {
+		queue.setReservedBytes(inFlightBytes + retryBytes);
+	};
+
+	const setFlushDeadline = (timeoutMs: number, holdProcess = false) => {
+		const nextDeadline = timeoutMs > 0 ? Date.now() + timeoutMs : Number.POSITIVE_INFINITY;
+		if (flushAbort && nextDeadline >= flushDeadlineMs) return;
+		flushDeadlineMs = nextDeadline;
+		if (!flushAbort) flushAbort = new AbortController();
+		if (flushAbortTimer) clearTimeout(flushAbortTimer);
+		if (Number.isFinite(nextDeadline)) {
+			flushAbortTimer = setTimeout(
+				() => flushAbort?.abort(),
+				Math.max(0, nextDeadline - Date.now()),
+			);
+			if (!holdProcess) flushAbortTimer.unref?.();
+		}
+	};
+
+	const clearFlushDeadline = () => {
+		if (flushAbortTimer) clearTimeout(flushAbortTimer);
+		flushAbortTimer = undefined;
+		flushAbort = undefined;
+		flushDeadlineMs = 0;
+	};
 
 	const schedule = () => {
-		if (timer || !enabled || closed) return;
+		if (timer || !enabled || closed || shuttingDown) return;
 		timer = setInterval(() => {
-			void flush();
+			void kickBackgroundFlush();
 		}, flushIntervalMs);
 		timer.unref?.();
 	};
@@ -77,121 +128,253 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 		}
 	};
 
+	const whenAborted = (signal: AbortSignal) =>
+		new Promise<never>((_, reject) => {
+			const abort = () => reject(signal.reason ?? new Error('aborted'));
+			if (signal.aborted) {
+				abort();
+				return;
+			}
+			signal.addEventListener('abort', abort, { once: true });
+		});
+
+	const performFlush = async (): Promise<void> => {
+		options.beforeFlush?.();
+		const controller = flushAbort ?? new AbortController();
+
+		try {
+			while (queue.size() > 0 || retryBatch) {
+				if (controller.signal.aborted) break;
+
+				const replaying = retryBatch !== null;
+				const batch = retryBatch?.items ?? queue.drain(batchSize);
+				const idempotencyKey = retryBatch?.idempotencyKey ?? crypto.randomUUID();
+				const retryCreatedAt = retryBatch?.createdAt ?? Date.now();
+				const retryReplays = retryBatch?.replays ?? 0;
+				retryBatch = null;
+				retryBytes = 0;
+				inFlightBytes = estimateItemsBytes(batch);
+				syncReservedBytes();
+				if (batch.length === 0) break;
+				if (replaying) batchReplays++;
+
+				const events: IngestEvent[] = [];
+				const summaries: IngestSummary[] = [];
+				for (const item of batch) {
+					if (controller.signal.aborted) break;
+					if (item.kind === 'summary') {
+						try {
+							summaries.push(
+								await Promise.race([prepareSummary(item), whenAborted(controller.signal)]),
+							);
+						} catch {
+							if (controller.signal.aborted) break;
+							summaries.push(item.summary);
+						}
+						continue;
+					}
+					if (options.prepareEvent && item.rawFrames.length > 0) {
+						try {
+							events.push(
+								await Promise.race([
+									options.prepareEvent({
+										event: item.event,
+										rawFrames: item.rawFrames,
+									}),
+									whenAborted(controller.signal),
+								]),
+							);
+						} catch {
+							if (controller.signal.aborted) break;
+							events.push(item.event);
+						}
+					} else {
+						events.push(item.event);
+					}
+				}
+				const retainOrDrop = (nextReplays: number, createdAt: number) => {
+					if (
+						nextReplays >= DEFAULTS.maxBatchReplays ||
+						Date.now() - createdAt >= DEFAULTS.maxRetryBatchAgeMs
+					) {
+						batchesDropped++;
+						retryBatch = null;
+						retryBytes = 0;
+					} else {
+						retryBatch = { items: batch, idempotencyKey, createdAt, replays: nextReplays };
+						retryBytes = inFlightBytes;
+					}
+					inFlightBytes = 0;
+					syncReservedBytes();
+				};
+
+				if (controller.signal.aborted) {
+					retainOrDrop((replaying ? retryReplays : 0) + 1, replaying ? retryCreatedAt : Date.now());
+					break;
+				}
+
+				const result = await sendBatch({
+					ingestUrl: options.ingestUrl,
+					projectApiKey: options.projectApiKey,
+					events,
+					summaries,
+					idempotencyKey,
+					sdkVersion: options.sdkVersion,
+					sdkName: options.sdkName,
+					gzipThresholdBytes,
+					maxRetries: shuttingDown ? 0 : maxRetries,
+					requestTimeoutMs,
+					fetch: fetchFn,
+					signal: controller.signal,
+				});
+				sendAttempts += result.attempts;
+				sendRetries += result.retries;
+				networkErrors += result.networkErrors;
+				rateLimitedResponses += result.rateLimitedResponses;
+				serverErrorResponses += result.serverErrorResponses;
+				if (result.aborted) flushTimeouts++;
+				if (result.outcome === 'ok') batchesSucceeded++;
+				else {
+					lastFailureKind = result.failureKind;
+					lastFailureStatusCode = result.statusCode;
+					if (result.outcome === 'dropped') batchesDropped++;
+					else batchesFailed++;
+				}
+
+				if (result.outcome === 'failed') {
+					retainOrDrop(
+						result.aborted ? (replaying ? retryReplays : 0) + 1 : replaying ? retryReplays + 1 : 0,
+						replaying ? retryCreatedAt : Date.now(),
+					);
+					break;
+				}
+				inFlightBytes = 0;
+				syncReservedBytes();
+			}
+		} finally {
+			clearFlushDeadline();
+			if (queue.size() === 0 && !retryBatch) stopTimer();
+		}
+	};
+
+	const startFlushWorker = (): Promise<void> => {
+		if (flushing) return flushing;
+		flushesStarted++;
+		let settle!: (work: Promise<void>) => void;
+		const activeFlush = new Promise<void>((resolve, reject) => {
+			settle = (work) => {
+				void work.then(resolve, reject);
+			};
+		});
+		flushing = activeFlush;
+		settle(performFlush());
+		void activeFlush.finally(() => {
+			if (flushing === activeFlush) flushing = undefined;
+		});
+		return activeFlush;
+	};
+
+	const kickBackgroundFlush = () => {
+		if (!enabled || closed || shuttingDown) return;
+		setFlushDeadline(10_000, false);
+		if (flushing) return;
+		startFlushWorker();
+	};
+
 	const flush = async (timeoutMs = 10_000): Promise<void> => {
 		if (!enabled || closed) {
 			queue.clear();
 			retryBatch = null;
 			return;
 		}
-		if (flushing) return flushing;
-
-		flushing = (async () => {
-			const controller = new AbortController();
-			const timeout = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
-
-			try {
-				while (queue.size() > 0 || retryBatch) {
-					if (controller.signal.aborted) break;
-
-					const batch = retryBatch?.items ?? queue.drain(batchSize);
-					const idempotencyKey = retryBatch?.idempotencyKey ?? crypto.randomUUID();
-					retryBatch = null;
-					if (batch.length === 0) break;
-
-					const events: IngestEvent[] = [];
-					const summaries: IngestSummary[] = [];
-					for (const item of batch) {
-						if (item.kind === 'summary') {
-							summaries.push(await prepareSummary(item));
-							continue;
-						}
-						if (options.prepareEvent && item.rawFrames.length > 0) {
-							try {
-								events.push(
-									await options.prepareEvent({
-										event: item.event,
-										rawFrames: item.rawFrames,
-									}),
-								);
-							} catch {
-								events.push(item.event);
-							}
-						} else {
-							events.push(item.event);
-						}
-					}
-
-					const result = await sendBatch({
-						ingestUrl: options.ingestUrl,
-						projectApiKey: options.projectApiKey,
-						events,
-						summaries,
-						idempotencyKey,
-						sdkVersion: options.sdkVersion,
-						sdkName: options.sdkName,
-						gzipThresholdBytes,
-						maxRetries,
-						fetch: fetchFn,
-						signal: controller.signal,
-					});
-
-					if (result === 'failed') {
-						// Same key on replay — server claimed it if the first POST committed.
-						retryBatch = { items: batch, idempotencyKey };
-						break;
-					}
-				}
-			} finally {
-				if (timeout) clearTimeout(timeout);
-				if (queue.size() === 0 && !retryBatch) stopTimer();
-				flushing = undefined;
-			}
-		})();
-
-		return flushing;
+		// Bun skips unref'd timers when they are the only pending handles; awaited flush would hang.
+		setFlushDeadline(timeoutMs, true);
+		if (flushing) {
+			flushesJoined++;
+			return flushing;
+		}
+		await startFlushWorker();
 	};
 
-	const enqueue: Transport['enqueue'] = (event, priority = 'first', rawFrames = []) => {
+	const enqueue: Transport['enqueue'] = (
+		event,
+		priority = 'first',
+		rawFrames = [],
+		encodedBytes,
+	) => {
 		if (!enabled || closed) return;
-		queue.enqueue({ kind: 'event', event, priority, rawFrames });
+		queue.enqueue({ kind: 'event', event, priority, rawFrames, encodedBytes });
 		schedule();
-		if (queue.size() >= batchSize) void flush();
+		if (queue.size() >= batchSize) kickBackgroundFlush();
 	};
 
 	const enqueueSummary: Transport['enqueueSummary'] = (summary, rawFrames = []) => {
 		if (!enabled || closed) return;
 		queue.enqueue({ kind: 'summary', summary, priority: 'summary', rawFrames });
 		schedule();
-		if (queue.size() >= batchSize) void flush();
+		if (queue.size() >= batchSize) kickBackgroundFlush();
+	};
+
+	const dropRemainingOnExit = () => {
+		const remaining = queue.size() + (retryBatch?.items.length ?? 0);
+		if (remaining === 0) return;
+		queue.clear();
+		retryBatch = null;
+		retryBytes = 0;
+		inFlightBytes = 0;
+		syncReservedBytes();
+		console.error(
+			`[rasputin] Dropped ${remaining} telemetry event${remaining === 1 ? '' : 's'} on exit because ingest did not accept them in time.`,
+		);
 	};
 
 	const onBeforeExit = () => {
 		if (closed || shuttingDown) return;
 		if (queue.size() === 0 && !retryBatch && !flushing) return;
-		void flush(2_000).catch(() => {});
+		shuttingDown = true;
+		stopTimer();
+		options.beforeFlush?.();
+		void flush(DEFAULTS.shutdownFlushMs)
+			.catch(() => {})
+			.finally(dropRemainingOnExit);
 	};
 
-	const onSignal = () => {
+	const onSignal = async () => {
 		if (shuttingDown) return;
 		shuttingDown = true;
 		stopTimer();
-		// Hold process.exit so the host deploy bounce cannot drop this batch.
-		holdProcessExitUntil(flush(2_000).catch(() => {}));
+		options.beforeFlush?.();
+		await flush(DEFAULTS.shutdownFlushMs).catch(() => {});
 	};
 
-	if (enabled && (options.installSignalHandlers ?? DEFAULTS.installSignalHandlers)) {
-		process.on('beforeExit', onBeforeExit);
-		process.on('SIGTERM', onSignal);
-		process.on('SIGINT', onSignal);
-	}
+	const unregisterSignals =
+		enabled && (options.installSignalHandlers ?? DEFAULTS.installSignalHandlers)
+			? registerProcessShutdownHooks({
+					onBeforeExit,
+					onSignal,
+					dropRemaining: dropRemainingOnExit,
+				})
+			: () => {};
 
 	const close = async () => {
 		stopTimer();
-		removeProcessListener('beforeExit', onBeforeExit);
-		removeProcessListener('SIGTERM', onSignal);
-		removeProcessListener('SIGINT', onSignal);
+		unregisterSignals();
+		shuttingDown = true;
 		// Flush before closed=true — otherwise flush no-ops and drops the queue.
-		await flush(2_000);
+		await new Promise<void>((resolve, reject) => {
+			const timer = setTimeout(resolve, DEFAULTS.shutdownFlushMs + 250);
+			void flush(DEFAULTS.shutdownFlushMs).then(
+				() => {
+					clearTimeout(timer);
+					resolve();
+				},
+				(error) => {
+					clearTimeout(timer);
+					reject(error);
+				},
+			);
+		});
+		dropRemainingOnExit();
 		closed = true;
 		queue.clear();
 		retryBatch = null;
@@ -208,6 +391,20 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 			return {
 				...queueStats,
 				queued: queueStats.queued + (retryBatch?.items.length ?? 0),
+				flushesStarted,
+				flushesJoined,
+				sendAttempts,
+				sendRetries,
+				batchReplays,
+				batchesSucceeded,
+				batchesDropped,
+				batchesFailed,
+				flushTimeouts,
+				networkErrors,
+				rateLimitedResponses,
+				serverErrorResponses,
+				lastFailureKind,
+				lastFailureStatusCode,
 			};
 		},
 	};

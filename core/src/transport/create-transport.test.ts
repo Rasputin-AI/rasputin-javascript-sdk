@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
@@ -8,6 +11,12 @@ import type { TransportFetch } from './transport-types';
 
 /** Real API ingest path — same route as apps/api post-ingest.handler. */
 const INGEST_URL = 'http://localhost:3000/ingest';
+
+// Bun's Process.off override only lists "memoryPressure".
+const removeProcessListener = process.off.bind(process) as unknown as (
+	event: string | symbol,
+	listener: (...args: never[]) => void,
+) => void;
 
 const sampleEvent = (message = 'boom'): IngestEvent => ({
 	type: 'Error',
@@ -257,6 +266,13 @@ describe('createTransport', () => {
 			summaries: [],
 		});
 		expect(client.size()).toBe(0);
+		expect(client.getStats()).toMatchObject({
+			flushesStarted: 1,
+			sendAttempts: 1,
+			sendRetries: 0,
+			batchesSucceeded: 1,
+			batchesFailed: 0,
+		});
 	});
 
 	test('POSTs sdk metadata on each batch', async () => {
@@ -317,6 +333,12 @@ describe('createTransport', () => {
 		await client.flush(5_000);
 
 		expect(attempts).toBeGreaterThan(1);
+		expect(client.getStats()).toMatchObject({
+			sendAttempts: 2,
+			sendRetries: 1,
+			rateLimitedResponses: 1,
+			batchesSucceeded: 1,
+		});
 		expect(received.at(-1)).toMatchObject({
 			url: INGEST_URL,
 			events: [{ message: 'retry-me' }],
@@ -330,6 +352,11 @@ describe('createTransport', () => {
 		await client.flush(5_000);
 		expect(client.size()).toBe(0);
 		expect(received).toHaveLength(1);
+		expect(client.getStats()).toMatchObject({
+			batchesDropped: 1,
+			lastFailureKind: 'non_retryable_http',
+			lastFailureStatusCode: 400,
+		});
 	});
 
 	test('disabled transport is a no-op', async () => {
@@ -339,6 +366,56 @@ describe('createTransport', () => {
 		await client.flush();
 		expect(client.size()).toBe(0);
 		expect(received).toHaveLength(0);
+	});
+
+	test('an empty flush does not prevent a later queued event from flushing', async () => {
+		const { fetch, received } = recordingFetch();
+		const client = transport({ batchSize: 10, fetch });
+
+		await client.flush(5_000);
+		expect(client.getStats()).toMatchObject({
+			flushesStarted: 1,
+			flushesJoined: 0,
+			sendAttempts: 0,
+		});
+
+		client.enqueue(sampleEvent('after-empty-flush'));
+		await client.flush(5_000);
+
+		expect(received).toHaveLength(1);
+		expect(received[0]?.events[0]?.message).toBe('after-empty-flush');
+		expect(client.size()).toBe(0);
+		expect(client.getStats()).toMatchObject({
+			flushesStarted: 2,
+			flushesJoined: 0,
+			sendAttempts: 1,
+			batchesSucceeded: 1,
+		});
+	});
+
+	test('concurrent flushes share one active worker', async () => {
+		let releaseFetch!: () => void;
+		const fetchGate = new Promise<void>((resolve) => {
+			releaseFetch = resolve;
+		});
+		const { fetch, received } = recordingFetch(async () => {
+			await fetchGate;
+			return Response.json({ ok: true });
+		});
+		const client = transport({ batchSize: 10, fetch });
+		client.enqueue(sampleEvent('shared-flush'));
+
+		const first = client.flush(5_000);
+		const second = client.flush(5_000);
+		expect(client.getStats()).toMatchObject({
+			flushesStarted: 1,
+			flushesJoined: 1,
+		});
+
+		releaseFetch();
+		await Promise.all([first, second]);
+		expect(received).toHaveLength(1);
+		expect(client.size()).toBe(0);
 	});
 
 	test('close flushes queued events before marking the transport closed', async () => {
@@ -357,6 +434,12 @@ describe('createTransport', () => {
 		await expect(client.flush(1_000)).resolves.toBeUndefined();
 		expect(received).toHaveLength(1);
 		expect(client.size()).toBe(1);
+		expect(client.getStats()).toMatchObject({
+			batchesFailed: 1,
+			serverErrorResponses: 1,
+			lastFailureKind: 'server_error',
+			lastFailureStatusCode: 500,
+		});
 	});
 
 	test('malformed JSON response drops batch without throwing', async () => {
@@ -380,6 +463,11 @@ describe('createTransport', () => {
 
 		expect(elapsed).toBeLessThan(1_000);
 		expect(client.size()).toBe(1);
+		expect(client.getStats()).toMatchObject({
+			batchesFailed: 1,
+			flushTimeouts: 1,
+			lastFailureKind: 'aborted',
+		});
 	}, 10_000);
 
 	test('flush aborts a hanging ingest within the timeout and re-queues', async () => {
@@ -392,6 +480,11 @@ describe('createTransport', () => {
 
 		expect(elapsed).toBeLessThan(2_000);
 		expect(client.size()).toBe(1);
+		expect(client.getStats()).toMatchObject({
+			batchesFailed: 1,
+			flushTimeouts: 1,
+			lastFailureKind: 'aborted',
+		});
 	}, 10_000);
 
 	test('deploy shutdown flush bounds wait on hang and re-queues', async () => {
@@ -438,6 +531,12 @@ describe('createTransport', () => {
 		expect(keys).toHaveLength(2);
 		expect(keys[0]).toBeDefined();
 		expect(keys[1]).toBe(keys[0]);
+		expect(client.getStats()).toMatchObject({
+			batchReplays: 1,
+			batchesFailed: 1,
+			batchesSucceeded: 1,
+			flushTimeouts: 1,
+		});
 	}, 10_000);
 
 	test('prepareSummary remaps queued rawFrames at send', async () => {
@@ -467,22 +566,21 @@ describe('createTransport', () => {
 		});
 	});
 
-	test('SIGTERM holds process.exit until flush completes', async () => {
+	test('SIGTERM exits after flush even when the host never calls process.exit', async () => {
 		const nativeExit = process.exit.bind(process);
-		const exits: { flushed: boolean }[] = [];
+		const exits: number[] = [];
 		let flushed = false;
 
 		const fetch: TransportFetch = async () => {
-			await Bun.sleep(150);
+			await Bun.sleep(50);
 			flushed = true;
 			return Response.json({ ok: true });
 		};
 
-		const holdExit: typeof process.exit = ((code?: number | string | null) => {
-			exits.push({ flushed });
-			void code;
+		process.exit = ((code?: number | string | null) => {
+			exits.push(typeof code === 'number' ? code : 0);
+			return undefined as never;
 		}) as typeof process.exit;
-		process.exit = holdExit;
 
 		const client = createTransport({
 			ingestUrl: INGEST_URL,
@@ -493,22 +591,296 @@ describe('createTransport', () => {
 			fetch,
 		});
 		transports.push(client);
-		client.enqueue(sampleEvent('during-bounce'));
+		client.enqueue(sampleEvent('signal-exit'));
 
 		try {
 			process.emit('SIGTERM');
-			requestProcessExit(0);
-			expect(exits).toEqual([]);
-
 			const deadline = Date.now() + 2_000;
 			while (exits.length === 0 && Date.now() < deadline) {
 				await Bun.sleep(20);
 			}
-
 			expect(flushed).toBe(true);
-			expect(exits).toEqual([{ flushed: true }]);
+			expect(exits).toEqual([143]);
 		} finally {
 			process.exit = nativeExit;
 		}
 	}, 10_000);
+
+	test('close drops leftover events after the shutdown budget and reports once', async () => {
+		const lines: string[] = [];
+		const original = console.error;
+		console.error = (message?: unknown) => {
+			if (typeof message === 'string') lines.push(message);
+		};
+		const client = transport({ batchSize: 10, maxRetries: 5, fetch: hangingFetch });
+		client.enqueue(sampleEvent('shutdown-drop'));
+		const start = performance.now();
+		try {
+			await client.close();
+			expect(performance.now() - start).toBeLessThan(4_000);
+			expect(client.size()).toBe(0);
+			expect(lines.some((line) => line.includes('Dropped') && line.includes('telemetry'))).toBe(
+				true,
+			);
+		} finally {
+			console.error = original;
+		}
+	}, 10_000);
+
+	test('a shorter joined flush aborts the in-flight send', async () => {
+		const client = transport({ batchSize: 10, maxRetries: 0, fetch: hangingFetch });
+		client.enqueue(sampleEvent('join-timeout'));
+		const first = client.flush(5_000);
+		const second = client.flush(200);
+		const start = performance.now();
+		await Promise.all([first, second]);
+		expect(performance.now() - start).toBeLessThan(2_000);
+		expect(client.getStats().flushTimeouts).toBeGreaterThan(0);
+	}, 10_000);
+
+	test('drops a failed batch after too many flush replays', async () => {
+		const { fetch } = recordingFetch(async () => new Response('fail', { status: 500 }));
+		const client = transport({ batchSize: 1, maxRetries: 0, fetch });
+		client.enqueue(sampleEvent('expire'));
+		for (let attempt = 0; attempt < 9; attempt++) {
+			await client.flush(200);
+		}
+		expect(client.size()).toBe(0);
+		expect(client.getStats().batchesDropped).toBeGreaterThan(0);
+	}, 10_000);
+
+	test('beforeFlush runs on the periodic timer', async () => {
+		let flushed = 0;
+		const { fetch, received } = recordingFetch();
+		const client = transport({
+			batchSize: 10,
+			flushIntervalMs: 30,
+			fetch,
+			beforeFlush: () => {
+				flushed += 1;
+			},
+		});
+		client.enqueue(sampleEvent('timer'));
+		const deadline = Date.now() + 1_000;
+		while (received.length === 0 && Date.now() < deadline) {
+			await Bun.sleep(20);
+		}
+		expect(received.length).toBeGreaterThan(0);
+		expect(flushed).toBeGreaterThan(0);
+	}, 10_000);
+
+	test('byte cap drops queued events before they accumulate unbounded payloads', () => {
+		const queue = createQueue(500, 800);
+		const huge = sampleEvent('x'.repeat(400));
+		queue.enqueue({ kind: 'event', event: huge, priority: 'first', rawFrames: [] });
+		queue.enqueue({ kind: 'event', event: huge, priority: 'first', rawFrames: [] });
+		queue.enqueue({ kind: 'event', event: huge, priority: 'first', rawFrames: [] });
+		expect(queue.size()).toBeLessThan(3);
+		expect(queue.getStats().droppedTotal).toBeGreaterThan(0);
+	});
+
+	test('SIGTERM does not patch process.exit so later application code cannot run', async () => {
+		const nativeExit = process.exit.bind(process);
+		const exits: number[] = [];
+		const stub: typeof process.exit = ((code?: number | string | null) => {
+			exits.push(typeof code === 'number' ? code : 0);
+		}) as typeof process.exit;
+		process.exit = stub;
+
+		const client = createTransport({
+			ingestUrl: INGEST_URL,
+			projectApiKey: 'test-key',
+			installSignalHandlers: true,
+			flushIntervalMs: 60_000,
+			maxRetries: 0,
+			fetch: async () => {
+				await Bun.sleep(80);
+				return Response.json({ ok: true });
+			},
+		});
+		transports.push(client);
+		client.enqueue(sampleEvent('during-bounce'));
+
+		try {
+			process.emit('SIGTERM');
+			expect(process.exit).toBe(stub);
+			requestProcessExit(0);
+			expect(exits).toEqual([0]);
+			const deadline = Date.now() + 2_000;
+			while (!exits.includes(143) && Date.now() < deadline) {
+				await Bun.sleep(20);
+			}
+			expect(exits).toEqual([0, 143]);
+		} finally {
+			process.exit = nativeExit;
+		}
+	}, 10_000);
+
+	test('counts raw frame bytes against the queue cap', () => {
+		const queue = createQueue(10, 1024);
+		queue.enqueue({
+			kind: 'event',
+			event: sampleEvent('frame'),
+			priority: 'first',
+			rawFrames: [{ file: 'x'.repeat(2_000_000), line: 1, column: 1 }],
+		});
+		expect(queue.size()).toBe(0);
+		expect(queue.getStats().droppedIncoming).toBe(1);
+	});
+
+	test('enqueue during beforeFlush joins the in-progress flush', async () => {
+		let fetches = 0;
+		let release: (value: Response) => void = () => {};
+		const pending = new Promise<Response>((resolve) => {
+			release = resolve;
+		});
+		let once = false;
+		const client = createTransport({
+			ingestUrl: INGEST_URL,
+			projectApiKey: 'test-key',
+			installSignalHandlers: false,
+			batchSize: 1,
+			maxRetries: 0,
+			fetch: async () => {
+				fetches += 1;
+				return pending;
+			},
+			beforeFlush: () => {
+				if (once) return;
+				once = true;
+				client.enqueue(sampleEvent('from-hook'));
+			},
+		});
+		transports.push(client);
+		client.enqueue(sampleEvent('seed'));
+		const flushing = client.flush(1_000);
+		await Bun.sleep(30);
+		expect(fetches).toBe(1);
+		release(Response.json({ ok: true }));
+		await flushing;
+		await client.close();
+	});
+
+	test('does not force-exit SIGTERM when the host has its own handler', async () => {
+		const nativeExit = process.exit.bind(process);
+		const exits: number[] = [];
+		process.exit = ((code?: number | string | null) => {
+			exits.push(typeof code === 'number' ? code : 0);
+			return undefined as never;
+		}) as typeof process.exit;
+		const host = () => {};
+		process.on('SIGTERM', host);
+		const client = createTransport({
+			ingestUrl: INGEST_URL,
+			projectApiKey: 'test-key',
+			installSignalHandlers: true,
+			flushIntervalMs: 60_000,
+			maxRetries: 0,
+			fetch: async () => Response.json({ ok: true }),
+		});
+		transports.push(client);
+		try {
+			process.emit('SIGTERM');
+			await Bun.sleep(40);
+			expect(exits).toEqual([]);
+		} finally {
+			removeProcessListener('SIGTERM', host);
+			process.exit = nativeExit;
+		}
+	}, 10_000);
+
+	test('drops a batch after aborted preparation replays', async () => {
+		let hang = false;
+		const client = transport({
+			batchSize: 10,
+			maxRetries: 0,
+			prepareEvent: async ({ event }) => {
+				if (hang) await new Promise(() => {});
+				return event;
+			},
+			fetch: async () => new Response('fail', { status: 500 }),
+		});
+		client.enqueue(sampleEvent('abort-replay'));
+		await client.flush(50);
+		hang = true;
+		for (let index = 0; index < 10; index++) await client.flush(10);
+		expect(client.getStats().batchesDropped).toBeGreaterThan(0);
+		hang = false;
+		await client.close();
+	}, 10_000);
+
+	test('flush returns when send ignores abort', async () => {
+		const client = transport({
+			batchSize: 10,
+			maxRetries: 0,
+			fetch: () => new Promise(() => {}),
+		});
+		client.enqueue(sampleEvent('ignore-abort'));
+		const started = performance.now();
+		await client.flush(40);
+		expect(performance.now() - started).toBeLessThan(2_000);
+		await client.close();
+	}, 10_000);
+});
+
+describe('process.exit subprocess semantics', () => {
+	const probeSource = resolve('core/src/transport/process-exit-probe.ts');
+
+	const runProbe = async (
+		runtime: 'bun' | 'node',
+	): Promise<{ code: number | null; stdout: string }> => {
+		const command =
+			runtime === 'bun'
+				? [process.execPath, probeSource]
+				: [
+						'node',
+						await (async () => {
+							const built = await Bun.build({
+								entrypoints: [probeSource],
+								target: 'node',
+								format: 'esm',
+							});
+							const artifact = built.outputs[0];
+							if (!built.success || !artifact) {
+								throw new Error(
+									built.logs.map((log) => String(log)).join('\n') || 'exit probe build failed',
+								);
+							}
+							const outfile = join(tmpdir(), `rasputin-exit-probe-${process.pid}.mjs`);
+							await Bun.write(outfile, artifact);
+							return outfile;
+						})(),
+					];
+		const child = spawn(command[0] as string, command.slice(1), {
+			stdio: ['ignore', 'pipe', 'pipe'],
+			env: {
+				...process.env,
+				RASPUTIN_EXIT_SCENARIO: 'exit-after-code',
+				RASPUTIN_EXIT_INGEST_URL: 'http://127.0.0.1:1/ingest',
+			},
+		});
+		let stdout = '';
+		child.stdout.on('data', (chunk) => {
+			stdout += String(chunk);
+		});
+		const code = await new Promise<number | null>((resolveExit) => {
+			const timer = setTimeout(() => {
+				child.kill('SIGKILL');
+				resolveExit(99);
+			}, 8_000);
+			child.on('exit', (exitCode) => {
+				clearTimeout(timer);
+				resolveExit(exitCode);
+			});
+		});
+		return { code, stdout };
+	};
+
+	for (const runtime of ['bun', 'node'] as const) {
+		test(`${runtime} process.exit after SIGTERM does not run later application code`, async () => {
+			const result = await runProbe(runtime);
+			expect(result.stdout).not.toContain('this should never execute');
+			expect(result.code).toBe(0);
+		}, 15_000);
+	}
 });

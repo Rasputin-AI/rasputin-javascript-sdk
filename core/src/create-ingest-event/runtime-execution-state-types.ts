@@ -1,109 +1,210 @@
-/*
- * This intentionally mirrors packages/~db/schemas/occurrence-schema.ts. The published
- * SDK cannot depend on Rasputin's private monorepo packages, while the API cannot depend on an SDK
- * package. Keeping the wire contract local to each ownership boundary avoids pulling either import
- * graph into the other; contract tests protect the serialized shape.
+/**
+ * The JSON snapshot attached to an error: call tree, captured values, and timings.
+ * This is the contract between the recorder and Rasputin ingest.
+ * Keep in sync with `packages/~db/schemas/occurrence-runtime-state-schema.ts`.
  */
 import type { RuntimeFunctionDefinition, SourcePosition } from '../source-identity/source-identity';
+
 /**
- * Wire-facing runtime-state types kept inside the standalone SDK package. They mirror the server
- * contract without importing the application's private `~db` graph, allowing the published SDK to
- * remain independently buildable and usable by external projects.
+ * What kind of work this recording belongs to.
+ * HTTP requests use `http`. Background work uses `job`, `scheduled`, or `custom`.
  */
 export type RuntimeExecutionKind = 'http' | 'serverless' | 'job' | 'scheduled' | 'custom';
 
+/** HTTP details for a request-scoped recording. Same shape as `RequestContext`. */
 export type RuntimeExecutionRequest = {
 	method?: string | null;
 	route?: string | null;
 	status?: number | null;
 };
 
+/** Labels for one recording: what kind of work it is, and optional HTTP details. */
 export type RuntimeExecutionMetadata = {
+	/** `http` for a request, `job` for a background task, and so on. */
 	kind: RuntimeExecutionKind;
+	/** Human-readable name you passed to `execution.createScope()`, such as `sync-invoices`. */
 	name?: string;
+	/** HTTP method, route, and status when this recording is a request. */
 	request?: RuntimeExecutionRequest;
 };
 
+/** A function started while this request or job was being recorded. */
 export type RuntimeFunctionEnterEvent = {
 	type: 'function_enter';
+	/** Id of this call. Later exit or throw events use the same id. */
 	callId: number;
+	/** Looks up the function in `ExecutionState.functions`. */
 	functionId: string;
+	/** `callId` of the function that called this one, when it is also recorded. */
 	parentCallId?: number;
+	/** Milliseconds from the start of this request or job. */
 	timestampMs: number;
+	/** Arguments as captured (redacted and size-limited). */
 	args: unknown[];
+	/**
+	 * `throw` when arguments were read at throw time for a previously summarized call.
+	 * Omitted means they were captured at function entry.
+	 */
+	capturedAt?: 'enter' | 'throw';
 };
 
+/** A recorded function returned normally. */
 export type RuntimeFunctionExitEvent = {
 	type: 'function_exit';
+	/** Matches the earlier `function_enter` for this call. */
 	callId: number;
+	/** Milliseconds from the start of this request or job. */
 	timestampMs: number;
+	/** How long this call ran, in milliseconds. */
 	durationMs: number;
+	/** Return value as captured (redacted and size-limited). */
 	returnValue?: unknown;
 };
 
-/** Source-mapped origin of the exception represented by a runtime-state throw event. */
+/** Where the exception was thrown, after stack frames are mapped back to source. */
 export type RuntimeThrowLocation = {
+	/** File path shown in the stack, after source maps when available. */
 	file: string;
+	/** Package-relative source location when Rasputin can resolve one. */
 	source?: SourcePosition;
+	/** Function name from the stack frame. */
 	function?: string;
 	line?: number;
 	column?: number;
+	/** True when this frame is your application code, not a dependency. */
 	inApp: boolean;
 };
 
+/** A recorded function threw. This is usually the call that failed. */
 export type RuntimeFunctionThrowEvent = {
 	type: 'function_throw';
+	/** Matches the earlier `function_enter` for this call. */
 	callId: number;
+	/** Milliseconds from the start of this request or job. */
 	timestampMs: number;
+	/** How long this call ran before it threw, in milliseconds. */
 	durationMs: number;
+	/** The thrown value, captured the same way as other values. */
 	error?: unknown;
-	/** Collector-derived from the occurrence's already-resolved stack before persistence. */
+	/** Source location of the throw, when the stack could be mapped. */
 	throwLocation?: RuntimeThrowLocation;
 };
 
-/** Aggregates successful repeated calls that were intentionally not captured individually. */
+/**
+ * Extra successful calls of the same function that were counted instead of stored
+ * in full, after `maxCapturedCallsPerFunction`.
+ */
 export type RuntimeFunctionCallsSuppressedEvent = {
 	type: 'function_calls_suppressed';
 	functionId: string;
 	parentCallId?: number;
-	/** Timestamp of the first suppressed call. */
+	/** When the first extra call happened, in milliseconds from execution start. */
 	timestampMs: number;
-	/** Completion timestamp of the most recent suppressed call. */
+	/** When the most recent extra call finished. */
 	lastTimestampMs: number;
+	/** How many extra successful calls this row stands in for. */
 	suppressedCallCount: number;
-	/** Aggregate wall time of the suppressed calls. */
+	/** Combined run time of those extra calls, in milliseconds. */
 	totalDurationMs: number;
 };
 
+/** One step in the recorded call history. */
 export type RuntimeExecutionEvent =
 	| RuntimeFunctionEnterEvent
 	| RuntimeFunctionExitEvent
 	| RuntimeFunctionThrowEvent
 	| RuntimeFunctionCallsSuppressedEvent;
 
+/** Recorder cost for this one request or job, not process-wide totals. */
 export type RuntimeExecutionRecorderMetrics = {
-	/** Cumulative synchronous wall time spent in recorder-owned work for this execution. */
+	/** Time spent inside recorder code for this execution, in milliseconds. */
 	inlineWallTimeMs: number;
 };
 
-/** Bounded, redacted execution state captured at the moment an error is reported. */
+/** What was dropped when the snapshot hit `maxRuntimeStateBytes`. */
+export type RuntimeStateSizeTruncation = {
+	reason: 'runtime_state_size_budget';
+	/** Size of the snapshot before anything was dropped, in bytes. */
+	originalBytes: number;
+	/** Size after dropping, in bytes. */
+	finalBytes: number;
+	/** Soft size goal (`runtimeStateTargetBytes`). */
+	targetBytes: number;
+	/** Hard size limit (`maxRuntimeStateBytes`). */
+	maximumBytes: number;
+	/** Argument and return values cleared from events. */
+	eventValuesDropped: number;
+	/** Whole call events removed. */
+	eventsDropped: number;
+	functionDefinitionsDropped: number;
+};
+
+/** How complete one kind of recording is for this execution. */
+export type RuntimeCaptureCoverage = 'full' | 'partial' | 'none';
+
+/**
+ * Completeness of one snapshot. Values are independently observed, late-captured,
+ * summarized, truncated, or unavailable — this profile describes the snapshot as
+ * a whole, not that every field is a lossless JavaScript original.
+ */
+export type RuntimeCaptureProfile = {
+	/** `automatic` when functions were wrapped for you; `manual` when you used `trace()`. */
+	source: 'automatic' | 'manual' | 'scope-only';
+	/**
+	 * Whether enter/exit/throw events were kept for recorded function boundaries.
+	 * `full` means every retained boundary is complete, not that every invocation
+	 * was stored individually. Repeated successful calls may be summarized.
+	 */
+	functionBoundaries: RuntimeCaptureCoverage;
+	/**
+	 * Whether arguments and return values were stored on those events.
+	 * `selective` means some helper calls omitted values to stay under the size budget.
+	 */
+	functionValues: 'full' | 'selective' | 'none';
+	/** Whether call timings were kept. */
+	timings: RuntimeCaptureCoverage;
+};
+
+/**
+ * Snapshot of the request or job that failed: which functions ran, with what
+ * arguments and return values, up to the recorder's size and redaction limits.
+ * Captured values are bounded JSON snapshots (special numbers are tagged), not
+ * live JavaScript objects. Successful calls may be summarized.
+ */
 export type RuntimeExecutionState = {
-	version: 2;
+	version: 4;
+	/** How complete this snapshot is, and whether wrapping was automatic or manual. */
+	captureProfile: RuntimeCaptureProfile;
+	/** Id of this recording. Unique within the process. */
 	executionId: string;
+	/** When this request or job started, as an ISO timestamp. */
 	startedAt: string;
+	/** How long it had been running when the snapshot was taken, in milliseconds. */
 	durationMs: number;
-	/** Optional for compatibility with runtime states produced by older SDK versions. */
+	/** Recorder cost for this execution only. */
 	recorder?: RuntimeExecutionRecorderMetrics;
+	/** Kind of work, optional name, and HTTP details. */
 	execution: RuntimeExecutionMetadata;
-	/** Function metadata is stored once per execution; events keep only compact opaque IDs. */
+	/** Functions that appear in `events`, stored once each. */
 	functions: RuntimeFunctionDefinition[];
+	/** Call history in time order. */
 	events: RuntimeExecutionEvent[];
+	/** Present when the event cap or size limit dropped data. */
 	truncated?: {
+		/** Events removed because of `maxEventsPerExecution`. */
 		eventsDropped: number;
+		/** Extra drops from the snapshot size limit. */
+		size?: RuntimeStateSizeTruncation;
 	};
+	/** Present when capture was degraded or the retained snapshot was evicted. */
 	capture?: {
-		completeness: 'partial';
-		reason: 'process_memory_budget';
+		completeness: 'partial' | 'unavailable';
+		reason:
+			| 'process_memory_budget'
+			| 'long_lived_execution_budget'
+			| 'retained_state_evicted'
+			| 'attribution_invariant'
+			| 'plan_disabled_after_attribution_invariant';
 		valuesDropped: number;
 		eventsDropped: number;
 	};

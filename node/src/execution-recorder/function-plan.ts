@@ -11,6 +11,8 @@ export type EncodedFunctionPlan = readonly [
 	packageRelativePath: string | null,
 	line: number | null,
 	column: number | null,
+	omitCallValues?: 1,
+	preBodyParameterEvaluation?: 1,
 ];
 
 export type PreparedFunctionPlan = {
@@ -19,7 +21,36 @@ export type PreparedFunctionPlan = {
 	functionId: string;
 	excluded: boolean;
 	estimatedCallBytes: number;
+	omitCallValues: boolean;
+	disabled?: boolean;
 };
+
+export const encodedPlanOmitsCallValues = (plan: EncodedFunctionPlan): boolean => plan[6] === 1;
+
+const encodedPlanHasPreBodyParameterEvaluation = (plan: EncodedFunctionPlan): boolean =>
+	plan[7] === 1;
+
+export const withOmittedCallValues = (plan: EncodedFunctionPlan): EncodedFunctionPlan => [
+	plan[0],
+	plan[1],
+	plan[2],
+	plan[3],
+	plan[4],
+	plan[5],
+	1,
+	plan[7],
+];
+
+export const withPreBodyParameterEvaluation = (plan: EncodedFunctionPlan): EncodedFunctionPlan => [
+	plan[0],
+	plan[1],
+	plan[2],
+	plan[3],
+	plan[4],
+	plan[5],
+	plan[6],
+	1,
+];
 
 export type AutomaticFunctionSource = {
 	filePath: string;
@@ -60,6 +91,9 @@ export const definitionFromEncodedPlan = (plan: EncodedFunctionPlan): RuntimeFun
 		functionId,
 		name,
 		...(source ? { source } : {}),
+		...(encodedPlanHasPreBodyParameterEvaluation(plan)
+			? { parentAttribution: 'pre_body_parameter_evaluation' as const }
+			: {}),
 	};
 };
 

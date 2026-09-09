@@ -17,9 +17,15 @@ import {
 import { definitionFromEncodedPlan } from '../execution-recorder/function-plan';
 import type { InstrumentationManifestDelta } from './instrumentation-manifest-delta';
 
-export const INSTRUMENTATION_MANIFEST_SYMBOL = 'rasputin.instrumentation.manifest.v2';
+export const INSTRUMENTATION_MANIFEST_SYMBOL = 'rasputin.instrumentation.manifest.v3';
 
 const registrySymbol = Symbol.for(INSTRUMENTATION_MANIFEST_SYMBOL);
+
+type SnapshotCache = {
+	generation: number;
+	optionsKey: string;
+	manifest: InstrumentationManifestContent | undefined;
+};
 
 type InstrumentationManifestRegistry = {
 	__rasputinManifestRegistry: true;
@@ -27,7 +33,9 @@ type InstrumentationManifestRegistry = {
 	prebuilt?: InstrumentationManifestContent;
 	generation: number;
 	uploadedGeneration: number;
+	alreadyInstrumented: number;
 	onDirty?: () => void;
+	snapshotCache?: SnapshotCache;
 };
 
 type SnapshotOptions = {
@@ -45,7 +53,9 @@ const getRegistry = (): InstrumentationManifestRegistry => {
 		typeof existing.generation === 'number' &&
 		typeof existing.uploadedGeneration === 'number'
 	) {
-		return existing as InstrumentationManifestRegistry;
+		const registry = existing as InstrumentationManifestRegistry;
+		if (typeof registry.alreadyInstrumented !== 'number') registry.alreadyInstrumented = 0;
+		return registry;
 	}
 
 	const registry: InstrumentationManifestRegistry = {
@@ -53,6 +63,7 @@ const getRegistry = (): InstrumentationManifestRegistry => {
 		files: new Map(),
 		generation: 0,
 		uploadedGeneration: 0,
+		alreadyInstrumented: 0,
 	};
 	Reflect.set(globalThis, registrySymbol, registry);
 	return registry;
@@ -71,6 +82,10 @@ export const recordInstrumentationManifestDelta = (
 	delta: InstrumentationManifestDelta,
 ): void => {
 	const registry = getRegistry();
+	if (delta.alreadyInstrumented) {
+		registry.alreadyInstrumented += 1;
+		return;
+	}
 	registry.files.set(resolve(filePath), delta);
 	registry.generation += 1;
 	registry.onDirty?.();
@@ -112,6 +127,38 @@ export const isInstrumentationManifestDirty = (): boolean => {
 
 export const instrumentationManifestGeneration = (): number => getRegistry().generation;
 
+export const instrumentationCoverageStats = (): {
+	instrumented: number;
+	instrumentedAsync: number;
+	alreadyInstrumented: number;
+	skippedByReason: Record<string, number>;
+} => {
+	const registry = getRegistry();
+	let instrumented = 0;
+	let instrumentedAsync = 0;
+	const skippedByReason: Record<string, number> = {};
+	for (const delta of registry.files.values()) {
+		for (const fn of delta.functions) {
+			if (fn.instrumented === false) {
+				if (!fn.skipReason) continue;
+				skippedByReason[fn.skipReason] = (skippedByReason[fn.skipReason] ?? 0) + 1;
+			} else {
+				instrumented += 1;
+				if (fn.asyncFunction) instrumentedAsync += 1;
+			}
+		}
+	}
+	if (registry.alreadyInstrumented > 0) {
+		skippedByReason.already_instrumented = registry.alreadyInstrumented;
+	}
+	return {
+		instrumented,
+		instrumentedAsync,
+		alreadyInstrumented: registry.alreadyInstrumented,
+		skippedByReason,
+	};
+};
+
 export const instrumentationManifestModuleCount = (): number => {
 	const registry = getRegistry();
 	if (registry.files.size > 0) return registry.files.size;
@@ -119,14 +166,39 @@ export const instrumentationManifestModuleCount = (): number => {
 	return new Set(registry.prebuilt.functions.map((fn) => fn.source.packageRelativePath)).size;
 };
 
+const snapshotOptionsKey = (options: SnapshotOptions) =>
+	JSON.stringify({
+		sourceRoot: options.sourceRoot ?? '',
+		sourceRoots: options.sourceRoots ?? {},
+	});
+
 export const snapshotInstrumentationManifest = (
 	options: SnapshotOptions = {},
 ): InstrumentationManifestContent | undefined => {
+	const registry = getRegistry();
+	const optionsKey = snapshotOptionsKey(options);
+	if (
+		registry.snapshotCache &&
+		registry.snapshotCache.generation === registry.generation &&
+		registry.snapshotCache.optionsKey === optionsKey
+	) {
+		return registry.snapshotCache.manifest;
+	}
+
 	const functions: InstrumentationManifestFunction[] = [];
 	const callSites: InstrumentationManifestCallSite[] = [];
 	const destructures: InstrumentationManifestDestructure[] = [];
 
-	for (const delta of getRegistry().files.values()) {
+	const remember = (manifest: InstrumentationManifestContent | undefined) => {
+		registry.snapshotCache = {
+			generation: registry.generation,
+			optionsKey,
+			manifest,
+		};
+		return manifest;
+	};
+
+	for (const delta of registry.files.values()) {
 		for (const fn of delta.functions) {
 			const definition = definitionFromEncodedPlan(fn.plan);
 			if (!definition.source) continue;
@@ -139,6 +211,7 @@ export const snapshotInstrumentationManifest = (
 				endLine: fn.endLine,
 				endColumn: fn.endColumn,
 				params: fn.params,
+				...(fn.instrumented === false ? { instrumented: false, skipReason: fn.skipReason } : {}),
 			});
 		}
 
@@ -181,25 +254,24 @@ export const snapshotInstrumentationManifest = (
 		}
 	}
 
-	const registry = getRegistry();
 	if (registry.prebuilt && registry.files.size === 0) {
 		const prebuilt = registry.prebuilt;
-		if (!options.sourceRoot && !options.sourceRoots) return prebuilt;
-		return {
+		if (!options.sourceRoot && !options.sourceRoots) return remember(prebuilt);
+		return remember({
 			...prebuilt,
 			sourceRoots: {
 				...(options.sourceRoot ? { default: options.sourceRoot } : {}),
 				packages: { ...(options.sourceRoots ?? {}) },
 			},
-		};
+		});
 	}
 
 	if (functions.length === 0 && callSites.length === 0 && destructures.length === 0) {
-		return undefined;
+		return remember(undefined);
 	}
 
 	const packages = { ...(options.sourceRoots ?? {}) };
-	return {
+	return remember({
 		schema_version: INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
 		...(options.sourceRoot || Object.keys(packages).length > 0
 			? {
@@ -212,7 +284,7 @@ export const snapshotInstrumentationManifest = (
 		functions,
 		callSites,
 		destructures,
-	};
+	});
 };
 
 export const markInstrumentationManifestUploaded = (generation: number): void => {

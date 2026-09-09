@@ -28,6 +28,41 @@ describe('announceDeploy', () => {
 			release: 'abc123',
 			environment: 'production',
 		});
+		expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+	});
+
+	test('skips when environment is missing, null, or blank', async () => {
+		let called = 0;
+		const fetch: TransportFetch = async () => {
+			called += 1;
+			return Response.json({ ok: true });
+		};
+
+		for (const environment of [undefined, null, '', '   ']) {
+			expect(
+				await announceDeploy({
+					deployUrl: DEPLOY_URL,
+					projectApiKey: 'k',
+					environment,
+					release: 'abcdef0',
+					fetch,
+				}),
+			).toBe('skipped');
+		}
+		expect(called).toBe(0);
+	});
+
+	test('does not reject when options accessors throw', async () => {
+		const options = {
+			deployUrl: DEPLOY_URL,
+			projectApiKey: 'k',
+			release: 'abcdef0',
+			get environment(): string {
+				throw new Error('hostile environment');
+			},
+			fetch: async () => Response.json({ ok: true }),
+		};
+		await expect(announceDeploy(options)).resolves.toBe('failed');
 	});
 
 	test('skips when disabled or the environment is blank', async () => {
@@ -67,6 +102,48 @@ describe('announceDeploy', () => {
 		).toBe('skipped');
 		expect(called).toBe(1);
 	});
+
+	test('aborts a hanging deploy announce instead of waiting for the socket', async () => {
+		const hanging: TransportFetch = async (_input, init) => {
+			const signal = init?.signal;
+			if (!signal) throw new Error('missing abort signal');
+			await new Promise<void>((_resolve, reject) => {
+				const tick = () => {
+					if (signal.aborted) {
+						reject(new DOMException('aborted', 'AbortError'));
+						return;
+					}
+					setTimeout(tick, 25);
+				};
+				tick();
+			});
+			return Response.json({ ok: true });
+		};
+		const start = performance.now();
+		expect(
+			await announceDeploy({
+				deployUrl: DEPLOY_URL,
+				projectApiKey: 'k',
+				release: 'abc',
+				environment: 'production',
+				fetch: hanging,
+			}),
+		).toBe('failed');
+		expect(performance.now() - start).toBeLessThan(3_500);
+	}, 10_000);
+
+	test('default fetch to an unroutable address fails within the budget', async () => {
+		const start = performance.now();
+		expect(
+			await announceDeploy({
+				deployUrl: 'http://10.255.255.1:81/deploy',
+				projectApiKey: 'k',
+				release: 'abc',
+				environment: 'production',
+			}),
+		).toBe('failed');
+		expect(performance.now() - start).toBeLessThan(3_500);
+	}, 10_000);
 
 	test('returns failed on network error without throwing', async () => {
 		const fetch: TransportFetch = async () => {

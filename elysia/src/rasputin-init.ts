@@ -11,30 +11,51 @@ import {
 	type RasputinClient,
 	type RasputinOptions,
 } from '@rasputin-ai/core';
+import type {
+	ExecutionRecorderOptions,
+	ExecutionScope,
+	RasputinExecution,
+	RasputinNodeClient,
+} from '@rasputin-ai/node';
 import {
 	createExecutionRecorder,
-	type ExecutionRecorderOptions,
-	type ExecutionScope,
+	type ExecutionRuntime,
 	installAutomaticExecutionRuntime,
 	installGlobalHandlers,
-	type RasputinExecution,
-	type RasputinNodeClient,
 	scheduleInstrumentationManifestUpload,
-} from '@rasputin-ai/node';
+} from '@rasputin-ai/node/internal';
 import { Elysia } from 'elysia';
 import type { HigherOrderFunction } from 'elysia/types';
 import { SDK_NAME, SDK_VERSION } from './sdk-meta';
 
+/** Elysia plugin returned by `RasputinInit`. Register it with `.use(plugin)`. */
 export type RasputinElysiaPlugin = ReturnType<typeof buildPlugin>;
 
 export type RasputinElysia = {
+	/** Use this for `captureException`, `flush`, and wrapping background jobs. */
 	client: RasputinNodeClient;
+	/** Register early with `.use(plugin)` so each HTTP request is recorded. */
 	plugin: RasputinElysiaPlugin;
 };
 
 export type RasputinElysiaOptions = RasputinOptions & {
-	/** Bounded runtime-state capture. Enabled by default; successful executions are discarded. */
+	/**
+	 * Limits and redaction for the runtime recorder. Recording is on unless you
+	 * set `enabled: false`. Successful requests and jobs are not kept.
+	 */
 	executionRecorder?: ExecutionRecorderOptions;
+	/**
+	 * Observe `uncaughtException` / nonfatal `unhandledRejection`. Default true.
+	 * Rasputin does not become the host crash/recovery owner: it exits only when
+	 * it is the sole `uncaughtException` listener. Set false when the host owns
+	 * process diagnostics.
+	 */
+	installGlobalHandlers?: boolean;
+	/**
+	 * Install SIGINT / SIGTERM / beforeExit flush hooks. Default true.
+	 * Set false when the host owns process shutdown.
+	 */
+	installTransportSignalHandlers?: boolean;
 };
 
 /** @internal Test seams for exercising the integration without mutating process globals. */
@@ -48,9 +69,22 @@ type RasputinElysiaHooks = {
 
 type ElysiaRequestHandler = (request: Request) => Response | Promise<Response>;
 
+const publicExecution = (runtime: ExecutionRuntime): RasputinExecution => ({
+	createScope: (metadata) => {
+		const scope = runtime.createScope(metadata);
+		return {
+			run: scope.run,
+			associateError: scope.associateError,
+			finish: scope.finish,
+		};
+	},
+	trace: runtime.trace,
+	getStats: runtime.getStats,
+});
+
 const withExecution = (
 	client: RasputinClient,
-	execution: RasputinExecution,
+	runtime: ExecutionRuntime,
 	installRuntime: boolean,
 	manifest: {
 		projectApiKey: string;
@@ -62,35 +96,37 @@ const withExecution = (
 		sourceRoots?: Record<string, string>;
 		logSuccess?: boolean;
 	},
+	uninstallHandlers: () => void = () => {},
 ): RasputinNodeClient => {
-	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(execution) : () => {};
+	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(runtime) : () => {};
 	const manifestUpload = scheduleInstrumentationManifestUpload(manifest);
+	const execution = publicExecution(runtime);
 	return {
 		...client,
 		execution,
 		getStats: () => ({ ...client.getStats(), recorder: execution.getStats() }),
 		verifyConfiguration: manifestUpload.verify,
 		captureException: (error: unknown, context?: CaptureContext) => {
-			const runtimeState =
-				context?.runtimeState ??
-				execution.getErrorState(
-					error,
-					context?.request ? { kind: 'http', request: context.request } : undefined,
-				);
-			const result = client.captureException(error, { ...context, runtimeState });
-			// Retry if init upload failed. Late imports already flush via the registry hook.
+			const result = client.captureException(error, context);
 			manifestUpload.flushSoon();
 			return result;
 		},
 		flush: async (timeoutMs?: number) => {
+			const startedAt = Date.now();
 			await client.flush(timeoutMs);
-			await manifestUpload.wait();
+			if (timeoutMs === undefined) {
+				await manifestUpload.wait();
+				return;
+			}
+			await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 		},
 		close: async () => {
+			uninstallHandlers();
 			uninstallRuntime();
 			manifestUpload.disconnect();
+			const startedAt = Date.now();
 			await client.close();
-			await manifestUpload.wait();
+			await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 		},
 	};
 };
@@ -104,8 +140,12 @@ const toStatus = (status: number | string | undefined): number | undefined => {
 	return undefined;
 };
 
-const isPromiseLike = (value: unknown): value is PromiseLike<Response> => {
-	return Boolean(value) && typeof (value as PromiseLike<Response>).then === 'function';
+const isNativeResponsePromise = (value: unknown): value is Promise<Response> => {
+	try {
+		return Object.prototype.toString.call(value) === '[object Promise]';
+	} catch {
+		return false;
+	}
 };
 
 const finishExecution = (
@@ -121,7 +161,7 @@ const finishExecution = (
 
 const rememberExecutionError = (scope: ExecutionScope, error: unknown) => {
 	try {
-		scope.getErrorState(error);
+		scope.associateError(error);
 	} catch {
 		// Preserve the application's original error.
 	}
@@ -129,7 +169,7 @@ const rememberExecutionError = (scope: ExecutionScope, error: unknown) => {
 
 const buildPlugin = (
 	client: RasputinNodeClient,
-	execution: RasputinExecution,
+	execution: Pick<RasputinExecution, 'createScope'>,
 	recorderEnabled: boolean,
 ) => {
 	const executionBoundary = ((handler: ElysiaRequestHandler, initialRequest: Request) => {
@@ -142,18 +182,18 @@ const buildPlugin = (
 			scope.run(() => {
 				try {
 					const response = handler(request);
-					if (isPromiseLike(response)) {
-						return Promise.resolve(response).then(
-							(value) => {
+					if (isNativeResponsePromise(response)) {
+						Promise.prototype.then.call(
+							response,
+							(value: Response) => {
 								finishExecution(scope, { request: { status: value.status } });
-								return value;
 							},
-							(error) => {
+							(error: unknown) => {
 								rememberExecutionError(scope, error);
 								finishExecution(scope);
-								throw error;
 							},
 						);
+						return response;
 					}
 					finishExecution(scope, { request: { status: response.status } });
 					return response;
@@ -177,11 +217,7 @@ const buildPlugin = (
 			status: toStatus(set.status),
 		};
 		try {
-			const runtimeState = execution.getErrorState(error, {
-				kind: 'http',
-				request: requestContext,
-			});
-			client.captureException(error, { request: requestContext, runtimeState });
+			client.captureException(error, { request: requestContext });
 		} catch {
 			// SDK must never throw into the host app.
 		}
@@ -220,11 +256,19 @@ export function RasputinInit(
 ): RasputinElysia {
 	try {
 		const {
-			installGlobalHandlers: installProcessHandlers = true,
+			installGlobalHandlers: installProcessHandlers = options.installGlobalHandlers !== false,
 			fetch,
 			announceDeploy,
-			installTransportSignalHandlers,
+			installTransportSignalHandlers = options.installTransportSignalHandlers,
 		} = hooks;
+
+		const enabled = isClientEnabled(options);
+		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
+
+		const runtime = createExecutionRecorder({
+			...options.executionRecorder,
+			enabled: recorderEnabled,
+		});
 
 		const client = createClient(options, {
 			fetch,
@@ -232,40 +276,44 @@ export function RasputinInit(
 			installTransportSignalHandlers,
 			sdkVersion: SDK_VERSION,
 			sdkName: SDK_NAME,
+			resolveRuntimeState: (error, context) =>
+				runtime.getErrorState(
+					error,
+					context?.request ? { kind: 'http', request: context.request } : undefined,
+				),
 		});
 
-		const recorderEnabled =
-			isClientEnabled(options) && options.executionRecorder?.enabled !== false;
+		let uninstallHandlers = () => {};
+		const wrappedClient = withExecution(
+			client,
+			runtime,
+			recorderEnabled,
+			{
+				projectApiKey: options.projectApiKey ?? '',
+				release: options.release,
+				apiUrl: options.apiUrl,
+				fetch,
+				enabled,
+				sourceRoot: options.sourceRoot,
+				sourceRoots: options.sourceRoots,
+				logSuccess: options.logSuccess,
+			},
+			() => uninstallHandlers(),
+		);
 
-		const execution = createExecutionRecorder({
-			...options.executionRecorder,
-			enabled: recorderEnabled,
-		});
-
-		const wrappedClient = withExecution(client, execution, recorderEnabled, {
-			projectApiKey: options.projectApiKey,
-			release: options.release,
-			apiUrl: options.apiUrl,
-			fetch,
-			enabled: isClientEnabled(options),
-			sourceRoot: options.sourceRoot,
-			sourceRoots: options.sourceRoots,
-			logSuccess: options.logSuccess,
-		});
-
-		if (isClientEnabled(options) && installProcessHandlers) {
-			installGlobalHandlers(wrappedClient);
+		if (enabled && installProcessHandlers) {
+			uninstallHandlers = installGlobalHandlers(wrappedClient);
 		}
 
 		return {
 			client: wrappedClient,
-			plugin: buildPlugin(wrappedClient, execution, recorderEnabled),
+			plugin: buildPlugin(wrappedClient, runtime, recorderEnabled),
 		};
 	} catch {
 		const client = createClient({ ...options, enabled: false });
-		const execution = createExecutionRecorder({ enabled: false });
-		const wrappedClient = withExecution(client, execution, false, {
-			projectApiKey: options.projectApiKey,
+		const runtime = createExecutionRecorder({ enabled: false });
+		const wrappedClient = withExecution(client, runtime, false, {
+			projectApiKey: options.projectApiKey ?? '',
 			release: options.release,
 			apiUrl: options.apiUrl,
 			enabled: false,
@@ -273,6 +321,6 @@ export function RasputinInit(
 			sourceRoots: options.sourceRoots,
 			logSuccess: options.logSuccess,
 		});
-		return { client: wrappedClient, plugin: buildPlugin(wrappedClient, execution, false) };
+		return { client: wrappedClient, plugin: buildPlugin(wrappedClient, runtime, false) };
 	}
 }

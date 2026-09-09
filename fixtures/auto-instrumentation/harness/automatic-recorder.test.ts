@@ -29,6 +29,12 @@ type RuntimeEvent = {
 
 type RuntimeState = {
 	version: number;
+	captureProfile: {
+		source: string;
+		functionBoundaries: string;
+		functionValues: string;
+		timings: string;
+	};
 	functions: Array<{
 		functionId: string;
 		name: string;
@@ -381,8 +387,17 @@ const completionFor = (state: RuntimeState, enter: { callId: number }) => {
 	return event as RuntimeEvent;
 };
 
-const assertCompleteState = (state: RuntimeState) => {
-	expect(state.version).toBe(2);
+const assertCompleteState = (
+	state: RuntimeState,
+	functionValues: 'full' | 'selective' = 'full',
+) => {
+	expect(state.version).toBe(4);
+	expect(state.captureProfile).toMatchObject({
+		source: 'automatic',
+		functionBoundaries: 'full',
+		functionValues,
+		timings: 'full',
+	});
 	expect(state.events.length).toBeGreaterThan(0);
 	expect(state.truncated).toBeUndefined();
 	const sdkInternalDefinitions = state.functions.filter((definition) =>
@@ -433,7 +448,7 @@ const assertGenericManifest = (capture: Capture) => {
 
 const assertElysia = (capture: Capture) => {
 	const { state } = capture;
-	assertCompleteState(state);
+	assertCompleteState(state, 'selective');
 	expect(state.execution).toMatchObject({
 		kind: 'http',
 		request: { method: 'GET', route: '/wallets/:id', status: 500 },
@@ -473,7 +488,7 @@ const assertDecorators = (capture: Capture) => {
 	expect(completionFor(state, add)).toMatchObject({ type: 'function_exit', returnValue: 15 });
 	expect(completionFor(state, forwarded)).toMatchObject({
 		type: 'function_exit',
-		returnValue: 15,
+		returnValue: { __rasputin_type: 'Promise' },
 	});
 	expect(replacement).toMatchObject({ parentCallId: probe.callId, args: [4] });
 	expect(completionFor(state, replacement)).toMatchObject({
@@ -510,7 +525,7 @@ const assertStandardDecorators = (capture: Capture) => {
 	expect(completionFor(state, add)).toMatchObject({ type: 'function_exit', returnValue: 25 });
 	expect(completionFor(state, forwarded)).toMatchObject({
 		type: 'function_exit',
-		returnValue: 25,
+		returnValue: { __rasputin_type: 'Promise' },
 	});
 	expect(replacement).toMatchObject({ parentCallId: probe.callId, args: [4] });
 	expect(completionFor(state, replacement)).toMatchObject({
@@ -525,7 +540,7 @@ const assertStandardDecorators = (capture: Capture) => {
 
 const assertLinkedWorkspace = (capture: Capture) => {
 	const { state, stdout } = capture;
-	assertCompleteState(state);
+	assertCompleteState(state, 'selective');
 	expect(stdout).toContain('RASPUTIN_LINKED_WORKSPACE_STARTUP_COMPLETE');
 	expect(stdout).toMatch(
 		/\[rasputin\] instrumented .*(?:src[\\/]linked-workspace\.ts|dist[\\/]node[\\/]linked-workspace\.js)/i,

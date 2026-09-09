@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { runScoped } from '../../test-helpers/run-scoped';
 import { createExecutionRecorder } from '../execution-recorder';
 
 type CapturedState = NonNullable<
@@ -39,7 +40,7 @@ describe('repeated-call suppression', () => {
 
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'job' }, handle);
+			runScoped(execution, { kind: 'job' }, handle);
 		} catch (error) {
 			thrown = error;
 		}
@@ -108,7 +109,7 @@ describe('repeated-call suppression', () => {
 
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'job' }, () => {
+			runScoped(execution, { kind: 'job' }, () => {
 				parentA();
 				parentB();
 				throw new Error('failed');
@@ -143,7 +144,7 @@ describe('repeated-call suppression', () => {
 		expectCompleteCallTree(state?.events ?? []);
 	});
 
-	test('aggregates async repeated calls and fully captures a later throw', async () => {
+	test('aggregates async repeated calls without observing later Promise settlement', async () => {
 		const execution = createExecutionRecorder({ enabled: true });
 		const child = execution.trace('src/async.ts:child@2:1', async (id: number) => {
 			await Promise.resolve();
@@ -156,7 +157,7 @@ describe('repeated-call suppression', () => {
 
 		let thrown: unknown;
 		try {
-			await execution.run({ kind: 'job' }, handle);
+			await runScoped(execution, { kind: 'job' }, handle);
 		} catch (error) {
 			thrown = error;
 		}
@@ -165,23 +166,16 @@ describe('repeated-call suppression', () => {
 		const childId = functionId(state, 'child');
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
-				suppressedCallCount: 2,
+				suppressedCallCount: 3,
 				parentCallId: 1,
 			},
 		);
-		const failingEnter = state?.events.find(
-			(event) =>
-				event.type === 'function_enter' && event.functionId === childId && event.args[0] === 6,
-		);
-		expect(failingEnter).toMatchObject({ parentCallId: 1, args: [6] });
 		expect(
 			state?.events.some(
 				(event) =>
-					event.type === 'function_throw' &&
-					failingEnter?.type === 'function_enter' &&
-					event.callId === failingEnter.callId,
+					event.type === 'function_enter' && event.functionId === childId && event.args[0] === 6,
 			),
-		).toBeTrue();
+		).toBe(false);
 		expectCompleteCallTree(state?.events ?? []);
 	});
 
@@ -204,7 +198,7 @@ describe('repeated-call suppression', () => {
 
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'job' }, handle);
+			runScoped(execution, { kind: 'job' }, handle);
 		} catch (error) {
 			thrown = error;
 		}
@@ -234,7 +228,7 @@ describe('repeated-call suppression', () => {
 
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'job' }, handle);
+			runScoped(execution, { kind: 'job' }, handle);
 		} catch (error) {
 			thrown = error;
 		}
@@ -259,7 +253,7 @@ describe('repeated-call suppression', () => {
 
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'job' }, handle);
+			runScoped(execution, { kind: 'job' }, handle);
 		} catch (error) {
 			thrown = error;
 		}
@@ -288,6 +282,41 @@ describe('repeated-call suppression', () => {
 				message: 'failed-5',
 			}),
 		});
+		expectCompleteCallTree(state?.events ?? []);
+	});
+
+	test('alternating parent IDs and nested parents remain separate suppression groups', () => {
+		const execution = createExecutionRecorder({ enabled: true });
+		const child = execution.trace('src/parents.ts:child@4:1', (id: number) => id);
+		const nested = execution.trace('src/parents.ts:nested@3:1', () => {
+			for (let id = 1; id <= 5; id++) child(id);
+		});
+		const parentA = execution.trace('src/parents.ts:parentA@1:1', () => {
+			for (let id = 1; id <= 4; id++) child(id);
+			nested();
+		});
+		const parentB = execution.trace('src/parents.ts:parentB@2:1', () => {
+			for (let id = 1; id <= 4; id++) child(id);
+		});
+
+		let thrown: unknown;
+		try {
+			runScoped(execution, { kind: 'job' }, () => {
+				parentA();
+				parentB();
+				parentA();
+				parentB();
+				throw new Error('failed');
+			});
+		} catch (error) {
+			thrown = error;
+		}
+
+		const state = execution.getErrorState(thrown);
+		const summaries = state?.events.filter((event) => event.type === 'function_calls_suppressed');
+		const parentIds = new Set(summaries?.map((event) => event.parentCallId));
+		expect(parentIds.size).toBeGreaterThanOrEqual(3);
+		expect(summaries?.every((event) => event.functionId === functionId(state, 'child'))).toBeTrue();
 		expectCompleteCallTree(state?.events ?? []);
 	});
 });

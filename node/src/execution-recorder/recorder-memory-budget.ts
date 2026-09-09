@@ -78,6 +78,10 @@ export class RecorderMemoryBudget {
 		allocation: RecorderMemoryAllocation,
 		serialize: () => SafeSerializedValue,
 	): unknown {
+		if (allocation.released) {
+			this.dropValues(allocation, 1);
+			return MEMORY_BUDGET_VALUE_MARKER;
+		}
 		if (allocation.mode !== 'full') {
 			this.dropValues(allocation, 1);
 			return MEMORY_BUDGET_VALUE_MARKER;
@@ -126,6 +130,21 @@ export class RecorderMemoryBudget {
 		return false;
 	}
 
+	reserveStorage(allocation: RecorderMemoryAllocation, bytes: number): boolean {
+		if (allocation.released || allocation.mode === 'metadata-only') return false;
+		if (this.reserve(allocation, bytes)) return true;
+		this.markPressure(allocation, 'metadata-only');
+		return false;
+	}
+
+	releaseStorage(allocation: RecorderMemoryAllocation, bytes: number) {
+		if (allocation.released) return;
+		const boundedBytes = Math.max(0, Math.ceil(bytes));
+		allocation.estimatedBytes = Math.max(0, allocation.estimatedBytes - boundedBytes);
+		this.activeEstimatedBytes = Math.max(0, this.activeEstimatedBytes - boundedBytes);
+		this.stats.activeEstimatedBytes = this.activeEstimatedBytes;
+	}
+
 	release(allocation: RecorderMemoryAllocation) {
 		if (allocation.released) return;
 
@@ -139,6 +158,7 @@ export class RecorderMemoryBudget {
 	}
 
 	private reserve(allocation: RecorderMemoryAllocation, bytes: number): boolean {
+		if (allocation.released) return false;
 		const boundedBytes = Math.max(0, Math.ceil(bytes));
 		if (this.activeEstimatedBytes + boundedBytes > this.maximumBytes) return false;
 

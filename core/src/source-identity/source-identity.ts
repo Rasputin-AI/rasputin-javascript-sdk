@@ -3,22 +3,35 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** Where a recorded file lives in your package, without using a container filesystem path. */
 export type SourceLocator = {
+	/** `name` from the nearest `package.json`, when Rasputin can read one. */
 	packageName?: string;
+	/** Path of the file inside that package, such as `src/checkout.ts`. */
 	packageRelativePath: string;
-	/** Filled only after the backend verifies this path against the exact Git release. */
+	/** Path in the Git repo after Rasputin has matched this file to the configured release. */
 	repositoryPath?: string;
 };
 
+/** A location in source: the file plus optional line and column. */
 export type SourcePosition = SourceLocator & {
 	line?: number;
 	column?: number;
 };
 
+/** One function that ran during a recorded request or job. */
 export type RuntimeFunctionDefinition = {
+	/** Stable id used by call events so the function's name and source are stored once. */
 	functionId: string;
+	/** Function name as written in source, or `(anonymous)` when it has none. */
 	name: string;
+	/** File and position of the function, when that can be resolved. */
 	source?: SourcePosition;
+	/**
+	 * Present when parameter initializers may run before recorder entry.
+	 * `parentCallId` on nearby events is still the store at enter time, not rewritten.
+	 */
+	parentAttribution?: 'pre_body_parameter_evaluation';
 };
 
 type PackageBoundary = {

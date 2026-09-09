@@ -3,12 +3,17 @@ import type { RuntimeExecutionState } from '../create-ingest-event/runtime-execu
 import type { TransportFetch, TransportStats } from '../transport/transport-types';
 
 type RasputinBaseOptions = {
-	/** Project API key from the Rasputin dashboard. Required to send events. */
+	/**
+	 * Project API key from the Rasputin dashboard. Required.
+	 * An empty or whitespace-only value makes the SDK fully inert.
+	 */
 	projectApiKey: string;
 
 	/**
 	 * Where the error happened — e.g. `production`, `staging`, `preview`.
 	 * Shown in the UI and used when grouping errors.
+	 * Blank, whitespace, or missing values skip deploy announcement and never
+	 * crash initialization.
 	 */
 	environment: string;
 
@@ -19,14 +24,16 @@ type RasputinBaseOptions = {
 	 * Set `RASPUTIN_RELEASE` in your deploy environment and pass:
 	 * `release: process.env.RASPUTIN_RELEASE!`
 	 *
-	 * When blank, Rasputin reads `RASPUTIN_RELEASE`, then platform vars
-	 * (`VERCEL_GIT_COMMIT_SHA`, etc.), then `.git` HEAD. Must be 7–40 hex chars.
+	 * Empty or whitespace-only values make the SDK fully inert — the same as a
+	 * blank API key. Must be 7–40 hex chars. Invalid non-empty values may fall
+	 * through to `RASPUTIN_RELEASE`, platform vars, or `.git` HEAD.
 	 */
 	release: string;
 
 	/**
-	 * Master on/off switch. When `false`, nothing is captured or sent.
-	 * Useful for local dev or tests without removing init code.
+	 * Master on/off switch. When `false`, nothing is captured or sent and no
+	 * process handlers are installed. A blank `projectApiKey` or `release` is
+	 * also inert. Useful for local dev or tests without removing init code.
 	 *
 	 * @default true
 	 */
@@ -40,6 +47,10 @@ type RasputinBaseOptions = {
 	 */
 	logSuccess?: boolean;
 
+	/**
+	 * Rasputin API origin. Leave this unset unless you self-host or point at a
+	 * non-production environment. Defaults to `https://api.rasputinai.dev`.
+	 */
 	apiUrl?: string;
 
 	/**
@@ -99,12 +110,15 @@ export type CaptureContext = {
 	 * a request yourself; omit for background jobs and scripts.
 	 */
 	request?: RequestContext;
-	/** Runtime state supplied by a framework/runtime integration. */
+	/**
+	 * Call history and captured values from the failing request or job.
+	 * Integrations attach this automatically. Pass it only if you captured it yourself.
+	 */
 	runtimeState?: RuntimeExecutionState;
 };
 
 export type RasputinClientStats = {
-	/** Process-local transport counters. Cumulative counters reset when the process restarts. */
+	/** How many events this process has queued, sent, retried, or dropped since it started. */
 	transport: TransportStats;
 };
 
@@ -150,7 +164,7 @@ export type RasputinClient = {
 	 */
 	close: () => Promise<void>;
 
-	/** Return a cheap, read-only snapshot of process-local operational safety counters. */
+	/** Counters for this process since it started. They reset when the process restarts. */
 	getStats: () => RasputinClientStats;
 };
 
@@ -161,4 +175,8 @@ export type CreateClientHooks = {
 	installTransportSignalHandlers?: boolean;
 	sdkVersion?: string;
 	sdkName?: string;
+	resolveRuntimeState?: (
+		error: unknown,
+		context?: CaptureContext,
+	) => RuntimeExecutionState | undefined;
 };

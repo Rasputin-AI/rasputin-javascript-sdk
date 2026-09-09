@@ -50,6 +50,8 @@ export type CreateSuppressionOptions = {
 	capPerWindow?: number;
 	/** LRU cap on in-process burst buckets (burstKey), not server fingerprints. */
 	maxBurstBuckets?: number;
+	/** Cap on drained-but-not-yet-sent window summaries. Oldest drafts are dropped. */
+	maxPendingSummaries?: number;
 };
 
 export type PrepareSummaryFrames = (

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { runScoped } from '../../test-helpers/run-scoped';
 import { createExecutionRecorder } from '../execution-recorder';
 
 type CapturedState = NonNullable<
@@ -34,6 +35,7 @@ const expectCompleteCallTree = (
 
 describe('execution recorder', () => {
 	test('captures nested async calls on the error that escaped the execution', async () => {
+		process.env.RASPUTIN_RECORDER_PHASE_TIMING = '1';
 		const execution = createExecutionRecorder({ enabled: true });
 		const getUser = execution.trace('src/users.ts:getUser', async (id: string) => {
 			await Promise.resolve();
@@ -46,7 +48,7 @@ describe('execution recorder', () => {
 
 		let thrown: unknown;
 		try {
-			await execution.run({ kind: 'job', name: 'checkout' }, () => checkout('usr_8421'));
+			await runScoped(execution, { kind: 'job', name: 'checkout' }, () => checkout('usr_8421'));
 		} catch (error) {
 			thrown = error;
 		}
@@ -63,9 +65,10 @@ describe('execution recorder', () => {
 				args: ['usr_8421'],
 				parentCallId: 1,
 			},
-			{ type: 'function_exit', callId: 2 },
-			{ type: 'function_throw', callId: 1 },
+			{ type: 'function_exit', callId: 2, returnValue: { __rasputin_type: 'Promise' } },
+			{ type: 'function_exit', callId: 1, returnValue: { __rasputin_type: 'Promise' } },
 		]);
+		delete process.env.RASPUTIN_RECORDER_PHASE_TIMING;
 	});
 
 	test('keeps concurrent executions isolated', async () => {
@@ -77,7 +80,7 @@ describe('execution recorder', () => {
 
 		const invoke = async (id: string) => {
 			try {
-				await execution.run({ kind: 'job', name: id }, () => fail(id));
+				await runScoped(execution, { kind: 'job', name: id }, () => fail(id));
 			} catch (error) {
 				return execution.getErrorState(error);
 			}
@@ -99,7 +102,7 @@ describe('execution recorder', () => {
 		});
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'job', name: 'bounded-job' }, () => {
+			runScoped(execution, { kind: 'job', name: 'bounded-job' }, () => {
 				first();
 				fail();
 			});
@@ -132,7 +135,7 @@ describe('execution recorder', () => {
 
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'custom', name: 'deep-500' }, invoke);
+			runScoped(execution, { kind: 'custom', name: 'deep-500' }, invoke);
 		} catch (error) {
 			thrown = error;
 		}
@@ -170,7 +173,7 @@ describe('execution recorder', () => {
 
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'custom', name: 'late-failure' }, handler);
+			runScoped(execution, { kind: 'custom', name: 'late-failure' }, handler);
 		} catch (error) {
 			thrown = error;
 		}
@@ -196,7 +199,7 @@ describe('execution recorder', () => {
 		});
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'http' }, handle);
+			runScoped(execution, { kind: 'http' }, handle);
 		} catch (error) {
 			thrown = error;
 		}
@@ -221,7 +224,7 @@ describe('execution recorder', () => {
 		expect(state?.events).toHaveLength(9);
 	});
 
-	test('fully captures a repeated async invocation that throws after suppression begins', async () => {
+	test('counts a traced async throw after suppression as another successful Promise return', async () => {
 		const execution = createExecutionRecorder({ enabled: true });
 		const processItem = execution.trace('src/jobs.ts:processItem@8:1', async (id: number) => {
 			await Promise.resolve();
@@ -233,7 +236,7 @@ describe('execution recorder', () => {
 		});
 		let thrown: unknown;
 		try {
-			await execution.run({ kind: 'job' }, processAll);
+			await runScoped(execution, { kind: 'job' }, processAll);
 		} catch (error) {
 			thrown = error;
 		}
@@ -241,21 +244,16 @@ describe('execution recorder', () => {
 		const state = execution.getErrorState(thrown);
 		const processItemId = functionId(state, 'processItem');
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
-			{ suppressedCallCount: 1 },
+			{ suppressedCallCount: 2 },
 		);
-		const failingEnter = state?.events.find(
-			(event) =>
-				event.type === 'function_enter' &&
-				event.functionId === processItemId &&
-				event.args[0] === 5,
-		);
-		expect(failingEnter).toMatchObject({ parentCallId: 1, args: [5] });
-		const failingCallId = failingEnter?.type === 'function_enter' ? failingEnter.callId : undefined;
 		expect(
-			state?.events.find(
-				(event) => event.type === 'function_throw' && event.callId === failingCallId,
+			state?.events.some(
+				(event) =>
+					event.type === 'function_enter' &&
+					event.functionId === processItemId &&
+					event.args[0] === 5,
 			),
-		).toBeDefined();
+		).toBe(false);
 	});
 
 	test('excludes configured sources and their nested call subtree without hiding later calls', () => {
@@ -277,7 +275,7 @@ describe('execution recorder', () => {
 		});
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'http' }, handler);
+			runScoped(execution, { kind: 'http' }, handler);
 		} catch (error) {
 			thrown = error;
 		}
@@ -305,9 +303,9 @@ describe('execution recorder', () => {
 	test('counts only successful executions as discarded', () => {
 		const execution = createExecutionRecorder({ enabled: true });
 
-		execution.run({ kind: 'job', name: 'success' }, () => 'done');
+		runScoped(execution, { kind: 'job', name: 'success' }, () => 'done');
 		try {
-			execution.run({ kind: 'job', name: 'failure' }, () => {
+			runScoped(execution, { kind: 'job', name: 'failure' }, () => {
 				throw new Error('failed');
 			});
 		} catch {
@@ -330,7 +328,7 @@ describe('execution recorder', () => {
 		});
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'job', name: 'budgeted' }, () => fail('x'.repeat(1_000)));
+			runScoped(execution, { kind: 'job', name: 'budgeted' }, () => fail('x'.repeat(1_000)));
 		} catch (error) {
 			thrown = error;
 		}
@@ -347,11 +345,11 @@ describe('execution recorder', () => {
 		});
 		expect(execution.getStats()).toMatchObject({
 			activeExecutions: 0,
-			activeEstimatedBytes: 0,
 			memoryPressureExecutions: 1,
 			valuesDroppedByMemoryBudget: 1,
 			partialErrorSnapshots: 1,
 		});
+		expect(execution.getStats().activeEstimatedBytes).toBe(0);
 	});
 
 	test('applies the active-memory budget across overlapping executions', () => {
@@ -396,6 +394,7 @@ describe('execution recorder', () => {
 	});
 
 	test('accumulates inline timing stats for successful, thrown, and concurrent executions', async () => {
+		process.env.RASPUTIN_RECORDER_PHASE_TIMING = '1';
 		const execution = createExecutionRecorder({ enabled: true });
 		const traced = execution.trace('src/stats.ts:work', async (delayMs: number) => {
 			if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -405,17 +404,17 @@ describe('execution recorder', () => {
 			throw new Error('failed');
 		});
 
-		await execution.run({ kind: 'job', name: 'success' }, () => traced(0));
+		await runScoped(execution, { kind: 'job', name: 'success' }, () => traced(0));
 		try {
-			execution.run({ kind: 'job', name: 'failure' }, () => fail());
+			runScoped(execution, { kind: 'job', name: 'failure' }, () => fail());
 		} catch {
 			// The escaped application error is expected.
 		}
 
 		const beforeConcurrent = execution.getStats();
 		await Promise.all([
-			execution.run({ kind: 'job', name: 'concurrent-a' }, () => traced(5)),
-			execution.run({ kind: 'job', name: 'concurrent-b' }, () => traced(1)),
+			runScoped(execution, { kind: 'job', name: 'concurrent-a' }, () => traced(5)),
+			runScoped(execution, { kind: 'job', name: 'concurrent-b' }, () => traced(1)),
 		]);
 		const afterConcurrent = execution.getStats();
 
@@ -433,6 +432,7 @@ describe('execution recorder', () => {
 		expect(afterConcurrent.maxInlineWallTimeMs).toBeGreaterThanOrEqual(
 			beforeConcurrent.maxInlineWallTimeMs,
 		);
+		delete process.env.RASPUTIN_RECORDER_PHASE_TIMING;
 	});
 
 	test('does not count inline timing for runFunction outside an active execution', () => {
@@ -453,7 +453,7 @@ describe('execution recorder', () => {
 		const increment = execution.trace('src/stats.ts:increment', (value: number) => value + 1);
 
 		increment(0);
-		execution.run({ kind: 'job', name: 'work-factors' }, () => {
+		runScoped(execution, { kind: 'job', name: 'work-factors' }, () => {
 			increment(1);
 			increment(2);
 		});

@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { hashInstrumentationManifest } from '@rasputin-ai/core';
 import ts from 'typescript';
 import { createExecutionRecorder } from '../../execution-recorder';
 import { installAutomaticExecutionRuntime } from '../../execution-recorder/automatic-runtime';
+import { runScoped } from '../../test-helpers/run-scoped';
 import { instrumentCompiledDirectory } from '../instrument-compiled-esm';
 import { resetInstrumentationManifestRegistry } from '../instrumentation-manifest-registry';
 
@@ -47,6 +49,9 @@ describe('build-time compiled ESM instrumentation', () => {
 			}),
 		});
 		expect(readFileSync(result.manifestPath, 'utf8')).toContain('"name": "fail"');
+		expect(readFileSync(result.manifestPath.replace(/\.json$/, '.hash'), 'utf8').trim()).toBe(
+			hashInstrumentationManifest(result.manifest!),
+		);
 
 		const transformed = readFileSync(join(distDir, 'orders.js'), 'utf8');
 		expect(transformed).toContain('__rasputinPlans__');
@@ -58,7 +63,7 @@ describe('build-time compiled ESM instrumentation', () => {
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'custom', name: 'build-time' }, () => loaded.fail('ord_1'));
+			runScoped(execution, { kind: 'custom', name: 'build-time' }, () => loaded.fail('ord_1'));
 		} catch (error) {
 			thrown = error;
 		}

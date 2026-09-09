@@ -399,7 +399,8 @@ describe('fixture build matrix', () => {
 	const groupingKey = (event: IngestBody['events'][0]) => {
 		const frames = event.stack_frames
 			.filter((frame) => frame.in_app)
-			.slice(0, 4)
+			// Bun keeps the createScope callback on Error.stack; V8 omits it.
+			.slice(0, 2)
 			.map((frame) => `${frame.filename}:${frame.function ?? ''}`)
 			.join('|');
 		return `${event.type}\n${frames}`;

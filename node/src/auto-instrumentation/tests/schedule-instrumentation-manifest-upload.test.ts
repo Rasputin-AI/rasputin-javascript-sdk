@@ -23,6 +23,7 @@ const recordFailFile = () => {
 				endColumn: 40,
 				params: [],
 				paramNames: new Set(),
+				instrumented: true,
 			},
 		],
 		callSites: [],
@@ -75,7 +76,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 		expect(received[0]).toMatchObject({
 			release: 'abcdef0',
 			manifest: {
-				schema_version: 2,
+				schema_version: 3,
 				functions: [
 					{
 						functionId: expect.stringMatching(/^rf_/),
@@ -112,6 +113,82 @@ describe('scheduleInstrumentationManifestUpload', () => {
 		handle.disconnect();
 		expect(info).not.toHaveBeenCalled();
 		info.mockRestore();
+	});
+
+	test('debounces rapid registry changes into one upload', async () => {
+		let calls = 0;
+		const handle = scheduleInstrumentationManifestUpload({
+			projectApiKey: 'test-key',
+			release: 'abcdef0',
+			apiUrl: 'http://localhost:3000',
+			enabled: true,
+			logSuccess: false,
+			fetch: async () => {
+				calls += 1;
+				return Response.json({
+					status: 'success',
+					payload: {
+						ok: true,
+						verification: { status: 'verified', verified: 1, unresolved: [] },
+					},
+				});
+			},
+		});
+		recordFailFile();
+		recordFailFile();
+		recordFailFile();
+		expect(calls).toBe(0);
+		await Bun.sleep(600);
+		handle.disconnect();
+		expect(calls).toBe(1);
+	});
+
+	test('serializes concurrent flushSoon calls onto one in-flight upload', async () => {
+		recordFailFile();
+		let inflight = 0;
+		let peak = 0;
+		const handle = scheduleInstrumentationManifestUpload({
+			projectApiKey: 'test-key',
+			release: 'abcdef0',
+			apiUrl: 'http://localhost:3000',
+			enabled: true,
+			logSuccess: false,
+			fetch: async () => {
+				inflight += 1;
+				peak = Math.max(peak, inflight);
+				await Bun.sleep(40);
+				inflight -= 1;
+				return Response.json({
+					status: 'success',
+					payload: {
+						ok: true,
+						verification: { status: 'verified', verified: 1, unresolved: [] },
+					},
+				});
+			},
+		});
+		for (let index = 0; index < 10; index++) handle.flushSoon();
+		await handle.wait();
+		handle.disconnect();
+		expect(peak).toBe(1);
+	});
+
+	test('aborting disconnect settles wait even when fetch ignores the signal', async () => {
+		recordFailFile();
+		const handle = scheduleInstrumentationManifestUpload({
+			projectApiKey: 'test-key',
+			release: 'abcdef0',
+			apiUrl: 'http://localhost:3000',
+			enabled: true,
+			logSuccess: false,
+			fetch: () => new Promise(() => {}),
+		});
+		const waited = handle.wait();
+		handle.disconnect();
+		await Promise.race([waited.then(() => 'done'), Bun.sleep(200).then(() => 'timeout')]);
+		expect(
+			await Promise.race([waited.then(() => 'done'), Bun.sleep(50).then(() => 'timeout')]),
+		).toBe('done');
 	});
 
 	test('always warns when package roots are ambiguous', async () => {
@@ -151,5 +228,28 @@ describe('scheduleInstrumentationManifestUpload', () => {
 		expect(String(warn.mock.calls[0]?.[0])).toContain('Could not uniquely locate package @sc/api.');
 		expect(String(warn.mock.calls[0]?.[0])).toContain('Runtime recording is unaffected.');
 		warn.mockRestore();
+	});
+
+	test('retries a failed upload on the next flushSoon', async () => {
+		recordFailFile();
+		let calls = 0;
+		const handle = scheduleInstrumentationManifestUpload({
+			projectApiKey: 'test-key',
+			release: 'a'.repeat(40),
+			apiUrl: 'http://localhost:3000',
+			enabled: true,
+			logSuccess: false,
+			fetch: async () => {
+				calls += 1;
+				return new Response('fail', { status: 500 });
+			},
+		});
+		await handle.wait();
+		const afterFailure = calls;
+		handle.flushSoon();
+		await handle.wait();
+		handle.disconnect();
+		expect(afterFailure).toBe(1);
+		expect(calls).toBeGreaterThan(afterFailure);
 	});
 });

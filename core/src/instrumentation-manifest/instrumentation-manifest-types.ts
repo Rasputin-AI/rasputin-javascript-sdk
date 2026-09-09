@@ -1,10 +1,12 @@
 /**
  * Static per-release facts about instrumented source. Runtime events only carry opaque function
  * IDs; this payload joins those IDs to source without coupling them to a container filesystem.
+ * Keep in sync with `packages/~core/data-types/error-group-instrumentation-manifest.ts`.
+ * ⚠️ DERIVATION LOCKSTEP — manifest schema must match the server.
  */
 import type { SourcePosition } from '../source-identity/source-identity';
 
-export const INSTRUMENTATION_MANIFEST_SCHEMA_VERSION = 2;
+export const INSTRUMENTATION_MANIFEST_SCHEMA_VERSION = 3;
 
 export type InstrumentationParamBinding =
 	| { kind: 'identifier'; name: string }
@@ -29,7 +31,21 @@ export type InstrumentationManifestFunction = {
 	endLine: number;
 	endColumn: number;
 	params: InstrumentationParamBinding[];
+	instrumented?: boolean;
+	skipReason?: InstrumentationSkipReason;
 };
+
+export type InstrumentationSkipReason =
+	| 'direct_eval'
+	| 'unsupported_for_await'
+	| 'await_using'
+	| 'unsupported_async_generator'
+	| 'unsupported_sync_generator'
+	| 'unsupported_constructor'
+	| 'unknown_suspension'
+	| 'verification_failed'
+	| 'parameter_rebinding'
+	| 'arguments_binding';
 
 export type InstrumentationManifestCallSite = {
 	id: string;
@@ -54,10 +70,20 @@ export type InstrumentationManifestDestructure = {
 	binding: InstrumentationParamBinding;
 };
 
+/** One instrumented file that could not be matched to the Git release. */
 export type SourceVerificationIssue = {
+	/** `name` from that file's package, when known. */
 	packageName?: string;
+	/** Path of the file inside that package. */
 	packageRelativePath: string;
+	/**
+	 * `not_found` — no matching file in the release.
+	 * `ambiguous` — more than one possible file; set `sourceRoot` or `sourceRoots`.
+	 * `invalid_mapping` — `sourceRoot` / `sourceRoots` does not match the repo.
+	 * `github_unavailable` — Rasputin could not read the release from GitHub.
+	 */
 	reason: 'not_found' | 'ambiguous' | 'invalid_mapping' | 'github_unavailable';
+	/** Other matching paths, when `reason` is `ambiguous`. */
 	candidates?: string[];
 };
 
@@ -66,10 +92,23 @@ type SourcePackageMapping = {
 	repositoryRoot: string;
 };
 
+/**
+ * Result of `verifyConfiguration()`: whether every recorded source file maps to
+ * exactly one file in the Git commit you set as `release`.
+ */
 export type SourceVerification = {
+	/**
+	 * `verified` — every file mapped uniquely.
+	 * `partial` — some files mapped, some did not.
+	 * `ambiguous` — at least one file matched more than one path.
+	 * `unavailable` — Rasputin could not check GitHub.
+	 */
 	status: 'verified' | 'partial' | 'ambiguous' | 'unavailable';
+	/** How many files mapped uniquely. */
 	verified: number;
+	/** Files that did not map, with the reason. */
 	unresolved: SourceVerificationIssue[];
+	/** Package-to-folder mappings that were used. */
 	packages?: SourcePackageMapping[];
 };
 

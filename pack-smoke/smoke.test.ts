@@ -187,10 +187,14 @@ const processOrder = async (id) => {
   throw new Error(\`PACK_INSTRUMENTATION_PROBE:\${order.id}\`);
 };
 
+const scope = client.execution.createScope({ kind: 'custom', name: 'pack-smoke' });
 try {
-  await client.execution.run({ kind: 'custom', name: 'pack-smoke' }, () => processOrder('order-1'));
+  await scope.run(() => processOrder('order-1'));
 } catch (error) {
+  scope.associateError(error);
   client.captureException(error);
+} finally {
+  scope.finish();
 }
 
 await client.flush(5_000);
@@ -236,13 +240,17 @@ await client.flush(5_000);
     repoRoot: __dirname,
     enabled: true,
   });
+  const scope = client.execution.createScope({ kind: 'custom', name: 'commonjs-smoke' });
   try {
-    await client.execution.run({ kind: 'custom', name: 'commonjs-smoke' }, () => {
+    await scope.run(() => {
       const invoice = loadInvoice('invoice-1');
       throw new Error(\`COMMONJS_INSTRUMENTATION_PROBE:\${invoice.id}\`);
     });
   } catch (error) {
+    scope.associateError(error);
     client.captureException(error);
+  } finally {
+    scope.finish();
   }
   await client.flush(5_000);
 })();

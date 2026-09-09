@@ -141,6 +141,65 @@ describe('RasputinInit (Elysia)', () => {
 		expect(await response.json()).toEqual({ email: 'user@example.com', password: 'secret' });
 	});
 
+	test('empty, whitespace, and disabled keys stay inert', async () => {
+		const listenerSnapshot = () => ({
+			unhandledRejection: process.listenerCount('unhandledRejection'),
+			uncaughtException: process.listenerCount('uncaughtException'),
+			SIGINT: process.listenerCount('SIGINT'),
+			SIGTERM: process.listenerCount('SIGTERM'),
+			beforeExit: process.listenerCount('beforeExit'),
+		});
+		const cases: Array<Parameters<typeof RasputinInit>[0]> = [
+			{
+				projectApiKey: '',
+				environment: 'test',
+				release: 'abcdef0',
+				apiUrl: LOCAL_API,
+				moduleUrl: import.meta.url,
+			},
+			{
+				projectApiKey: '   ',
+				environment: 'test',
+				release: 'abcdef0',
+				apiUrl: LOCAL_API,
+				moduleUrl: import.meta.url,
+			},
+			{
+				projectApiKey: 'test-key',
+				environment: 'test',
+				release: 'abcdef0',
+				apiUrl: LOCAL_API,
+				moduleUrl: import.meta.url,
+				enabled: false,
+			},
+		];
+
+		for (const options of cases) {
+			const { fetch, received } = recordingFetch();
+			const before = listenerSnapshot();
+			const created = RasputinInit(options, {
+				fetch,
+				announceDeploy: true,
+			});
+			inits.push(created);
+			expect(listenerSnapshot()).toEqual(before);
+			expect(created.client.getStats().transport.sendAttempts).toBe(0);
+			expect(created.client.getStats().recorder.functionCallsObserved).toBe(0);
+
+			const app = new Elysia().use(created.plugin).get('/x', () => {
+				throw new Error('inert-route');
+			});
+			const response = await app.handle(new Request('http://localhost/x'));
+			expect(response.status).toBe(500);
+			created.client.captureException(new Error('inert-manual'));
+			await created.client.flush(200);
+			await Bun.sleep(20);
+			expect(received).toHaveLength(0);
+			expect(created.client.getStats().recorder.functionCallsObserved).toBe(0);
+			expect(listenerSnapshot()).toEqual(before);
+		}
+	});
+
 	test('returns client and plugin separately', () => {
 		const { fetch } = recordingFetch();
 		const { client, plugin } = init(fetch);
@@ -168,6 +227,20 @@ describe('RasputinInit (Elysia)', () => {
 				droppedIncoming: 0,
 				droppedQueued: 0,
 				droppedTotal: 0,
+				flushesStarted: 0,
+				flushesJoined: 0,
+				sendAttempts: 0,
+				sendRetries: 0,
+				batchReplays: 0,
+				batchesSucceeded: 0,
+				batchesDropped: 0,
+				batchesFailed: 0,
+				flushTimeouts: 0,
+				networkErrors: 0,
+				rateLimitedResponses: 0,
+				serverErrorResponses: 0,
+				lastFailureKind: null,
+				lastFailureStatusCode: null,
 			},
 			recorder: expect.objectContaining({
 				successfulExecutionsDiscarded: 1,
@@ -182,11 +255,20 @@ describe('RasputinInit (Elysia)', () => {
 		const { fetch, received } = recordingFetch();
 		const { client } = init(fetch);
 		try {
-			await client.execution.run({ kind: 'job', name: 'sync-wallets' }, async () => {
-				throw new Error('job failed');
-			});
-		} catch (error) {
-			client.captureException(error);
+			const scope = client.execution.createScope({ kind: 'job', name: 'sync-wallets' });
+			try {
+				await scope.run(async () => {
+					throw new Error('job failed');
+				});
+			} catch (error) {
+				scope.associateError(error);
+				client.captureException(error);
+				throw error;
+			} finally {
+				scope.finish();
+			}
+		} catch {
+			// captured above
 		}
 		await client.flush(5_000);
 
@@ -253,8 +335,8 @@ describe('RasputinInit (Elysia)', () => {
 		expect(state?.events).toMatchObject([
 			{ type: 'function_enter', functionId: idFor('handleUser'), args: ['usr_8421'] },
 			{ type: 'function_enter', functionId: idFor('getUser'), args: ['usr_8421'] },
-			{ type: 'function_exit', callId: 2 },
-			{ type: 'function_throw', callId: 1 },
+			{ type: 'function_exit', callId: 2, returnValue: { __rasputin_type: 'Promise' } },
+			{ type: 'function_exit', callId: 1, returnValue: { __rasputin_type: 'Promise' } },
 		]);
 	});
 

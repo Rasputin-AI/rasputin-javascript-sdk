@@ -5,40 +5,62 @@
  * without allowing telemetry failures or unbounded storage to affect the host application.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { type RuntimeFunctionDefinition, runtimeFunctionId } from '@rasputin-ai/core';
-
 import {
-	CallAwareEventBuffer,
+	type RuntimeCaptureProfile,
+	type RuntimeFunctionDefinition,
+	rasputinOmitted,
+	rasputinTagKind,
+	runtimeFunctionId,
+} from '@rasputin-ai/core';
+import {
 	type CompactSuppression,
-	isSuppressionPlaceholder,
-} from './call-aware-event-buffer';
+	type ExecutionJournal,
+	ExecutionJournalPool,
+	KIND_EXIT,
+	KIND_THROW,
+	sanitizeJournalCapacity,
+} from './execution-journal';
 import type {
 	ExecutionEvent,
-	ExecutionFunctionCallsSuppressedEvent,
-	ExecutionFunctionEnterEvent,
 	ExecutionMetadata,
 	ExecutionRecorderOptions,
+	ExecutionRuntime,
 	ExecutionState,
-	RasputinExecution,
+	PreparedCallHandle,
 } from './execution-recorder-types';
 import {
 	definitionFromEncodedPlan,
 	type EncodedFunctionPlan,
+	encodedPlanOmitsCallValues,
 	estimatedCallBytesFor,
 	type PreparedFunctionPlan,
 } from './function-plan';
 import { type RecorderMemoryAllocation, RecorderMemoryBudget } from './recorder-memory-budget';
+import { runExactlyOnce } from './run-exactly-once';
+import { enforceRuntimeStateSizeBudget } from './runtime-state-size-budget';
 import { createSafeSerializer } from './safe-serialize';
 import { createSourceExclusionMatcher } from './source-exclusions';
+import { warnIfMissingAsyncContextFrame } from './warn-missing-async-context-frame';
 
 type RepeatedCallGroup = {
 	observedCalls: number;
+	functionId: string;
+	runtimePlanId: number;
 	suppressed?: CompactSuppression;
 };
 
 type RepeatedCallPlanSlot = {
 	root?: RepeatedCallGroup;
+	lastParentCallId?: number;
+	lastParentGroup?: RepeatedCallGroup;
 	byParent?: Map<number, RepeatedCallGroup>;
+};
+
+type CachedRuntimeState = {
+	events: ExecutionEvent[];
+	functions: RuntimeFunctionDefinition[];
+	truncated?: { eventsDropped: number };
+	capture?: ExecutionState['capture'];
 };
 
 type ActiveExecution = {
@@ -47,16 +69,25 @@ type ActiveExecution = {
 	startedAtNs: bigint;
 	inlineRecorderTimeNs: bigint;
 	execution: ExecutionMetadata;
-	events: CallAwareEventBuffer;
-	functions: Map<string, RuntimeFunctionDefinition>;
+	journal?: ExecutionJournal;
+	cachedState?: CachedRuntimeState;
 	repeatedCalls: Array<RepeatedCallPlanSlot | undefined>;
 	capturedErrors: WeakMap<object, number>;
 	nextCallId: number;
+	inFlightCalls: number;
 	finished: boolean;
 	hasError: boolean;
 	finishedAtNs?: bigint;
 	memory: RecorderMemoryAllocation;
 	partialSnapshotCounted: boolean;
+	sawAutomatic: boolean;
+	sawManual: boolean;
+	lateCapturedCallIds?: Set<number>;
+	retainedForError?: boolean;
+	evicted?: boolean;
+	budgetExpired?: boolean;
+	attributionDegraded?: boolean;
+	disabledPlanEncountered?: boolean;
 };
 
 type ExecutionStore = {
@@ -66,6 +97,9 @@ type ExecutionStore = {
 };
 
 const DEFAULT_MAX_ACTIVE_MEMORY_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_EXECUTION_HOLD_MS = 60_000;
+const DEFAULT_MAX_RETAINED_ERROR_RECORDINGS = 32;
+const phaseTimingEnabled = process.env.RASPUTIN_RECORDER_PHASE_TIMING === '1';
 
 const manualFunctionDefinition = (value: string): RuntimeFunctionDefinition => {
 	const located = /^(.+):([^:@]+)@(\d+):(\d+)$/.exec(value);
@@ -95,11 +129,20 @@ const roundedMilliseconds = (nanoseconds: bigint) =>
 	Math.round((Number(nanoseconds) / 1_000_000) * 10_000) / 10_000;
 
 const addRecorderTime = (recording: ActiveExecution, nanoseconds: bigint) => {
-	if (nanoseconds > 0n) recording.inlineRecorderTimeNs += nanoseconds;
+	if (process.env.RASPUTIN_RECORDER_PHASE_TIMING !== '1' || nanoseconds <= 0n) return;
+	recording.inlineRecorderTimeNs += nanoseconds;
 };
 
-const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
-	Boolean(value) && typeof (value as PromiseLike<unknown>).then === 'function';
+const mapArrayLike = <T>(
+	args: ArrayLike<unknown>,
+	map: (value: unknown, index: number) => T,
+): T[] => {
+	const mapped = new Array<T>(args.length);
+	for (let index = 0; index < args.length; index++) {
+		mapped[index] = map(args[index], index);
+	}
+	return mapped;
+};
 
 const notifyObserver = (observer: (value: unknown) => void, value: unknown) => {
 	try {
@@ -109,45 +152,16 @@ const notifyObserver = (observer: (value: unknown) => void, value: unknown) => {
 	}
 };
 
-const observeCallback = <T>(
-	callback: () => T,
-	onReturn: (value: unknown) => void,
-	onThrow: (error: unknown) => void,
-): T => {
-	let result: T;
-	try {
-		result = callback();
-	} catch (error) {
-		notifyObserver(onThrow, error);
-		throw error;
-	}
-
-	if (isPromiseLike(result)) {
-		return result.then(
-			(value) => {
-				notifyObserver(onReturn, value);
-				return value;
-			},
-			(error) => {
-				notifyObserver(onThrow, error);
-				throw error;
-			},
-		) as T;
-	}
-
-	notifyObserver(onReturn, result);
-	return result;
-};
-
-const observeRecordedCallback = <T>(
+const observeRecordedCallback = function __rasputinHandleRun__<T>(
 	recording: ActiveExecution,
 	recorderStartedAtNs: bigint,
 	callback: () => T,
 	onReturn: (value: unknown) => void,
 	onThrow: (error: unknown) => void,
-): T => {
-	const callbackStartedAtNs = process.hrtime.bigint();
+): T {
+	const callbackStartedAtNs = phaseTimingEnabled ? process.hrtime.bigint() : recorderStartedAtNs;
 	const recordExitWork = (callbackEndedAtNs: bigint) => {
+		if (!phaseTimingEnabled) return;
 		addRecorderTime(recording, callbackStartedAtNs - recorderStartedAtNs);
 		addRecorderTime(recording, process.hrtime.bigint() - callbackEndedAtNs);
 	};
@@ -156,32 +170,13 @@ const observeRecordedCallback = <T>(
 	try {
 		result = callback();
 	} catch (error) {
-		const callbackEndedAtNs = process.hrtime.bigint();
 		notifyObserver(onThrow, error);
-		recordExitWork(callbackEndedAtNs);
+		recordExitWork(phaseTimingEnabled ? process.hrtime.bigint() : recorderStartedAtNs);
 		throw error;
 	}
 
-	if (isPromiseLike(result)) {
-		return result.then(
-			(value) => {
-				const callbackEndedAtNs = process.hrtime.bigint();
-				notifyObserver(onReturn, value);
-				recordExitWork(callbackEndedAtNs);
-				return value;
-			},
-			(error) => {
-				const callbackEndedAtNs = process.hrtime.bigint();
-				notifyObserver(onThrow, error);
-				recordExitWork(callbackEndedAtNs);
-				throw error;
-			},
-		) as T;
-	}
-
-	const callbackEndedAtNs = process.hrtime.bigint();
 	notifyObserver(onReturn, result);
-	recordExitWork(callbackEndedAtNs);
+	recordExitWork(phaseTimingEnabled ? process.hrtime.bigint() : recorderStartedAtNs);
 	return result;
 };
 
@@ -208,20 +203,33 @@ const emptyStats = {
 	maxInlineWallTimeMs: 0,
 	activeEstimatedBytes: 0,
 	peakActiveEstimatedBytes: 0,
+	journalPoolHits: 0,
+	journalPoolMisses: 0,
+	journalPoolSize: 0,
+	journalAllocatedCapacity: 0,
+	attributionDegradations: 0,
 };
 
-const noOpExecution: RasputinExecution = {
+const noOpExecution: ExecutionRuntime = {
 	createScope: () => ({
 		run: (callback) => callback(),
 		getErrorState: () => undefined,
+		associateError: () => {},
 		finish: () => {},
 	}),
-	run: (_metadata, callback) => callback(),
 	getErrorState: () => undefined,
 	runFunction: (_functionId, _args, callback) => callback(),
 	runFunctionPlans: (_plans, _planIndex, _args, callback) => callback(),
 	prepareFunctionPlans: () => [],
 	runPreparedFunction: (_plan, _args, callback) => callback(),
+	enterPreparedFunction: () => ({
+		leave: (value) => value,
+		fail: () => {},
+		end: () => {},
+		run: (callback) => callback(),
+		suspend: (value) => value,
+		resume: (value) => value,
+	}),
 	trace: (_functionId, fn) => fn,
 	getStats: () => ({ ...emptyStats }),
 };
@@ -235,14 +243,73 @@ const mergeExecutionMetadata = (
 	if (metadata.request) target.request = { ...target.request, ...metadata.request };
 };
 
+const newRepeatedGroup = (plan: PreparedFunctionPlan): RepeatedCallGroup => ({
+	observedCalls: 0,
+	functionId: plan.functionId,
+	runtimePlanId: plan.runtimePlanId,
+});
+
+const newSuppression = (
+	group: RepeatedCallGroup,
+	parentCallId: number | undefined,
+	startedAtNs: bigint,
+	endedAtNs: bigint,
+): CompactSuppression => ({
+	count: 1,
+	firstTimestampNs: startedAtNs,
+	lastTimestampNs: endedAtNs,
+	totalDurationNs: endedAtNs - startedAtNs,
+	functionId: group.functionId,
+	runtimePlanId: group.runtimePlanId,
+	...(parentCallId === undefined ? {} : { parentCallId }),
+	storageIndex: -1,
+	retainedIndex: -1,
+});
+
 /** Bounded, error-only execution recorder for application functions. */
 export const createExecutionRecorder = (
 	options: ExecutionRecorderOptions | undefined,
-): RasputinExecution => {
+): ExecutionRuntime => {
 	if (!options?.enabled) return noOpExecution;
+	warnIfMissingAsyncContextFrame();
 
 	const storage = new AsyncLocalStorage<ExecutionStore>();
-	const maxEventsPerExecution = Math.max(2, Math.floor(options.maxEventsPerExecution ?? 500));
+	const currentStore = (): ExecutionStore | undefined => {
+		try {
+			return storage.getStore();
+		} catch {
+			return undefined;
+		}
+	};
+
+	const degradeAttribution = (recording: ActiveExecution, plan?: PreparedFunctionPlan) => {
+		if (!recording.attributionDegraded) {
+			recording.attributionDegraded = true;
+			stats.attributionDegradations++;
+			const eventsDropped = Math.max(
+				1,
+				recording.journal?.dropped ?? recording.memory.eventsDropped,
+			);
+			recording.cachedState = {
+				events: [],
+				functions: [],
+				truncated: { eventsDropped },
+				capture: {
+					completeness: 'unavailable',
+					reason: 'attribution_invariant',
+					valuesDropped: recording.memory.valuesDropped,
+					eventsDropped,
+				},
+			};
+		}
+		if (plan) plan.disabled = true;
+	};
+
+	const noteDisabledPlan = (recording: ActiveExecution) => {
+		if (recording.finished || recording.evicted || recording.attributionDegraded) return;
+		recording.disabledPlanEncountered = true;
+	};
+	const maxEventsPerExecution = sanitizeJournalCapacity(options.maxEventsPerExecution);
 	const maxCapturedCallsPerFunction = Math.max(
 		1,
 		Math.floor(options.maxCapturedCallsPerFunction ?? 3),
@@ -251,17 +318,36 @@ export const createExecutionRecorder = (
 		0,
 		Math.floor(options.maxActiveMemoryBytes ?? DEFAULT_MAX_ACTIVE_MEMORY_BYTES),
 	);
+	const maxExecutionHoldNs =
+		BigInt(Math.max(1, Math.floor(options.maxExecutionHoldMs ?? DEFAULT_MAX_EXECUTION_HOLD_MS))) *
+		1_000_000n;
+	const maxRetainedErrorRecordings = Math.max(
+		1,
+		Math.floor(options.maxRetainedErrorRecordings ?? DEFAULT_MAX_RETAINED_ERROR_RECORDINGS),
+	);
+	const liveRecordings: ActiveExecution[] = [];
+	let lastSweepNs = 0n;
+	const sweepIntervalNs =
+		maxExecutionHoldNs / 4n < 50_000_000n ? maxExecutionHoldNs / 4n : 50_000_000n;
 	const memoryBudget = new RecorderMemoryBudget(
 		maxActiveMemoryBytes,
 		options.maxSerializedValueBytes ?? 8 * 1024,
 	);
 	const serializer = createSafeSerializer(options);
 	const excludesSource = createSourceExclusionMatcher(options.excludeSources);
+	const journalPool = new ExecutionJournalPool(maxEventsPerExecution);
+	const runtimeStateSizeBudget = {
+		targetBytes: options.runtimeStateTargetBytes,
+		maximumBytes: options.maxRuntimeStateBytes,
+	};
+	const plansByRuntimeId: Array<PreparedFunctionPlan | undefined> = [];
 	let executionCounter = 0;
 	let nextRuntimePlanId = 1;
 	const internedPlans = new Map<string, PreparedFunctionPlan>();
 	const preparedModules = new WeakMap<readonly EncodedFunctionPlan[], PreparedFunctionPlan[]>();
 	const errorExecutions = new WeakMap<object, ActiveExecution>();
+	const retainedErrorRecordings: ActiveExecution[] = [];
+	const phases = phaseTimingEnabled ? { alsNs: 0n, materializeNs: 0n } : undefined;
 	const stats = {
 		functionCallsObserved: 0,
 		functionCallsCaptured: 0,
@@ -279,6 +365,11 @@ export const createExecutionRecorder = (
 		measuredExecutions: 0,
 		totalInlineWallTimeMs: 0,
 		maxInlineWallTimeMs: 0,
+		attributionDegradations: 0,
+	};
+
+	const addPhase = (key: keyof NonNullable<typeof phases>, nanoseconds: bigint) => {
+		if (phases && nanoseconds > 0n) phases[key] += nanoseconds;
 	};
 
 	const recordInlineTiming = (recording: ActiveExecution) => {
@@ -289,27 +380,56 @@ export const createExecutionRecorder = (
 		stats.maxInlineWallTimeMs = Math.max(stats.maxInlineWallTimeMs, inlineWallTimeMs);
 	};
 
-	const serializeAndCount = (value: unknown) => {
-		const serialized = serializer.serializeWithBytes(value);
+	const freezeAndCount = (value: unknown) => {
+		const frozen = serializer.freeze(value);
 		stats.serializedValues++;
-		stats.serializedValueNodes += serialized.visitedNodes;
-		stats.serializedValueBytes += serialized.bytes;
-		return serialized;
+		stats.serializedValueNodes += frozen.visitedNodes;
+		stats.serializedValueBytes += frozen.estimatedBytes;
+		return {
+			value: frozen.value,
+			bytes: frozen.estimatedBytes,
+			visitedNodes: frozen.visitedNodes,
+		};
 	};
 
-	const captureValue = (recording: ActiveExecution, value: unknown): unknown =>
-		memoryBudget.captureValue(recording.memory, () => serializeAndCount(value));
+	const captureValue = (recording: ActiveExecution, value: unknown): unknown => {
+		try {
+			return memoryBudget.captureValue(recording.memory, () => freezeAndCount(value));
+		} catch {
+			return { __rasputin_type: 'unserializable' };
+		}
+	};
+
+	const encodeEventValues = (events: ExecutionEvent[]): ExecutionEvent[] =>
+		events.map((event) => {
+			if (event.type === 'function_enter') {
+				return { ...event, args: event.args.map((argument) => serializer.encode(argument)) };
+			}
+			if (event.type === 'function_exit') {
+				return { ...event, returnValue: serializer.encode(event.returnValue) };
+			}
+			if (event.type === 'function_throw') {
+				return { ...event, error: serializer.encode(event.error) };
+			}
+			return event;
+		});
+
+	const storePlan = (plan: PreparedFunctionPlan): PreparedFunctionPlan => {
+		plansByRuntimeId[plan.runtimePlanId] = plan;
+		return plan;
+	};
 
 	const preparePlan = (definition: RuntimeFunctionDefinition): PreparedFunctionPlan => {
 		const existing = internedPlans.get(definition.functionId);
 		if (existing) return existing;
-		const plan: PreparedFunctionPlan = {
+		const plan = storePlan({
 			runtimePlanId: nextRuntimePlanId++,
 			definition,
 			functionId: definition.functionId,
 			excluded: excludesSource(definition),
 			estimatedCallBytes: estimatedCallBytesFor(definition.functionId),
-		};
+			omitCallValues: false,
+		});
 		internedPlans.set(definition.functionId, plan);
 		return plan;
 	};
@@ -319,52 +439,152 @@ export const createExecutionRecorder = (
 		if (cached) return cached;
 		const prepared = plans.map((encoded) => {
 			const definition = definitionFromEncodedPlan(encoded);
-			return {
+			return storePlan({
 				runtimePlanId: nextRuntimePlanId++,
 				definition,
 				functionId: definition.functionId,
 				excluded: excludesSource(definition),
 				estimatedCallBytes: estimatedCallBytesFor(definition.functionId),
-			};
+				omitCallValues: encodedPlanOmitsCallValues(encoded),
+			});
 		});
 		preparedModules.set(plans, prepared);
 		return prepared;
 	};
 
-	const snapshotSuppressed = (
-		group: CompactSuppression,
-		startedAtNs: bigint,
-	): ExecutionFunctionCallsSuppressedEvent => ({
-		type: 'function_calls_suppressed',
-		functionId: group.functionId,
-		timestampMs: elapsedMs(startedAtNs, group.firstTimestampNs),
-		lastTimestampMs: elapsedMs(startedAtNs, group.lastTimestampNs),
-		suppressedCallCount: group.count,
-		totalDurationMs: roundedMilliseconds(group.totalDurationNs),
-		...(group.parentCallId === undefined ? {} : { parentCallId: group.parentCallId }),
-	});
+	const eventsHaveOmittedValues = (events: ExecutionEvent[]): boolean => {
+		for (const event of events) {
+			if (
+				event.type === 'function_enter' &&
+				event.args.some((arg) => rasputinTagKind(arg) === 'omitted')
+			) {
+				return true;
+			}
+			if (event.type === 'function_exit' && rasputinTagKind(event.returnValue) === 'omitted') {
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const resolveCaptureProfile = (
+		recording: ActiveExecution,
+		events: ExecutionEvent[],
+		truncated: ExecutionState['truncated'],
+		capture: ExecutionState['capture'],
+	): RuntimeCaptureProfile => {
+		const source = recording.sawAutomatic
+			? 'automatic'
+			: recording.sawManual
+				? 'manual'
+				: 'scope-only';
+		if (source === 'scope-only') {
+			return {
+				source,
+				functionBoundaries: 'none',
+				functionValues: 'none',
+				timings: 'none',
+			};
+		}
+		if (recording.evicted || capture?.completeness === 'unavailable') {
+			return {
+				source,
+				functionBoundaries: 'none',
+				functionValues: 'none',
+				timings: 'none',
+			};
+		}
+		if (recording.budgetExpired || capture?.reason === 'long_lived_execution_budget') {
+			return {
+				source,
+				functionBoundaries: events.length > 0 ? 'partial' : 'none',
+				functionValues: events.length > 0 ? 'selective' : 'none',
+				timings: events.length > 0 ? 'partial' : 'none',
+			};
+		}
+		if (capture?.reason === 'plan_disabled_after_attribution_invariant') {
+			return {
+				source,
+				functionBoundaries: events.length > 0 ? 'partial' : 'none',
+				functionValues: eventsHaveOmittedValues(events)
+					? 'selective'
+					: events.length > 0
+						? 'full'
+						: 'none',
+				timings: events.length > 0 ? 'partial' : 'none',
+			};
+		}
+		const droppedEvents = Boolean(truncated?.eventsDropped || capture?.eventsDropped);
+		return {
+			source,
+			functionBoundaries: droppedEvents ? 'partial' : 'full',
+			functionValues: eventsHaveOmittedValues(events) ? 'selective' : 'full',
+			timings: droppedEvents ? 'partial' : 'full',
+		};
+	};
 
 	const stateFrom = (
 		recording: ActiveExecution,
 		endedAtNs = process.hrtime.bigint(),
 	): ExecutionState => {
 		const recorderStartedAtNs = process.hrtime.bigint();
-		const events = recording.events
-			.values()
-			.map((item) =>
-				isSuppressionPlaceholder(item)
-					? snapshotSuppressed(item.group, recording.startedAtNs)
-					: item,
-			);
-		const referencedFunctionIds = new Set(
-			events.flatMap((event) =>
-				event.type === 'function_enter' || event.type === 'function_calls_suppressed'
-					? [event.functionId]
-					: [],
-			),
-		);
+		let events: ExecutionEvent[] = [];
+		let functions: RuntimeFunctionDefinition[] = [];
+		let truncated: ExecutionState['truncated'];
+		let capture: ExecutionState['capture'];
+
+		if (recording.cachedState) {
+			events = recording.cachedState.events;
+			functions = recording.cachedState.functions;
+			truncated = recording.cachedState.truncated;
+			capture = recording.cachedState.capture;
+		} else {
+			if (recording.journal) {
+				const materialized = recording.journal.materialize(plansByRuntimeId, recording.startedAtNs);
+				events = encodeEventValues(materialized.events);
+				if (recording.lateCapturedCallIds && recording.lateCapturedCallIds.size > 0) {
+					events = events.map((event) =>
+						event.type === 'function_enter' && recording.lateCapturedCallIds?.has(event.callId)
+							? { ...event, capturedAt: 'throw' as const }
+							: event,
+					);
+				}
+				functions = materialized.functions;
+				truncated =
+					recording.journal.dropped > 0 ? { eventsDropped: recording.journal.dropped } : undefined;
+			}
+			if (recording.budgetExpired) {
+				capture = {
+					completeness: 'partial',
+					reason: 'long_lived_execution_budget',
+					valuesDropped: recording.memory.valuesDropped,
+					eventsDropped: recording.memory.eventsDropped,
+				};
+			} else if (recording.disabledPlanEncountered) {
+				capture = {
+					completeness: 'partial',
+					reason: 'plan_disabled_after_attribution_invariant',
+					valuesDropped: recording.memory.valuesDropped,
+					eventsDropped: recording.memory.eventsDropped,
+				};
+			} else if (recording.memory.underPressure) {
+				capture = {
+					completeness: 'partial',
+					reason: 'process_memory_budget',
+					valuesDropped: recording.memory.valuesDropped,
+					eventsDropped: recording.memory.eventsDropped,
+				};
+			}
+			if (recording.finished && recording.inFlightCalls === 0 && recording.journal) {
+				recording.cachedState = { events, functions, truncated, capture };
+				journalPool.release(recording.journal);
+				recording.journal = undefined;
+			}
+		}
+
 		const state: ExecutionState = {
-			version: 2,
+			version: 4,
+			captureProfile: resolveCaptureProfile(recording, events, truncated, capture),
 			executionId: recording.executionId,
 			startedAt: recording.startedAt,
 			durationMs: elapsedMs(recording.startedAtNs, endedAtNs),
@@ -373,75 +593,218 @@ export const createExecutionRecorder = (
 				...recording.execution,
 				...(recording.execution.request ? { request: { ...recording.execution.request } } : {}),
 			},
-			functions: [...recording.functions.values()].filter((definition) =>
-				referencedFunctionIds.has(definition.functionId),
-			),
-			events,
-			...(recording.events.dropped > 0
-				? { truncated: { eventsDropped: recording.events.dropped } }
-				: {}),
-			...(recording.memory.underPressure
-				? {
-						capture: {
-							completeness: 'partial' as const,
-							reason: 'process_memory_budget' as const,
-							valuesDropped: recording.memory.valuesDropped,
-							eventsDropped: recording.memory.eventsDropped,
-						},
-					}
-				: {}),
+			functions: functions.slice(),
+			events: events.slice(),
+			...(truncated ? { truncated: { ...truncated } } : {}),
+			...(capture ? { capture: { ...capture } } : {}),
 		};
-		addRecorderTime(recording, process.hrtime.bigint() - recorderStartedAtNs);
-		state.recorder = { inlineWallTimeMs: roundedMilliseconds(recording.inlineRecorderTimeNs) };
-		return state;
+		if (phaseTimingEnabled)
+			addPhase('materializeNs', process.hrtime.bigint() - recorderStartedAtNs);
+		const sizeBudgetStartedAtNs = process.hrtime.bigint();
+		addRecorderTime(recording, sizeBudgetStartedAtNs - recorderStartedAtNs);
+		state.recorder = {
+			inlineWallTimeMs: roundedMilliseconds(recording.inlineRecorderTimeNs),
+		};
+		const boundedState = enforceRuntimeStateSizeBudget(state, runtimeStateSizeBudget);
+		addRecorderTime(recording, process.hrtime.bigint() - sizeBudgetStartedAtNs);
+		boundedState.recorder = {
+			inlineWallTimeMs: roundedMilliseconds(recording.inlineRecorderTimeNs),
+		};
+		// Ordinary states need one size check. A state that was changed gets one final settlement pass
+		// because updating recorder timing can alter its compact JSON size by a few bytes.
+		return boundedState.truncated?.size
+			? enforceRuntimeStateSizeBudget(boundedState, runtimeStateSizeBudget)
+			: boundedState;
+	};
+
+	const evictRetainedRecording = (recording: ActiveExecution) => {
+		const eventCount = recording.cachedState?.events.length ?? recording.journal?.eventCount ?? 0;
+		const dropped =
+			(recording.cachedState?.truncated?.eventsDropped ?? recording.journal?.dropped ?? 0) +
+			eventCount;
+		try {
+			memoryBudget.release(recording.memory);
+		} catch {
+			// Releasing a stale reservation must not affect the current call.
+		}
+		if (recording.journal) {
+			journalPool.release(recording.journal);
+			recording.journal = undefined;
+		}
+		recording.evicted = true;
+		detachLiveRecording(recording);
+		recording.cachedState = {
+			events: [],
+			functions: [],
+			truncated: { eventsDropped: Math.max(1, dropped) },
+			capture: {
+				completeness: 'unavailable',
+				reason: 'retained_state_evicted',
+				valuesDropped: 0,
+				eventsDropped: Math.max(1, dropped),
+			},
+		};
+	};
+
+	const trimFinishedRetainedRecordings = (keep: ActiveExecution) => {
+		while (retainedErrorRecordings.length > maxRetainedErrorRecordings) {
+			const evictIndex = retainedErrorRecordings.findIndex(
+				(candidate) => candidate !== keep && candidate.finished,
+			);
+			if (evictIndex < 0) break;
+			const [evicted] = retainedErrorRecordings.splice(evictIndex, 1);
+			if (evicted) evictRetainedRecording(evicted);
+		}
+	};
+
+	const retainErrorRecording = (recording: ActiveExecution) => {
+		if (recording.retainedForError) return;
+		recording.retainedForError = true;
+		retainedErrorRecordings.push(recording);
+		trimFinishedRetainedRecordings(recording);
+	};
+
+	const detachLiveRecording = (recording: ActiveExecution) => {
+		const index = liveRecordings.indexOf(recording);
+		if (index >= 0) liveRecordings.splice(index, 1);
+	};
+
+	const expireLongLivedRecording = (recording: ActiveExecution, nowNs: bigint) => {
+		if (recording.evicted || recording.budgetExpired) return;
+		recording.budgetExpired = true;
+		recording.memory.underPressure = true;
+		const journalEvents = recording.journal?.eventCount ?? 0;
+		const cachedEvents = recording.cachedState?.events.length ?? 0;
+		const eventsDropped = Math.max(
+			1,
+			recording.memory.eventsDropped + journalEvents + cachedEvents,
+		);
+		try {
+			memoryBudget.release(recording.memory);
+		} catch {
+			// Releasing a stale reservation must not affect the current call.
+		}
+		if (recording.journal) {
+			journalPool.release(recording.journal);
+			recording.journal = undefined;
+		}
+		recording.cachedState = {
+			events: [],
+			functions: [],
+			truncated: { eventsDropped },
+			capture: {
+				completeness: 'partial',
+				reason: 'long_lived_execution_budget',
+				valuesDropped: recording.memory.valuesDropped,
+				eventsDropped,
+			},
+		};
+		if (!recording.finished) {
+			recording.finished = true;
+			stats.activeExecutions = Math.max(0, stats.activeExecutions - 1);
+			recording.finishedAtNs = nowNs;
+			if (!recording.hasError) {
+				stats.successfulExecutionsDiscarded++;
+			}
+		}
+		detachLiveRecording(recording);
+	};
+
+	const sweepLongLivedExecutions = (nowNs: bigint) => {
+		if (nowNs - lastSweepNs < sweepIntervalNs && liveRecordings.length < 256) return;
+		lastSweepNs = nowNs;
+		for (let index = liveRecordings.length - 1; index >= 0; index--) {
+			const recording = liveRecordings[index];
+			if (!recording) continue;
+			if (recording.evicted || recording.memory.released || recording.budgetExpired) {
+				liveRecordings.splice(index, 1);
+				continue;
+			}
+			if (nowNs - recording.startedAtNs < maxExecutionHoldNs) continue;
+			try {
+				expireLongLivedRecording(recording, nowNs);
+			} catch {
+				// Releasing a stale reservation must not affect the current call.
+			}
+		}
 	};
 
 	const rememberError = (error: unknown, recording: ActiveExecution) => {
 		recording.hasError = true;
-		if ((typeof error !== 'object' && typeof error !== 'function') || error === null) return;
-		if (!errorExecutions.has(error)) {
+		const key =
+			(typeof error === 'object' || typeof error === 'function') && error !== null
+				? error
+				: undefined;
+		if (recording.budgetExpired && !(key && errorExecutions.has(key))) {
+			const eventsDropped = Math.max(
+				1,
+				recording.cachedState?.capture?.eventsDropped ??
+					recording.cachedState?.truncated?.eventsDropped ??
+					recording.memory.eventsDropped,
+			);
+			recording.cachedState = {
+				events: [],
+				functions: [],
+				truncated: { eventsDropped },
+				capture: {
+					completeness: 'unavailable',
+					reason: 'long_lived_execution_budget',
+					valuesDropped: recording.memory.valuesDropped,
+					eventsDropped,
+				},
+			};
+		}
+		retainErrorRecording(recording);
+		if (!key) return;
+		if (!errorExecutions.has(key)) {
 			stats.errorSnapshots++;
 			if (recording.memory.underPressure && !recording.partialSnapshotCounted) {
 				recording.partialSnapshotCounted = true;
 				stats.partialErrorSnapshots++;
 			}
 		}
-		errorExecutions.set(error, recording);
+		errorExecutions.set(key, recording);
 	};
 
 	const countDroppedEvents = (recording: ActiveExecution, droppedBefore: number) => {
-		stats.truncatedEvents += recording.events.dropped - droppedBefore;
+		const dropped = recording.journal?.dropped ?? droppedBefore;
+		stats.truncatedEvents += dropped - droppedBefore;
 	};
 
 	const appendSuppressedPlaceholder = (recording: ActiveExecution, group: CompactSuppression) => {
+		if (!recording.journal) return;
 		if (!memoryBudget.reserveStandaloneEvent(recording.memory)) return;
-		const droppedBefore = recording.events.dropped;
-		recording.events.appendSuppressed(group);
+		const droppedBefore = recording.journal.dropped;
+		recording.journal.appendSuppressed(group);
 		countDroppedEvents(recording, droppedBefore);
 	};
 
 	const repeatedCallGroup = (
 		recording: ActiveExecution,
-		runtimePlanId: number,
+		plan: PreparedFunctionPlan,
 		parentCallId: number | undefined,
 	): RepeatedCallGroup => {
 		const slots = recording.repeatedCalls;
-		let slot = slots[runtimePlanId];
+		let slot = slots[plan.runtimePlanId];
 		if (!slot) {
 			slot = {};
-			slots[runtimePlanId] = slot;
+			slots[plan.runtimePlanId] = slot;
 		}
 		if (parentCallId === undefined) {
-			if (!slot.root) slot.root = { observedCalls: 0 };
+			if (!slot.root) slot.root = newRepeatedGroup(plan);
 			return slot.root;
 		}
-		if (!slot.byParent) slot.byParent = new Map();
-		const byParent = slot.byParent;
-		let group = byParent.get(parentCallId);
-		if (!group) {
-			group = { observedCalls: 0 };
-			byParent.set(parentCallId, group);
+		if (slot.lastParentGroup && slot.lastParentCallId === parentCallId) {
+			return slot.lastParentGroup;
 		}
+		if (!slot.byParent) slot.byParent = new Map();
+		let group = slot.byParent.get(parentCallId);
+		if (!group) {
+			group = newRepeatedGroup(plan);
+			slot.byParent.set(parentCallId, group);
+		}
+		slot.lastParentCallId = parentCallId;
+		slot.lastParentGroup = group;
 		return group;
 	};
 
@@ -460,7 +823,13 @@ export const createExecutionRecorder = (
 		return {
 			// Keep the bounded thrown value even after surrounding capture degrades. A partial
 			// snapshot without the exception itself would not be useful for investigation.
-			value: serializeAndCount(error).value,
+			value: (() => {
+				try {
+					return freezeAndCount(error).value;
+				} catch {
+					return { __rasputin_type: 'unserializable' };
+				}
+			})(),
 			commit: () => {
 				if (key) recording.capturedErrors.set(key, callId);
 			},
@@ -474,7 +843,12 @@ export const createExecutionRecorder = (
 		parentCallId: number | undefined,
 		startedAtNs: bigint,
 		error: unknown,
+		capturedArgs?: unknown[],
 	) => {
+		if (!recording.journal) {
+			rememberError(error, recording);
+			return;
+		}
 		if (!memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes)) {
 			rememberError(error, recording);
 			return;
@@ -482,24 +856,24 @@ export const createExecutionRecorder = (
 
 		const callId = ++recording.nextCallId;
 		const capturedError = serializedError(recording, error, callId);
-		const enter: ExecutionFunctionEnterEvent = {
-			type: 'function_enter',
+		const recordedArgs =
+			capturedArgs ?? mapArrayLike(args, (argument) => captureValue(recording, argument));
+		const endedAtNs = process.hrtime.bigint();
+		const droppedBefore = recording.journal.dropped;
+		const retained = recording.journal.forceCompletedCall(
+			plan.runtimePlanId,
 			callId,
-			functionId: plan.functionId,
-			timestampMs: elapsedMs(recording.startedAtNs, startedAtNs),
-			args: Array.from(args, (argument) => captureValue(recording, argument)),
-			...(parentCallId === undefined ? {} : { parentCallId }),
-		};
-		const terminal: ExecutionEvent = {
-			type: 'function_throw',
-			callId,
-			timestampMs: elapsedMs(recording.startedAtNs),
-			durationMs: elapsedMs(startedAtNs),
-			error: capturedError.value,
-		};
-		const droppedBefore = recording.events.dropped;
-		const retained = recording.events.forceCompletedCall(enter, terminal);
+			parentCallId,
+			startedAtNs - recording.startedAtNs,
+			recordedArgs,
+			KIND_THROW,
+			endedAtNs - recording.startedAtNs,
+			endedAtNs - startedAtNs,
+			capturedError.value,
+		);
 		if (retained) {
+			recording.lateCapturedCallIds ??= new Set();
+			recording.lateCapturedCallIds.add(callId);
 			stats.functionCallsCaptured++;
 			capturedError.commit();
 		}
@@ -510,22 +884,13 @@ export const createExecutionRecorder = (
 	const recordSuppressedCall = (
 		recording: ActiveExecution,
 		group: RepeatedCallGroup,
-		functionId: string,
 		parentCallId: number | undefined,
 		startedAtNs: bigint,
 		endedAtNs: bigint,
 	) => {
 		stats.repeatedCallsSuppressed++;
-		const durationNs = endedAtNs - startedAtNs;
 		if (!group.suppressed) {
-			group.suppressed = {
-				count: 1,
-				firstTimestampNs: startedAtNs,
-				lastTimestampNs: endedAtNs,
-				totalDurationNs: durationNs,
-				functionId,
-				...(parentCallId === undefined ? {} : { parentCallId }),
-			};
+			group.suppressed = newSuppression(group, parentCallId, startedAtNs, endedAtNs);
 			appendSuppressedPlaceholder(recording, group.suppressed);
 			return;
 		}
@@ -533,29 +898,84 @@ export const createExecutionRecorder = (
 		const suppressed = group.suppressed;
 		suppressed.count++;
 		suppressed.lastTimestampNs = endedAtNs;
-		suppressed.totalDurationNs += durationNs;
-		if (!suppressed.retainedSlot) {
+		suppressed.totalDurationNs += endedAtNs - startedAtNs;
+		if (suppressed.retainedIndex < 0) {
 			appendSuppressedPlaceholder(recording, suppressed);
 		}
 	};
 
-	const finish = (store: ExecutionStore, metadata?: Partial<ExecutionMetadata>) => {
-		const { recording } = store;
-		if (recording.finished) return;
-		const recorderStartedAtNs = process.hrtime.bigint();
-		recording.finished = true;
-		if (metadata) mergeExecutionMetadata(recording.execution, metadata);
-		memoryBudget.release(recording.memory);
-		stats.activeExecutions = Math.max(0, stats.activeExecutions - 1);
-		if (!recording.hasError) stats.successfulExecutionsDiscarded++;
-		recording.finishedAtNs = process.hrtime.bigint();
-		addRecorderTime(recording, recording.finishedAtNs - recorderStartedAtNs);
-		recordInlineTiming(recording);
+	const releaseJournalIfIdle = (recording: ActiveExecution) => {
+		if (!recording.finished || recording.hasError || recording.inFlightCalls > 0) return;
+		if (!recording.journal) return;
+		journalPool.release(recording.journal);
+		recording.journal = undefined;
 	};
 
-	const createScope: RasputinExecution['createScope'] = (metadata) => {
-		const recorderStartedAtNs = process.hrtime.bigint();
+	const acquireJournal = (recording: ActiveExecution): ExecutionJournal | undefined => {
+		if (recording.journal) return recording.journal;
 		try {
+			const journal = journalPool.acquire();
+			if (!memoryBudget.reserveStorage(recording.memory, journal.allocatedBytes)) {
+				journalPool.release(journal);
+				return undefined;
+			}
+			journal.onGrow = (deltaBytes) => memoryBudget.reserveStorage(recording.memory, deltaBytes);
+			recording.journal = journal;
+			return journal;
+		} catch {
+			return undefined;
+		}
+	};
+
+	const settleInFlight = (recording: ActiveExecution) => {
+		if (recording.inFlightCalls > 0) recording.inFlightCalls--;
+		releaseWhenIdle(recording);
+	};
+
+	const releaseWhenIdle = (recording: ActiveExecution) => {
+		try {
+			if (!recording.finished || recording.inFlightCalls > 0) return;
+			memoryBudget.release(recording.memory);
+			releaseJournalIfIdle(recording);
+		} catch {
+			// Cleanup failures must not replace an application's result or thrown error.
+		}
+	};
+
+	const finish = (store: ExecutionStore, metadata?: Partial<ExecutionMetadata>) => {
+		try {
+			const { recording } = store;
+			if (recording.finished) return;
+			const recorderStartedAtNs = process.hrtime.bigint();
+			recording.finished = true;
+			if (metadata) mergeExecutionMetadata(recording.execution, metadata);
+			stats.activeExecutions = Math.max(0, stats.activeExecutions - 1);
+			if (!recording.hasError) {
+				stats.successfulExecutionsDiscarded++;
+			}
+			recording.finishedAtNs = process.hrtime.bigint();
+			addRecorderTime(recording, recording.finishedAtNs - recorderStartedAtNs);
+			recordInlineTiming(recording);
+			releaseWhenIdle(recording);
+			if (recording.inFlightCalls === 0) detachLiveRecording(recording);
+		} catch {
+			// Scope finish is recorder bookkeeping.
+		}
+	};
+
+	const runStore = function __rasputinHandleRun__<T>(store: ExecutionStore, callback: () => T): T {
+		if (!phaseTimingEnabled) return storage.run(store, callback);
+		const alsStartedAtNs = process.hrtime.bigint();
+		return storage.run(store, function __rasputinHandleRun__() {
+			addPhase('alsNs', process.hrtime.bigint() - alsStartedAtNs);
+			return callback();
+		});
+	};
+
+	const createScope: ExecutionRuntime['createScope'] = (metadata) => {
+		try {
+			const recorderStartedAtNs = process.hrtime.bigint();
+			sweepLongLivedExecutions(recorderStartedAtNs);
 			const recording: ActiveExecution = {
 				executionId: `${Date.now()}-${process.pid}-${++executionCounter}`,
 				startedAt: new Date().toISOString(),
@@ -565,34 +985,62 @@ export const createExecutionRecorder = (
 					...metadata,
 					...(metadata.request ? { request: { ...metadata.request } } : {}),
 				},
-				events: new CallAwareEventBuffer(maxEventsPerExecution),
-				functions: new Map(),
+				journal: undefined,
 				repeatedCalls: [],
 				capturedErrors: new WeakMap(),
 				nextCallId: 0,
+				inFlightCalls: 0,
 				finished: false,
 				hasError: false,
 				memory: memoryBudget.startExecution(),
 				partialSnapshotCounted: false,
+				sawAutomatic: false,
+				sawManual: false,
 			};
 			stats.activeExecutions++;
 			stats.peakActiveExecutions = Math.max(stats.peakActiveExecutions, stats.activeExecutions);
+			liveRecordings.push(recording);
 			addRecorderTime(recording, process.hrtime.bigint() - recorderStartedAtNs);
 			const store: ExecutionStore = { recording };
 			return {
-				run: (callback) => {
-					const runStartedAtNs = process.hrtime.bigint();
-					return storage.run(store, () => {
-						addRecorderTime(recording, process.hrtime.bigint() - runStartedAtNs);
+				run: function __rasputinHandleRun__<T>(callback: () => T): T {
+					let startedCallback = false;
+					try {
+						const runStartedAtNs = process.hrtime.bigint();
+						return runStore(store, function __rasputinHandleRun__() {
+							startedCallback = true;
+							addRecorderTime(recording, process.hrtime.bigint() - runStartedAtNs);
+							try {
+								return callback();
+							} catch (error) {
+								if (recording.budgetExpired || recording.evicted) {
+									rememberError(error, recording);
+								}
+								throw error;
+							}
+						});
+					} catch (error) {
+						if (startedCallback) throw error;
 						return callback();
-					});
+					}
 				},
 				getErrorState: (error, errorMetadata) => {
-					const getStateStartedAtNs = process.hrtime.bigint();
-					if (errorMetadata) mergeExecutionMetadata(recording.execution, errorMetadata);
-					rememberError(error, recording);
-					addRecorderTime(recording, process.hrtime.bigint() - getStateStartedAtNs);
-					return stateFrom(recording, recording.finishedAtNs);
+					try {
+						const getStateStartedAtNs = process.hrtime.bigint();
+						if (errorMetadata) mergeExecutionMetadata(recording.execution, errorMetadata);
+						rememberError(error, recording);
+						addRecorderTime(recording, process.hrtime.bigint() - getStateStartedAtNs);
+						return stateFrom(recording, recording.finishedAtNs);
+					} catch {
+						return undefined;
+					}
+				},
+				associateError: (error) => {
+					try {
+						rememberError(error, recording);
+					} catch {
+						// Binding an error is recorder bookkeeping.
+					}
 				},
 				finish: (finishMetadata) => finish(store, finishMetadata),
 			};
@@ -601,29 +1049,7 @@ export const createExecutionRecorder = (
 		}
 	};
 
-	const run: RasputinExecution['run'] = (metadata, callback) => {
-		const scope = createScope(metadata);
-		return scope.run(() =>
-			observeCallback(
-				callback,
-				() => scope.finish(),
-				(error) => {
-					try {
-						const store = storage.getStore();
-						if (store) {
-							const recorderStartedAtNs = process.hrtime.bigint();
-							rememberError(error, store.recording);
-							addRecorderTime(store.recording, process.hrtime.bigint() - recorderStartedAtNs);
-						}
-					} finally {
-						scope.finish();
-					}
-				},
-			),
-		);
-	};
-
-	const getErrorState: RasputinExecution['getErrorState'] = (error, metadata) => {
+	const getErrorState: ExecutionRuntime['getErrorState'] = (error, metadata) => {
 		const getStateStartedAtNs = process.hrtime.bigint();
 		try {
 			const weakKey =
@@ -631,7 +1057,7 @@ export const createExecutionRecorder = (
 					? error
 					: undefined;
 			const recording =
-				(weakKey ? errorExecutions.get(weakKey) : undefined) ?? storage.getStore()?.recording;
+				(weakKey ? errorExecutions.get(weakKey) : undefined) ?? currentStore()?.recording;
 			if (!recording) return undefined;
 			if (metadata) mergeExecutionMetadata(recording.execution, metadata);
 			rememberError(error, recording);
@@ -642,163 +1068,634 @@ export const createExecutionRecorder = (
 		}
 	};
 
-	const runPreparedFunction: RasputinExecution['runPreparedFunction'] = (plan, args, callback) => {
-		const store = storage.getStore();
-		if (!store || store.recording.finished) return callback();
+	const runPreparedFunctionFromStore = function __rasputinHandleRun__<T>(
+		store: ExecutionStore | undefined,
+		plan: PreparedFunctionPlan,
+		args: ArrayLike<unknown>,
+		callback: () => T,
+		omitValues?: boolean,
+	): T {
+		let startedCallback = false;
+		try {
+			return runPreparedFunctionFromStoreInner(
+				store,
+				plan,
+				args,
+				function __rasputinHandleRun__() {
+					startedCallback = true;
+					return callback();
+				},
+				omitValues,
+			);
+		} catch (error) {
+			if (startedCallback) throw error;
+			return callback();
+		}
+	};
+
+	const runPreparedFunctionFromStoreInner = function __rasputinHandleRun__<T>(
+		store: ExecutionStore | undefined,
+		plan: PreparedFunctionPlan,
+		args: ArrayLike<unknown>,
+		callback: () => T,
+		omitValues?: boolean,
+	): T {
+		const omitCallValues = omitValues === true || plan.omitCallValues;
+		if (!store) return callback();
+		if (plan.disabled) {
+			noteDisabledPlan(store.recording);
+			return callback();
+		}
+		if (store.recording.finished) {
+			try {
+				return callback();
+			} catch (error) {
+				if (store.recording.budgetExpired || store.recording.evicted) {
+					rememberError(error, store.recording);
+				}
+				throw error;
+			}
+		}
 		stats.functionCallsObserved++;
 		const recorderStartedAtNs = process.hrtime.bigint();
 		if (store.suppressCapture || plan.excluded) {
 			stats.functionCallsExcluded++;
-			return storage.run({ ...store, suppressCapture: true }, () => {
+			return runStore({ ...store, suppressCapture: true }, function __rasputinHandleRun__() {
 				addRecorderTime(store.recording, process.hrtime.bigint() - recorderStartedAtNs);
 				return callback();
 			});
 		}
 
+		const recording = store.recording;
+		recording.inFlightCalls++;
 		const parentCallId = store.currentCallId;
-		const group = repeatedCallGroup(store.recording, plan.runtimePlanId, parentCallId);
+		const group = repeatedCallGroup(recording, plan, parentCallId);
 		group.observedCalls++;
-		if (group.observedCalls === 1) {
-			store.recording.functions.set(plan.functionId, plan.definition);
+		const journal = acquireJournal(recording);
+		try {
+			if (group.observedCalls === 1) journal?.notePlan(plan.runtimePlanId);
+		} catch {
+			// Journal metadata must not prevent the application callback from running.
 		}
 
 		if (group.observedCalls > maxCapturedCallsPerFunction) {
 			const startedAtNs = process.hrtime.bigint();
 			try {
-				const result = callback();
-				if (isPromiseLike(result)) {
-					addRecorderTime(store.recording, startedAtNs - recorderStartedAtNs);
-					return result.then(
-						(value) => {
-							const callbackEndedAtNs = process.hrtime.bigint();
-							recordSuppressedCall(
-								store.recording,
-								group,
-								plan.functionId,
-								parentCallId,
-								startedAtNs,
-								callbackEndedAtNs,
-							);
-							addRecorderTime(store.recording, process.hrtime.bigint() - callbackEndedAtNs);
-							return value;
-						},
-						(error: unknown) => {
-							const callbackEndedAtNs = process.hrtime.bigint();
-							captureCompletedThrow(store.recording, plan, args, parentCallId, startedAtNs, error);
-							addRecorderTime(store.recording, process.hrtime.bigint() - callbackEndedAtNs);
-							throw error;
-						},
-					) as ReturnType<typeof callback>;
-				}
-
-				const callbackEndedAtNs = process.hrtime.bigint();
-				recordSuppressedCall(
-					store.recording,
-					group,
-					plan.functionId,
-					parentCallId,
-					startedAtNs,
-					callbackEndedAtNs,
-				);
-				addRecorderTime(store.recording, startedAtNs - recorderStartedAtNs);
-				addRecorderTime(store.recording, process.hrtime.bigint() - callbackEndedAtNs);
+				const result = runStore(store, function __rasputinHandleRun__() {
+					return callback();
+				});
+				recordSuppressedCall(recording, group, parentCallId, startedAtNs, process.hrtime.bigint());
+				settleInFlight(recording);
 				return result;
 			} catch (error) {
-				const callbackEndedAtNs = process.hrtime.bigint();
-				captureCompletedThrow(store.recording, plan, args, parentCallId, startedAtNs, error);
-				addRecorderTime(store.recording, startedAtNs - recorderStartedAtNs);
-				addRecorderTime(store.recording, process.hrtime.bigint() - callbackEndedAtNs);
+				captureCompletedThrow(recording, plan, args, parentCallId, startedAtNs, error);
+				settleInFlight(recording);
 				throw error;
 			}
 		}
 
 		const startedAtNs = process.hrtime.bigint();
-		if (!store.recording.events.canStartCall()) {
+		if (!journal) {
+			memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes);
+			return runStore(store, function __rasputinHandleRun__() {
+				return observeRecordedCallback(
+					recording,
+					recorderStartedAtNs,
+					callback,
+					() => settleInFlight(recording),
+					(error) => {
+						rememberError(error, recording);
+						settleInFlight(recording);
+					},
+				);
+			});
+		}
+
+		if (!journal.canStartCall()) {
 			const captureSuccess = () => {
-				const droppedBefore = store.recording.events.dropped;
-				store.recording.events.dropCall();
-				countDroppedEvents(store.recording, droppedBefore);
+				const droppedBefore = recording.journal?.dropped ?? 0;
+				recording.journal?.dropCall();
+				countDroppedEvents(recording, droppedBefore);
+				settleInFlight(recording);
 			};
-			return storage.run(store, () =>
-				observeRecordedCallback(
-					store.recording,
+			return runStore(store, function __rasputinHandleRun__() {
+				return observeRecordedCallback(
+					recording,
 					recorderStartedAtNs,
 					callback,
 					captureSuccess,
-					(error) =>
-						captureCompletedThrow(store.recording, plan, args, parentCallId, startedAtNs, error),
-				),
-			);
+					(error) => {
+						captureCompletedThrow(recording, plan, args, parentCallId, startedAtNs, error);
+						settleInFlight(recording);
+					},
+				);
+			});
 		}
 
-		if (!memoryBudget.reserveCall(store.recording.memory, plan.estimatedCallBytes)) {
+		if (!memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes)) {
 			return observeRecordedCallback(
-				store.recording,
+				recording,
 				recorderStartedAtNs,
 				callback,
-				() => {},
-				(error) => rememberError(error, store.recording),
+				() => settleInFlight(recording),
+				(error) => {
+					rememberError(error, recording);
+					settleInFlight(recording);
+				},
 			);
 		}
 
-		const callId = ++store.recording.nextCallId;
-		const enter: ExecutionFunctionEnterEvent = {
-			type: 'function_enter',
-			callId,
-			functionId: plan.functionId,
-			timestampMs: elapsedMs(store.recording.startedAtNs),
-			args: Array.from(args, (argument) => captureValue(store.recording, argument)),
-			...(parentCallId === undefined ? {} : { parentCallId }),
-		};
-		store.recording.events.startCall(enter);
-		const callStore: ExecutionStore = { recording: store.recording, currentCallId: callId };
+		const callId = ++recording.nextCallId;
+		const enterTimestampNs = process.hrtime.bigint() - recording.startedAtNs;
+		const capturedArgs = omitCallValues
+			? mapArrayLike(args, () => rasputinOmitted())
+			: mapArrayLike(args, (argument) => captureValue(recording, argument));
+		try {
+			journal.startCall(plan.runtimePlanId, callId, parentCallId, enterTimestampNs, capturedArgs);
+		} catch {
+			journal.dropCall();
+			return runStore(store, function __rasputinHandleRun__() {
+				return observeRecordedCallback(
+					recording,
+					recorderStartedAtNs,
+					callback,
+					() => settleInFlight(recording),
+					(error) => {
+						rememberError(error, recording);
+						settleInFlight(recording);
+					},
+				);
+			});
+		}
+		const callStore: ExecutionStore = { recording, currentCallId: callId };
 
-		return storage.run(callStore, () =>
-			observeRecordedCallback(
-				store.recording,
+		return runStore(callStore, function __rasputinHandleRun__() {
+			return observeRecordedCallback(
+				recording,
 				recorderStartedAtNs,
 				callback,
 				(value) => {
-					store.recording.events.finishCall({
-						type: 'function_exit',
-						callId,
-						timestampMs: elapsedMs(store.recording.startedAtNs),
-						durationMs: elapsedMs(startedAtNs),
-						returnValue: captureValue(store.recording, value),
-					});
-					stats.functionCallsCaptured++;
+					if (recording.journal) {
+						const timestampNs = process.hrtime.bigint() - recording.startedAtNs;
+						const durationNs = process.hrtime.bigint() - startedAtNs;
+						const returnValue = omitCallValues ? rasputinOmitted() : captureValue(recording, value);
+						recording.journal.finishCall(KIND_EXIT, callId, timestampNs, durationNs, returnValue);
+						stats.functionCallsCaptured++;
+					}
+					settleInFlight(recording);
 				},
 				(error) => {
-					const capturedError = serializedError(store.recording, error, callId);
-					store.recording.events.finishCall({
-						type: 'function_throw',
+					if (!recording.journal) {
+						rememberError(error, recording);
+						settleInFlight(recording);
+						return;
+					}
+					const capturedError = serializedError(recording, error, callId);
+					recording.journal.finishCall(
+						KIND_THROW,
 						callId,
-						timestampMs: elapsedMs(store.recording.startedAtNs),
-						durationMs: elapsedMs(startedAtNs),
-						error: capturedError.value,
-					});
+						process.hrtime.bigint() - recording.startedAtNs,
+						process.hrtime.bigint() - startedAtNs,
+						capturedError.value,
+					);
 					stats.functionCallsCaptured++;
 					capturedError.commit();
-					rememberError(error, store.recording);
+					rememberError(error, recording);
+					settleInFlight(recording);
 				},
-			),
+			);
+		});
+	};
+
+	const noopHandle: PreparedCallHandle = {
+		leave: (value) => value,
+		fail: () => {},
+		end: () => {},
+		run: function __rasputinHandleRun__(callback) {
+			return runExactlyOnce((invoke) => invoke(), callback);
+		},
+		suspend: (value) => value,
+		resume: (value) => value,
+	};
+
+	const bindStoreTransitions = (
+		active: ExecutionStore,
+		parent: ExecutionStore,
+		recording: ActiveExecution,
+		plan: PreparedFunctionPlan,
+	) => {
+		let suspended = false;
+		const enter = (next: ExecutionStore) => {
+			try {
+				storage.enterWith(next);
+			} catch {
+				degradeAttribution(recording, plan);
+			}
+		};
+		const expectStore = (expected: ExecutionStore) => {
+			if (currentStore() !== expected) degradeAttribution(recording, plan);
+		};
+		return {
+			enterActive: () => enter(active),
+			run: function __rasputinHandleRun__<T>(callback: () => T): T {
+				return runExactlyOnce((invoke) => {
+					try {
+						enter(parent);
+					} catch {
+						// A failed store restore must not skip the customer body.
+					}
+					return storage.run(active, invoke);
+				}, callback);
+			},
+			suspend: (value?: unknown) => {
+				expectStore(active);
+				suspended = true;
+				enter(parent);
+				return value;
+			},
+			resume: (value?: unknown) => {
+				if (suspended) {
+					expectStore(parent);
+					suspended = false;
+					enter(active);
+				} else {
+					expectStore(active);
+				}
+				return value;
+			},
+			restore: () => {
+				expectStore(active);
+				enter(parent);
+			},
+		};
+	};
+
+	const enterPreparedFunctionFromStore = (
+		store: ExecutionStore | undefined,
+		plan: PreparedFunctionPlan,
+		args: ArrayLike<unknown>,
+		omitValues?: boolean,
+	): PreparedCallHandle => {
+		if (!store) return noopHandle;
+		if (plan.disabled) {
+			noteDisabledPlan(store.recording);
+			return noopHandle;
+		}
+		if (store.recording.finished) {
+			if (!store.recording.budgetExpired && !store.recording.evicted) return noopHandle;
+			const expired = store.recording;
+			const expiredStore: ExecutionStore = { recording: expired };
+			return {
+				leave: (value) => value,
+				fail: (error) => {
+					rememberError(error, expired);
+				},
+				end: () => {},
+				run: function __rasputinHandleRun__(callback) {
+					return runExactlyOnce((invoke) => storage.run(expiredStore, invoke), callback);
+				},
+				suspend: (value) => value,
+				resume: (value) => value,
+			};
+		}
+		stats.functionCallsObserved++;
+		const recording = store.recording;
+		const omitCallValues = omitValues === true || plan.omitCallValues;
+		const parentCallId = store.currentCallId;
+
+		if (store.suppressCapture || plan.excluded) {
+			stats.functionCallsExcluded++;
+			const excludedStore: ExecutionStore = { ...store, suppressCapture: true };
+			const excluded = bindStoreTransitions(excludedStore, store, recording, plan);
+			excluded.enterActive();
+			let ended = false;
+			return {
+				leave: (value) => value,
+				fail: () => {},
+				end: () => {
+					if (ended) return;
+					ended = true;
+					excluded.restore();
+				},
+				run: excluded.run,
+				suspend: excluded.suspend,
+				resume: excluded.resume,
+			};
+		}
+
+		recording.inFlightCalls++;
+		const group = repeatedCallGroup(recording, plan, parentCallId);
+		group.observedCalls++;
+		const journal = acquireJournal(recording);
+		try {
+			if (group.observedCalls === 1) journal?.notePlan(plan.runtimePlanId);
+		} catch {
+			// Journal metadata must not prevent the application body from running.
+		}
+
+		let status: 'open' | 'left' | 'failed' = 'open';
+		let pendingReturn: unknown;
+		let ended = false;
+		const startedAtNs = process.hrtime.bigint();
+		const parentStore = store;
+		const uncaptured = bindStoreTransitions(parentStore, parentStore, recording, plan);
+		const finishEnd = () => {
+			if (ended) return;
+			ended = true;
+			settleInFlight(recording);
+			uncaptured.restore();
+		};
+		const context = {
+			run: uncaptured.run,
+			suspend: uncaptured.suspend,
+			resume: uncaptured.resume,
+		};
+
+		if (group.observedCalls > maxCapturedCallsPerFunction) {
+			uncaptured.enterActive();
+			return {
+				leave: (value?: unknown) => {
+					if (status !== 'failed') {
+						status = 'left';
+						pendingReturn = value;
+					}
+					return value;
+				},
+				fail: (error: unknown, liveArgs?: ArrayLike<unknown>) => {
+					if (status === 'failed') return;
+					status = 'failed';
+					captureCompletedThrow(
+						recording,
+						plan,
+						liveArgs ?? args,
+						parentCallId,
+						startedAtNs,
+						error,
+					);
+				},
+				end: () => {
+					if (status !== 'failed') {
+						recordSuppressedCall(
+							recording,
+							group,
+							parentCallId,
+							startedAtNs,
+							process.hrtime.bigint(),
+						);
+					}
+					finishEnd();
+				},
+				...context,
+			};
+		}
+
+		const dropWithoutCapture = (onThrow: (error: unknown) => void): PreparedCallHandle => {
+			uncaptured.enterActive();
+			return {
+				leave: (value) => {
+					if (status !== 'failed') {
+						status = 'left';
+						pendingReturn = value;
+					}
+					return value;
+				},
+				fail: (error) => {
+					if (status === 'failed') return;
+					status = 'failed';
+					onThrow(error);
+				},
+				end: () => {
+					if (status !== 'failed') {
+						const droppedBefore = recording.journal?.dropped ?? 0;
+						recording.journal?.dropCall();
+						countDroppedEvents(recording, droppedBefore);
+					}
+					finishEnd();
+				},
+				...context,
+			};
+		};
+
+		if (!journal) {
+			memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes);
+			uncaptured.enterActive();
+			return {
+				leave: (value) => {
+					if (status !== 'failed') {
+						status = 'left';
+						pendingReturn = value;
+					}
+					return value;
+				},
+				fail: (error) => {
+					if (status === 'failed') return;
+					status = 'failed';
+					rememberError(error, recording);
+				},
+				end: finishEnd,
+				...context,
+			};
+		}
+
+		if (!journal.canStartCall()) {
+			return dropWithoutCapture((error) => {
+				captureCompletedThrow(recording, plan, args, parentCallId, startedAtNs, error);
+			});
+		}
+
+		if (!memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes)) {
+			uncaptured.enterActive();
+			return {
+				leave: (value) => {
+					if (status !== 'failed') {
+						status = 'left';
+						pendingReturn = value;
+					}
+					return value;
+				},
+				fail: (error) => {
+					if (status === 'failed') return;
+					status = 'failed';
+					rememberError(error, recording);
+				},
+				end: finishEnd,
+				...context,
+			};
+		}
+
+		const callId = ++recording.nextCallId;
+		const enterTimestampNs = process.hrtime.bigint() - recording.startedAtNs;
+		const capturedArgs = omitCallValues
+			? mapArrayLike(args, () => rasputinOmitted())
+			: mapArrayLike(args, (argument) => captureValue(recording, argument));
+		try {
+			journal.startCall(plan.runtimePlanId, callId, parentCallId, enterTimestampNs, capturedArgs);
+		} catch {
+			journal.dropCall();
+			return dropWithoutCapture((error) => rememberError(error, recording));
+		}
+
+		const callStore: ExecutionStore = { recording, currentCallId: callId };
+		const captured = bindStoreTransitions(callStore, parentStore, recording, plan);
+		captured.enterActive();
+		const writeExit = (value: unknown) => {
+			if (!recording.journal) return;
+			const timestampNs = process.hrtime.bigint() - recording.startedAtNs;
+			const durationNs = process.hrtime.bigint() - startedAtNs;
+			const returnValue = omitCallValues ? rasputinOmitted() : captureValue(recording, value);
+			recording.journal.finishCall(KIND_EXIT, callId, timestampNs, durationNs, returnValue);
+			stats.functionCallsCaptured++;
+		};
+		const writeThrow = (error: unknown) => {
+			if (!recording.journal) {
+				rememberError(error, recording);
+				return;
+			}
+			const capturedError = serializedError(recording, error, callId);
+			recording.journal.finishCall(
+				KIND_THROW,
+				callId,
+				process.hrtime.bigint() - recording.startedAtNs,
+				process.hrtime.bigint() - startedAtNs,
+				capturedError.value,
+			);
+			stats.functionCallsCaptured++;
+			capturedError.commit();
+			rememberError(error, recording);
+		};
+		return {
+			leave: (value) => {
+				if (status !== 'failed') {
+					status = 'left';
+					pendingReturn = value;
+				}
+				return value;
+			},
+			fail: (error) => {
+				if (status === 'failed') return;
+				status = 'failed';
+				try {
+					writeThrow(error);
+				} catch {
+					rememberError(error, recording);
+				}
+			},
+			end: () => {
+				try {
+					if (status !== 'failed') writeExit(status === 'left' ? pendingReturn : undefined);
+				} catch {
+					// Recording the exit must not replace the application's result.
+				}
+				if (ended) return;
+				ended = true;
+				settleInFlight(recording);
+				captured.restore();
+			},
+			run: captured.run,
+			suspend: captured.suspend,
+			resume: captured.resume,
+		};
+	};
+
+	const runPreparedFunction: ExecutionRuntime['runPreparedFunction'] = (
+		plan,
+		args,
+		callback,
+		omitValues,
+	) => {
+		const store = currentStore();
+		if (store && !store.recording.finished && !store.recording.sawAutomatic) {
+			store.recording.sawAutomatic = true;
+		}
+		return runPreparedFunctionFromStore(store, plan, args, callback, omitValues);
+	};
+
+	const isolateHandle = (handle: PreparedCallHandle): PreparedCallHandle => ({
+		leave: (value) => {
+			try {
+				return handle.leave(value);
+			} catch {
+				return value;
+			}
+		},
+		fail: (error, liveArgs) => {
+			try {
+				handle.fail(error, liveArgs);
+			} catch {
+				// Recorder failures must not replace the application's error.
+			}
+		},
+		end: () => {
+			try {
+				handle.end();
+			} catch {
+				// Recorder failures must not replace the application's result.
+			}
+		},
+		run: function __rasputinHandleRun__(callback) {
+			return runExactlyOnce((invoke) => handle.run(invoke), callback);
+		},
+		suspend: (value) => {
+			try {
+				return handle.suspend(value);
+			} catch {
+				return value;
+			}
+		},
+		resume: (value) => {
+			try {
+				return handle.resume(value);
+			} catch {
+				return value;
+			}
+		},
+	});
+
+	const enterPreparedFunction: ExecutionRuntime['enterPreparedFunction'] = (
+		plan,
+		args,
+		omitValues,
+	) => {
+		try {
+			const store = currentStore();
+			if (store && !store.recording.finished && !store.recording.sawAutomatic) {
+				store.recording.sawAutomatic = true;
+			}
+			return isolateHandle(enterPreparedFunctionFromStore(store, plan, args, omitValues));
+		} catch {
+			return noopHandle;
+		}
+	};
+
+	const runFunction: ExecutionRuntime['runFunction'] = (input, args, callback) => {
+		const store = currentStore();
+		if (store && !store.recording.finished) store.recording.sawManual = true;
+		return runPreparedFunctionFromStore(
+			store,
+			preparePlan(normalizeFunctionDefinition(input)),
+			args,
+			callback,
 		);
 	};
 
-	const runFunction: RasputinExecution['runFunction'] = (input, args, callback) =>
-		runPreparedFunction(preparePlan(normalizeFunctionDefinition(input)), args, callback);
-
-	const runFunctionPlans: RasputinExecution['runFunctionPlans'] = (
+	const runFunctionPlans: ExecutionRuntime['runFunctionPlans'] = (
 		plans,
 		planIndex,
 		args,
 		callback,
+		omitValues,
 	) => {
+		const store = currentStore();
 		const plan = preparedPlansFor(plans)[planIndex];
-		return plan ? runPreparedFunction(plan, args, callback) : callback();
+		if (store && !store.recording.finished && !store.recording.sawAutomatic) {
+			store.recording.sawAutomatic = true;
+		}
+		return plan
+			? runPreparedFunctionFromStore(store, plan, args, callback, omitValues)
+			: callback();
 	};
 
-	const prepareFunctionPlans: RasputinExecution['prepareFunctionPlans'] = (plans) =>
+	const prepareFunctionPlans: ExecutionRuntime['prepareFunctionPlans'] = (plans) =>
 		preparedPlansFor(plans);
 
 	function trace<TThis, TArgs extends unknown[], TResult>(
@@ -810,20 +1707,38 @@ export const createExecutionRecorder = (
 				? manualFunctionDefinition(input)
 				: { ...input, functionId: runtimeFunctionId(input) };
 		const plan = preparePlan(definition);
-		return function traced(this: TThis, ...args: TArgs): TResult {
-			return runPreparedFunction(plan, args, () => fn.apply(this, args));
+		return function __rasputinHandleRun__(this: TThis, ...args: TArgs): TResult {
+			if (new.target) {
+				throw new TypeError('execution.trace() wraps function calls, not constructors');
+			}
+			const receiver = this;
+			const store = currentStore();
+			if (store && !store.recording.finished) store.recording.sawManual = true;
+			return runPreparedFunctionFromStore(store, plan, args, function __rasputinHandleRun__() {
+				return fn.apply(receiver, args);
+			});
 		};
 	}
 
 	return {
 		createScope,
-		run,
 		getErrorState,
 		runFunction,
 		runFunctionPlans,
 		prepareFunctionPlans,
 		runPreparedFunction,
+		enterPreparedFunction,
 		trace,
-		getStats: () => ({ ...stats, ...memoryBudget.getStats() }),
+		getStats: () => ({
+			...stats,
+			...memoryBudget.getStats(),
+			...journalPool.stats(),
+			...(phases
+				? {
+						phaseAlsNs: Number(phases.alsNs),
+						phaseMaterializeNs: Number(phases.materializeNs),
+					}
+				: {}),
+		}),
 	};
 };

@@ -1,0 +1,17 @@
+{
+	"defaultMaxRatio": 1.15,
+	"improvementRatio": 0.9,
+	"cases": {
+		"transform.functions-400": { "maxRatio": 1.2 },
+		"transport.flush.events-10": { "maxRatio": 1.25 }
+	},
+	"sweeps": {
+		"serialize.nodes": { "expectedSlope": 1, "maxSlope": 1.15, "maxSlopeIncrease": 0.1 },
+		"serialize.truncated-array": { "expectedSlope": 0, "maxSlope": 0.3, "maxSlopeIncrease": 0.1 },
+		"transform.functions": { "expectedSlope": 1, "maxSlope": 1.3, "maxSlopeIncrease": 0.15 },
+		"manifest.hash.functions": { "expectedSlope": 1, "maxSlope": 1.15, "maxSlopeIncrease": 0.1 },
+		"error.snapshot.manifest": { "expectedSlope": 0, "maxSlope": 0.25, "maxSlopeIncrease": 0.1 },
+		"transport.flush.events": { "expectedSlope": 0, "maxSlope": 0.15, "maxSlopeIncrease": 0.1 }
+	},
+	"waivers": []
+}

@@ -1,5 +1,6 @@
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { foldSyntheticFrames } from '../parse-stack/fold-synthetic-frames';
 import type { ResolvedFrame } from '../resolve-source-maps/resolved-frame';
 import {
 	type SourcePosition,
@@ -85,7 +86,7 @@ export const normalizeFrames = (
 ): Frame[] => {
 	const appRoot = options.appRoot;
 
-	return frames.map((frame) => {
+	return foldSyntheticFrames(frames).map((frame) => {
 		const generated = normalizeFile(frame.generated.file, appRoot);
 		const original = frame.original ? normalizeFile(frame.original.file, appRoot) : undefined;
 		const generatedSource = generated.absolute

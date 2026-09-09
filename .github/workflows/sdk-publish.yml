@@ -48,15 +48,3 @@ jobs:
         run: bun scripts/publish-packages.ts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Dispatch SDK canary
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.CANARY_DISPATCH_TOKEN }}
-        run: |
-          VERSION=$(node -p "require('./core/package.json').version")
-          if [ -z "$GH_TOKEN" ]; then echo "CANARY_DISPATCH_TOKEN not set"; exit 0; fi
-          gh api repos/Rasputin-AI/rasputin-sdk-canary/dispatches \
-            -f event_type=sdk-canary \
-            -f client_payload[sdk_version]="$VERSION" \
-            -f client_payload[plan]=release

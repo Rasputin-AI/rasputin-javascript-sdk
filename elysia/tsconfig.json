@@ -3,10 +3,11 @@
 	"compilerOptions": {
 		"paths": {
 			"@rasputin-ai/core": ["../core/src/index.ts"],
-			"@rasputin-ai/node": ["../node/src/index.ts"]
+			"@rasputin-ai/node": ["../node/src/index.ts"],
+			"@rasputin-ai/node/internal": ["../node/src/internal.ts"]
 		},
 		"types": ["bun"]
 	},
-	"include": ["./src/**/*.ts", "./benchmarks/**/*.ts"],
+	"include": ["./src/**/*.ts"],
 	"exclude": ["./dist/**"]
 }

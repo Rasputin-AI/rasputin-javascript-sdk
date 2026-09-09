@@ -16,6 +16,7 @@ export type QueuedEvent =
 			priority: 'first' | 'repeat';
 			/** Generated frames for flush-time source-map resolution. */
 			rawFrames: RawFrame[];
+			encodedBytes?: number;
 	  }
 	| {
 			kind: 'summary';
@@ -23,6 +24,7 @@ export type QueuedEvent =
 			priority: 'summary';
 			/** Same capture-time frames as the exemplar — remapped at send. */
 			rawFrames: RawFrame[];
+			encodedBytes?: number;
 	  };
 
 export type TransportFetch = (
@@ -36,11 +38,53 @@ type PrepareQueuedEvent = (item: {
 }) => Promise<IngestEvent>;
 
 export type TransportStats = {
+	/** Events waiting to be sent right now. */
 	queued: number;
+	/** Events accepted into the queue since this process started. */
 	enqueued: number;
+	/** Events refused because the queue was already full. */
 	droppedIncoming: number;
+	/** Events removed from the queue to make room for newer ones. */
 	droppedQueued: number;
+	/** `droppedIncoming` plus `droppedQueued`. */
 	droppedTotal: number;
+	/** Flushes that actually started sending. */
+	flushesStarted: number;
+	/** Flush calls that waited on a send already in progress. */
+	flushesJoined: number;
+	/** HTTP requests to the ingest API, including retries. */
+	sendAttempts: number;
+	/** Extra HTTP attempts after the first try of a batch. */
+	sendRetries: number;
+	/** Failed batches sent again on a later flush. */
+	batchReplays: number;
+	/** Batches the API accepted. */
+	batchesSucceeded: number;
+	/** Batches given up after a response that should not be retried. */
+	batchesDropped: number;
+	/** Batches that failed and are waiting to be tried again. */
+	batchesFailed: number;
+	/** Flushes that stopped because they ran out of time. */
+	flushTimeouts: number;
+	/** Sends that failed before getting an HTTP response. */
+	networkErrors: number;
+	/** HTTP 429 responses. */
+	rateLimitedResponses: number;
+	/** HTTP 5xx responses. */
+	serverErrorResponses: number;
+	/**
+	 * Why the most recent send failed, without URLs or error text.
+	 * `null` if nothing has failed yet.
+	 */
+	lastFailureKind:
+		| 'aborted'
+		| 'network_error'
+		| 'rate_limited'
+		| 'server_error'
+		| 'non_retryable_http'
+		| null;
+	/** Status code from that failure, when the API responded. */
+	lastFailureStatusCode: number | null;
 };
 
 export type CreateTransportOptions = {
@@ -54,8 +98,14 @@ export type CreateTransportOptions = {
 	flushIntervalMs?: number;
 	gzipThresholdBytes?: number;
 	maxRetries?: number;
+	/** Per-attempt HTTP timeout. Default 2s so a dead ingest host cannot hold the process open. */
+	requestTimeoutMs?: number;
 	fetch?: TransportFetch;
-	/** Disable process signal / beforeExit hooks (tests). Default true. */
+	/**
+	 * Install SIGINT / SIGTERM / beforeExit flush hooks and briefly hold
+	 * `process.exit` so queued events can drain. Default true. Disable when the
+	 * host owns process shutdown.
+	 */
 	installSignalHandlers?: boolean;
 	/** Rewrite events before send (e.g. source-map resolve + re-normalize). */
 	prepareEvent?: PrepareQueuedEvent;
@@ -63,10 +113,19 @@ export type CreateTransportOptions = {
 	prepareSummary?: PrepareSummaryFrames;
 	sdkVersion?: string;
 	sdkName?: string;
+	/** Drain pending work (burst summaries) immediately before a flush or timer tick. */
+	beforeFlush?: () => void;
+	/** Hard cap on queued JSON bytes. Default 8 MiB. */
+	maxQueueBytes?: number;
 };
 
 export type Transport = {
-	enqueue: (event: IngestEvent, priority?: 'first' | 'repeat', rawFrames?: RawFrame[]) => void;
+	enqueue: (
+		event: IngestEvent,
+		priority?: 'first' | 'repeat',
+		rawFrames?: RawFrame[],
+		encodedBytes?: number,
+	) => void;
 	enqueueSummary: (summary: IngestSummary, rawFrames?: RawFrame[]) => void;
 	flush: (timeoutMs?: number) => Promise<void>;
 	close: () => Promise<void>;

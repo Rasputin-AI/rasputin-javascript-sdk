@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { rasputinOmitted } from '@rasputin-ai/core';
 import { createExecutionRecorder } from '../../execution-recorder';
 import { installAutomaticExecutionRuntime } from '../../execution-recorder/automatic-runtime';
 import { definitionFromEncodedPlan } from '../../execution-recorder/function-plan';
+import { runScoped } from '../../test-helpers/run-scoped';
 import { transformSource } from '../transform-source';
 
 const fixturePath = (name: string) => resolve('node/src/auto-instrumentation/tests/fixtures', name);
@@ -36,7 +38,9 @@ const service = { async fail(id) { await load(id); throw new Error('automatic fa
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
-			await execution.run({ kind: 'custom', name: 'automatic-test' }, () => service.fail('ord_1'));
+			await runScoped(execution, { kind: 'custom', name: 'automatic-test' }, () =>
+				service.fail('ord_1'),
+			);
 		} catch (error) {
 			thrown = error;
 		}
@@ -94,7 +98,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
-			await execution.run({ kind: 'custom' }, () =>
+			await runScoped(execution, { kind: 'custom' }, () =>
 				fail({ session: { organizationId: 'org_1' }, contextId: 'ctx_1' }, [1, 2, 3]),
 			);
 		} catch (error) {
@@ -107,7 +111,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		const enter = state?.events.find((event) => event.type === 'function_enter');
 		expect(enter).toMatchObject({
 			functionId: definition?.functionId,
-			args: [{ session: { organizationId: 'org_1' }, contextId: 'ctx_1' }, [1, 2, 3]],
+			args: [rasputinOmitted(), rasputinOmitted()],
 		});
 		expect(transformed?.delta.functions[0]?.params).toEqual([
 			{
@@ -152,7 +156,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
-			await execution.run({ kind: 'custom' }, () => findMany('org_1'));
+			await runScoped(execution, { kind: 'custom' }, () => findMany('org_1'));
 		} catch (error) {
 			thrown = error;
 		}
@@ -179,7 +183,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
-			await execution.run({ kind: 'custom' }, fail);
+			await runScoped(execution, { kind: 'custom' }, fail);
 		} catch (error) {
 			thrown = error;
 		}
@@ -205,7 +209,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
-			execution.run({ kind: 'http' }, () => {
+			runScoped(execution, { kind: 'http' }, () => {
 				transformWallets(
 					Array.from({ length: 1_001 }, (_, index) => ({
 						id: index,
@@ -246,7 +250,15 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 			}),
 		).toBeUndefined();
 		const generator = 'function* values() { yield 1; }';
-		expect(transformSource(generator, { filePath: resolve('app/src/values.ts') })).toBeUndefined();
+		const skipped = transformSource(generator, { filePath: resolve('app/src/values.ts') });
+		expect(skipped?.code).toBe(generator);
+		expect(skipped?.delta.functions).toEqual([
+			expect.objectContaining({
+				name: 'values',
+				instrumented: false,
+				skipReason: 'unsupported_sync_generator',
+			}),
+		]);
 	});
 
 	test('keeps "use strict" and "use client" in the directive prologue', () => {
@@ -360,5 +372,96 @@ const fail = async ({ session, res, contextId }, dummyFunctions) => {
 				},
 			}),
 		]);
+	});
+
+	test('skipped async functions stay visible and do not steal nested call sites', () => {
+		const source = `
+async function evalBody(a){ eval('var a = 2'); return a }
+async function withForAwait(items){ for await (const x of items) return x }
+async function withAwaitUsing(){ await using x = { async [Symbol.asyncDispose](){} } }
+async function* gen(){ yield 1 }
+function leaf(x){ return x }
+async function caller(){ return await leaf(1) }
+`;
+		const previous = process.env.RASPUTIN_DEBUG;
+		const lines: string[] = [];
+		const original = console.info;
+		process.env.RASPUTIN_DEBUG = '1';
+		console.info = (message?: unknown) => {
+			if (typeof message === 'string') lines.push(message);
+		};
+		try {
+			const transformed = transformSource(source, {
+				filePath: fixturePath('skipped-async.ts'),
+			});
+			expect(transformed).toBeDefined();
+			const byName = Object.fromEntries(
+				(transformed?.delta.functions ?? []).map((fn) => [fn.name, fn]),
+			);
+			expect(byName.evalBody).toMatchObject({
+				instrumented: false,
+				skipReason: 'direct_eval',
+			});
+			expect(byName.withForAwait).toMatchObject({
+				instrumented: false,
+				skipReason: 'unsupported_for_await',
+			});
+			expect(byName.withAwaitUsing).toMatchObject({
+				instrumented: false,
+				skipReason: 'await_using',
+			});
+			expect(byName.gen).toMatchObject({
+				instrumented: false,
+				skipReason: 'unsupported_async_generator',
+			});
+			expect(byName.leaf?.instrumented).not.toBe(false);
+			expect(byName.caller?.instrumented).not.toBe(false);
+			expect(transformed?.code).toContain("async function evalBody(a){ eval('var a = 2');");
+			expect(transformed?.code).toContain('async function withForAwait(items){ for await');
+			expect(transformed?.code.includes('evalBody(a){;const')).toBe(false);
+			expect(
+				transformed?.delta.callSites.some(
+					(site) => site.callerFunctionId === byName.evalBody?.functionId,
+				),
+			).toBe(false);
+			expect(lines.some((line) => line.includes('evalBody') && line.includes('direct_eval'))).toBe(
+				true,
+			);
+		} finally {
+			console.info = original;
+			if (previous === undefined) delete process.env.RASPUTIN_DEBUG;
+			else process.env.RASPUTIN_DEBUG = previous;
+		}
+	});
+
+	test('in-place async functions that rebind parameters stay instrumented', () => {
+		const source = `
+async function rebinds(opts){ var opts = opts || {}; return leaf(opts) }
+async function host(){
+  function arguments(){ return 1 }
+  return arguments()
+}
+function leaf(x){ return x }
+`;
+		const transformed = transformSource(source, { filePath: fixturePath('nested-arguments.ts') });
+		expect(transformed).toBeDefined();
+		const byName = Object.fromEntries(
+			(transformed?.delta.functions ?? []).map((fn) => [fn.name, fn]),
+		);
+		expect(byName.rebinds?.instrumented).not.toBe(false);
+		expect(byName.host?.instrumented).not.toBe(false);
+		expect(byName.arguments?.instrumented).not.toBe(false);
+		expect(transformed?.code).toContain('async function rebinds(opts){;const');
+		expect(transformed?.code).toContain('async function host(){;const');
+		expect(transformed?.code).toContain('function arguments(){;const');
+	});
+
+	test('instruments supported awaits in place without an async shell', () => {
+		const transformed = transformSource('async function later(){ await 0; return 1 }', {
+			filePath: fixturePath('named-shell.ts'),
+		});
+		expect(transformed?.code).toContain('__rasputinH__.resume(await __rasputinH__.suspend(0))');
+		expect(transformed?.code).not.toContain('__rasputinShell__');
+		expect(transformed?.code).not.toContain('return await __rasputinH__.run');
 	});
 });
