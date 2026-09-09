@@ -106,9 +106,13 @@ describe('short-lived process lifetime', () => {
 				expect(result.ms).toBeLessThan(SHUTDOWN_LIMIT_MS);
 				expect(result.stderr).toContain('Dropped');
 			} finally {
-				await new Promise<void>((resolveClose, reject) => {
-					server.close((error) => (error ? reject(error) : resolveClose()));
-				});
+				// The accepted socket never gets a response, so close() would wait forever.
+				server.closeAllConnections();
+				if (server.listening) {
+					await new Promise<void>((resolveClose, reject) => {
+						server.close((error) => (error ? reject(error) : resolveClose()));
+					});
+				}
 			}
 		}, 15_000);
 
