@@ -183,7 +183,7 @@ Defaults work for most apps. Customize to exclude noisy sources, redact fields, 
 | `maxObjectKeys` | `30` | Maximum properties retained from one object |
 | `maxArrayElements` | `20` | Maximum items retained from one array, map, or set |
 | `maxStringLength` | `500` | Maximum characters retained from one string |
-| `maxSerializedValueBytes` | `8 KiB` | Maximum retained size of one captured value |
+| `maxSerializedValueBytes` | `16 KiB` | Maximum retained size of one captured value |
 | `runtimeStateTargetBytes` | `256 KiB` | Soft size goal for the snapshot sent with an error; extra reconstruction data is dropped first |
 | `maxRuntimeStateBytes` | `512 KiB` | Hard size limit for that snapshot; values are dropped before call history |
 | `redactKeys` | `[]` | Additional property names to redact (case- and separator-insensitive, trailing digits ignored) |

@@ -331,7 +331,7 @@ export const createExecutionRecorder = (
 		maxExecutionHoldNs / 4n < 50_000_000n ? maxExecutionHoldNs / 4n : 50_000_000n;
 	const memoryBudget = new RecorderMemoryBudget(
 		maxActiveMemoryBytes,
-		options.maxSerializedValueBytes ?? 8 * 1024,
+		options.maxSerializedValueBytes ?? 16 * 1024,
 	);
 	const serializer = createSafeSerializer(options);
 	const excludesSource = createSourceExclusionMatcher(options.excludeSources);

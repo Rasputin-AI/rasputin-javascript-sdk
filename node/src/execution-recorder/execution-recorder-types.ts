@@ -51,7 +51,7 @@ export type ExecutionRecorderOptions = {
 	maxArrayElements?: number;
 	/** How many characters to keep from one string. Default: 500. */
 	maxStringLength?: number;
-	/** Maximum size of one captured value after serialization. Default: 8 KiB. */
+	/** Maximum size of one captured value after serialization. Default: 16 KiB. */
 	maxSerializedValueBytes?: number;
 	/**
 	 * Soft size goal for the whole snapshot sent with an error. Extra reconstruction

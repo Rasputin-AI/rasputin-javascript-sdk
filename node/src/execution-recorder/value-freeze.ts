@@ -16,7 +16,7 @@ const defaults = {
 	maxObjectKeys: 30,
 	maxArrayElements: 20,
 	maxStringLength: 500,
-	maxSerializedValueBytes: 8 * 1024,
+	maxSerializedValueBytes: 16 * 1024,
 } as const;
 
 export type FreezeLimits = {
@@ -462,6 +462,24 @@ const redactUrlLikeString = (text: string, redactKeys: ReadonlySet<string>): str
 export const isFrozenAtom = (value: unknown): value is FrozenAtom =>
 	typeof value === 'object' && value !== null && FROZEN in value;
 
+const isRetainedOverflowChild = (value: unknown): boolean => {
+	if (isFrozenAtom(value)) {
+		if (value[FROZEN] === 'truncated') return true;
+		return (value[FROZEN] === 'Map' || value[FROZEN] === 'Set') && value.truncated === true;
+	}
+	if (!Array.isArray(value) || value.length === 0) return false;
+	const last = value[value.length - 1];
+	return isFrozenAtom(last) && last[FROZEN] === 'truncated';
+};
+
+const keepOverflowChild = (child: unknown, overflowedOnChild: boolean): boolean => {
+	if (!overflowedOnChild) return true;
+	if (child === undefined) return false;
+	return isRetainedOverflowChild(child);
+};
+
+const BYTE_LIMIT = 'max_serialized_value_bytes';
+
 export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 	const limits = compileFreezeLimits(options);
 	const redactKeys = compileRedactKeys(options.redactKeys);
@@ -604,21 +622,33 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 				for (const mapKey of Map.prototype.keys.call(value)) {
 					if (counted >= limits.maxArrayElements || metrics.oversize) break;
 					const key = freezeInner(mapKey, depth + 1, path, metrics);
+					if (!keepOverflowChild(key, metrics.oversize)) break;
 					if (typeof mapKey === 'string' && keyIsRedacted(mapKey, redactKeys)) {
 						add(metrics, stringEstimate(REDACTED));
+						if (metrics.oversize) break;
 						entries.push([key, REDACTED]);
 					} else {
-						entries.push([
-							key,
-							freezeInner(Map.prototype.get.call(value, mapKey), depth + 1, path, metrics),
-						]);
+						const mapValue = freezeInner(
+							Map.prototype.get.call(value, mapKey),
+							depth + 1,
+							path,
+							metrics,
+						);
+						if (!keepOverflowChild(mapValue, metrics.oversize)) break;
+						entries.push([key, mapValue]);
 					}
 					counted++;
 				}
+				const hitBytes = metrics.oversize && counted < Math.min(size, limits.maxArrayElements);
+				const hitCount = size > limits.maxArrayElements;
 				return atom('Map', {
 					entries,
-					...(size > limits.maxArrayElements
-						? { truncated: true, reason: 'max_array_elements', originalLength: size }
+					...(hitBytes || hitCount
+						? {
+								truncated: true,
+								reason: hitBytes ? BYTE_LIMIT : 'max_array_elements',
+								originalLength: size,
+							}
 						: {}),
 				});
 			}
@@ -630,13 +660,21 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 				const size = setSize ? setSize.call(value) : 0;
 				for (const item of Set.prototype.values.call(value)) {
 					if (counted >= limits.maxArrayElements || metrics.oversize) break;
-					values.push(freezeInner(item, depth + 1, path, metrics));
+					const frozen = freezeInner(item, depth + 1, path, metrics);
+					if (!keepOverflowChild(frozen, metrics.oversize)) break;
+					values.push(frozen);
 					counted++;
 				}
+				const hitBytes = metrics.oversize && counted < Math.min(size, limits.maxArrayElements);
+				const hitCount = size > limits.maxArrayElements;
 				return atom('Set', {
 					values,
-					...(size > limits.maxArrayElements
-						? { truncated: true, reason: 'max_array_elements', originalLength: size }
+					...(hitBytes || hitCount
+						? {
+								truncated: true,
+								reason: hitBytes ? BYTE_LIMIT : 'max_array_elements',
+								originalLength: size,
+							}
 						: {}),
 				});
 			}
@@ -656,27 +694,40 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 					}
 					if (!descriptor) {
 						add(metrics, NODE + 16);
+						if (metrics.oversize) break;
 						items.push(atom('hole'));
 						redactNext = false;
 						continue;
 					}
 					if (!('value' in descriptor)) {
 						add(metrics, NODE + 16);
+						if (metrics.oversize) break;
 						items.push(atom('accessor'));
 						redactNext = false;
 						continue;
 					}
 					if (redactNext) {
 						add(metrics, stringEstimate(REDACTED));
+						if (metrics.oversize) break;
 						items.push(REDACTED);
 						redactNext = false;
 					} else {
-						items.push(freezeInner(descriptor.value, depth + 1, path, metrics));
+						const frozen = freezeInner(descriptor.value, depth + 1, path, metrics);
+						if (!keepOverflowChild(frozen, metrics.oversize)) break;
+						items.push(frozen);
 						redactNext =
 							typeof descriptor.value === 'string' && keyIsRedacted(descriptor.value, redactKeys);
 					}
 				}
-				if (value.length > limits.maxArrayElements) {
+				if (metrics.oversize && items.length < maxItems) {
+					add(metrics, NODE + 32);
+					items.push(
+						atom('truncated', {
+							reason: BYTE_LIMIT,
+							originalLength: value.length,
+						}),
+					);
+				} else if (value.length > limits.maxArrayElements) {
 					add(metrics, NODE + 32);
 					items.push(
 						atom('truncated', {
@@ -792,13 +843,18 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 				keyIsRedacted(pairLabel.value, redactKeys);
 			const { keys, truncated } = ownEnumerableKeys(value, limits.maxObjectKeys);
 			const maxKeys = truncated ? Math.max(0, limits.maxObjectKeys - 1) : keys.length;
+			let kept = 0;
 			for (let index = 0; index < maxKeys; index++) {
+				if (metrics.oversize) break;
 				const key = keys[index];
-				if (key === undefined || metrics.oversize) continue;
+				if (key === undefined) continue;
 				add(metrics, stringEstimate(key));
+				if (metrics.oversize) break;
 				if (keyIsRedacted(key, redactKeys) || (key === 'value' && pairIsSensitive)) {
 					add(metrics, stringEstimate(REDACTED));
+					if (metrics.oversize) break;
 					assignFrozenField(fields, key, REDACTED);
+					kept++;
 					continue;
 				}
 				const slot = ownData(value, key);
@@ -807,18 +863,24 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 						typeof slot.value === 'string' && propertyNameLooksLikeUrl(key)
 							? redactUrlLikeString(slot.value, redactKeys)
 							: slot.value;
-					assignFrozenField(fields, key, freezeInner(field, depth + 1, path, metrics));
+					const frozen = freezeInner(field, depth + 1, path, metrics);
+					if (!keepOverflowChild(frozen, metrics.oversize)) break;
+					assignFrozenField(fields, key, frozen);
+					kept++;
 				} else {
 					add(metrics, NODE + 16);
+					if (metrics.oversize) break;
 					assignFrozenField(fields, key, atom('accessor'));
+					kept++;
 				}
 			}
-			if (truncated) {
+			const hitBytes = metrics.oversize && kept < maxKeys;
+			if (hitBytes || truncated) {
 				return atom('instance', {
 					type: typeName,
 					value: fields,
 					truncated: true,
-					reason: 'max_object_keys',
+					reason: hitBytes ? BYTE_LIMIT : 'max_object_keys',
 				});
 			}
 			if (typeName) return atom('instance', { type: typeName, value: fields });
@@ -843,24 +905,11 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 		}
 		try {
 			const frozen = freezeInner(value, 0, path, metrics);
-			if (metrics.oversize) {
-				// Wholesale replacement is intentional: a partially retained huge value
-				// is still unbounded work to encode and is not useful for investigation.
-				return {
-					value: atom('truncated', {
-						reason: 'max_serialized_value_bytes',
-						serializedBytes: metrics.estimatedBytes,
-					}),
-					estimatedBytes: metrics.estimatedBytes,
-					visitedNodes: metrics.visitedNodes,
-					oversize: true,
-				};
-			}
 			return {
 				value: frozen,
 				estimatedBytes: metrics.estimatedBytes,
 				visitedNodes: metrics.visitedNodes,
-				oversize: false,
+				oversize: metrics.oversize,
 			};
 		} catch {
 			return {

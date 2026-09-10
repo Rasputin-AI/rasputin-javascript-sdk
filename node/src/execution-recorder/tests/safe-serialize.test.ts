@@ -359,6 +359,132 @@ describe('safeSerialize', () => {
 		expect(bounded.bytes).toBe(Buffer.byteLength(JSON.stringify(bounded.value), 'utf8'));
 	});
 
+	test('keeps a complete object prefix when the byte budget stops the walk', () => {
+		const serialized = safeSerialize(
+			{ first: 'aaaaaaaaaa', second: 'bbbbbbbbbb', third: 'cccccccccc' },
+			{ maxSerializedValueBytes: 120, maxDepth: 4, maxObjectKeys: 30 },
+		) as Record<string, unknown>;
+
+		expect(serialized.first).toBe('aaaaaaaaaa');
+		expect(serialized.second).toBeUndefined();
+		expect(serialized.third).toBeUndefined();
+		expect(serialized).toMatchObject({
+			__rasputin_truncated: true,
+			__reason: 'max_serialized_value_bytes',
+		});
+		expect(Object.hasOwn(serialized, 'second')).toBe(false);
+	});
+
+	test('drops an object that cannot be kept whole instead of storing a partial shape', () => {
+		const walletKeys = [
+			'id',
+			'name',
+			'asset',
+			'chain',
+			'address',
+			'created_at',
+			'updated_at',
+			'balance_units',
+			'asset_decimals',
+			'organization_id',
+		] as const;
+		const wallets = Array.from({ length: 12 }, (_, index) => ({
+			id: `rasputin-benchmark-wallet-${index}`,
+			name: `Rasputin Benchmark Wallet ${index}`,
+			asset: 'USDC',
+			chain: 'BASE',
+			address: `0x${'0'.repeat(40)}`,
+			created_at: '2026-08-24T15:02:20.532Z',
+			updated_at: '2026-08-24T15:02:20.532Z',
+			balance_units: `${index}000000`,
+			asset_decimals: 6,
+			organization_id: 'xUdVCzMiSKQBZvxzYsDHqRCH7IL5l0HG',
+		}));
+		const serialized = safeSerialize(wallets, {
+			maxSerializedValueBytes: 2_400,
+			maxDepth: 4,
+			maxArrayElements: 20,
+			maxObjectKeys: 30,
+		}) as unknown[];
+
+		expect(serialized.at(-1)).toEqual({
+			__rasputin_truncated: true,
+			__reason: 'max_serialized_value_bytes',
+			__original_length: 12,
+		});
+		const kept = serialized.slice(0, -1) as Record<string, unknown>[];
+		expect(kept.length).toBeGreaterThan(0);
+		for (const wallet of kept) {
+			expect(Object.keys(wallet).sort()).toEqual([...walletKeys].sort());
+			expect(wallet.__rasputin_truncated).toBeUndefined();
+		}
+	});
+
+	test('keeps complete array items and a trailing byte-budget marker', () => {
+		const serialized = safeSerialize(
+			Array.from({ length: 10 }, () => 'xxxxxxxxxxxxxxxxxxxx'),
+			{
+				maxSerializedValueBytes: 280,
+				maxDepth: 4,
+				maxArrayElements: 20,
+			},
+		) as unknown[];
+
+		expect(Array.isArray(serialized)).toBe(true);
+		expect(serialized.length).toBeGreaterThan(1);
+		expect(serialized.at(-1)).toEqual({
+			__rasputin_truncated: true,
+			__reason: 'max_serialized_value_bytes',
+			__original_length: 10,
+		});
+		expect(serialized.slice(0, -1).every((item) => item === 'xxxxxxxxxxxxxxxxxxxx')).toBe(true);
+		expect(serialized.includes(undefined)).toBe(false);
+	});
+
+	test('array element cap still wins when the byte budget is high enough', () => {
+		expect(
+			safeSerialize(
+				Array.from({ length: 25 }, (_, index) => index),
+				{
+					maxSerializedValueBytes: 8 * 1024,
+					maxArrayElements: 20,
+					maxDepth: 4,
+				},
+			),
+		).toEqual([
+			...Array.from({ length: 19 }, (_, index) => index),
+			{
+				__rasputin_truncated: true,
+				__reason: 'max_array_elements',
+				__original_length: 25,
+			},
+		]);
+	});
+
+	test('marks a Map when the byte budget stops before later entries', () => {
+		const serialized = safeSerialize(
+			new Map([
+				['a', 'aaaaaaaaaa'],
+				['b', 'bbbbbbbbbb'],
+				['c', 'cccccccccc'],
+			]),
+			{ maxSerializedValueBytes: 160, maxDepth: 4, maxArrayElements: 20 },
+		) as {
+			__rasputin_type?: string;
+			__rasputin_truncated?: boolean;
+			__reason?: string;
+			__original_length?: number;
+			entries?: unknown[];
+		};
+
+		expect(serialized.__rasputin_type).toBe('Map');
+		expect(serialized.__rasputin_truncated).toBe(true);
+		expect(serialized.__reason).toBe('max_serialized_value_bytes');
+		expect(serialized.__original_length).toBe(3);
+		expect(serialized.entries?.length).toBeGreaterThan(0);
+		expect(serialized.entries?.length).toBeLessThan(3);
+	});
+
 	test('redacts mixed-case custom keys without requiring every lookup to allocate', () => {
 		expect(
 			safeSerialize(

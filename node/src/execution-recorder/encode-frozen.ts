@@ -300,23 +300,23 @@ export const encodeFrozen = (value: unknown): unknown => {
 	return value;
 };
 
+const isByteBudgetStub = (encoded: unknown): boolean => {
+	if (typeof encoded !== 'object' || encoded === null || Array.isArray(encoded)) return false;
+	const record = encoded as Record<string, unknown>;
+	if (record.__rasputin_truncated !== true || record.__reason !== 'max_serialized_value_bytes') {
+		return false;
+	}
+	return Object.keys(record).every((key) => key.startsWith('__'));
+};
+
 export const encodeFrozenWithBytes = (
 	frozen: unknown,
 	visitedNodes: number,
 	maxSerializedValueBytes: number,
 ): { value: unknown; bytes: number; visitedNodes: number } => {
 	const encoded = encodeFrozen(frozen);
-	if (
-		typeof encoded === 'object' &&
-		encoded !== null &&
-		!Array.isArray(encoded) &&
-		(encoded as { __reason?: string }).__reason === 'max_serialized_value_bytes'
-	) {
-		const bytes = jsonLiteralUtf8Bytes(encoded);
-		return { value: encoded, bytes, visitedNodes };
-	}
 	const bytes = jsonLiteralUtf8Bytes(encoded);
-	if (bytes > maxSerializedValueBytes) {
+	if (!isByteBudgetStub(encoded) && bytes > maxSerializedValueBytes) {
 		const bounded = truncation('max_serialized_value_bytes', { __serialized_bytes: bytes });
 		return { value: bounded, bytes: jsonLiteralUtf8Bytes(bounded), visitedNodes };
 	}
