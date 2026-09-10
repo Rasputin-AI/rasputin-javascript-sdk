@@ -1,11 +1,12 @@
 /**
  * Unknown and truncated derivation data must not look like ordinary application objects.
- * A tagged tuple whose first element is a NUL-prefixed brand cannot collide with JSON
+ * A tagged tuple whose first element is a Private Use Area brand cannot collide with JSON
  * that customer code would reasonably produce.
+ * PostgreSQL jsonb cannot store U+0000 (SQLSTATE 22P05), so this is not a NUL prefix.
  * Keep in sync with `packages/~core/lib/runtime-derivation/rasputin-wire-tag.ts`.
  * ⚠️ DERIVATION LOCKSTEP — tagged holes must decode the same way on the server.
  */
-export const RASPUTIN_WIRE_TAG = '\u0000rasputin' as const;
+export const RASPUTIN_WIRE_TAG = '\uE000rasputin' as const;
 
 /** A captured value Rasputin could not read (for example a getter that threw). */
 export type RasputinTaggedUnknown = readonly [typeof RASPUTIN_WIRE_TAG, 'unknown'];

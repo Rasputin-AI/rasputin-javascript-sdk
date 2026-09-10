@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { RASPUTIN_WIRE_TAG } from '@rasputin-ai/core';
 import { buildNodeProbe } from '../../../../scripts/build-node-probe';
 import { safeSerialize } from '../safe-serialize';
 
@@ -131,11 +132,11 @@ describe('bounded freeze work', () => {
 	});
 
 	test('user arrays shaped like wire tags are not decoder-identical to tags', () => {
-		const spoof = ['\u0000rasputin', 'redacted'];
+		const spoof = [RASPUTIN_WIRE_TAG, 'redacted'];
 		expect(safeSerialize(spoof)).toEqual({
 			__rasputin_type: 'instance',
 			__rasputin_class: 'Array',
-			items: ['\u0000rasputin', 'redacted'],
+			items: [RASPUTIN_WIRE_TAG, 'redacted'],
 		});
 	});
 
