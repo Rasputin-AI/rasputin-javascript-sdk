@@ -1,5 +1,14 @@
 # @rasputin-ai/elysia
 
+## 0.5.2
+
+### Patch Changes
+
+- 9f9af26: Restore captured arguments for arrow parameters that statically destructure already-bound names. Computed or effectful binding keys stay omitted so their expressions are not re-run.
+- Updated dependencies [9f9af26]
+  - @rasputin-ai/node@0.5.2
+  - @rasputin-ai/core@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes
