@@ -129,19 +129,62 @@ const functionBodyPrologueEnd = (body: ts.Block, sourceFile: ts.SourceFile): num
 	return end;
 };
 
+const isStaticPropertyName = (name: ts.PropertyName): boolean =>
+	ts.isIdentifier(name) ||
+	ts.isStringLiteral(name) ||
+	ts.isNoSubstitutionTemplateLiteral(name) ||
+	ts.isNumericLiteral(name);
+
+const canReconstructBinding = (name: ts.BindingName): boolean => {
+	if (ts.isIdentifier(name)) return true;
+	if (ts.isArrayBindingPattern(name)) {
+		return name.elements.every(
+			(element) => ts.isOmittedExpression(element) || canReconstructBinding(element.name),
+		);
+	}
+	return name.elements.every((element) => {
+		if (element.propertyName && !isStaticPropertyName(element.propertyName)) return false;
+		return canReconstructBinding(element.name);
+	});
+};
+
+const bindingValue = (name: ts.BindingName, sourceFile: ts.SourceFile): string => {
+	if (ts.isIdentifier(name)) return name.text;
+	if (ts.isArrayBindingPattern(name)) {
+		const values = name.elements.map((element) => {
+			if (ts.isOmittedExpression(element)) return '';
+			const value = bindingValue(element.name, sourceFile);
+			return element.dotDotDotToken ? `...${value}` : value;
+		});
+		return `[${values.join(',')}]`;
+	}
+	const properties = name.elements.map((element) => {
+		const value = bindingValue(element.name, sourceFile);
+		if (element.dotDotDotToken) return `...${value}`;
+		if (!element.propertyName) return value;
+		const key = ts.isIdentifier(element.propertyName)
+			? element.propertyName.text
+			: element.propertyName.getText(sourceFile);
+		return `${key}:${value}`;
+	});
+	return `{${properties.join(',')}}`;
+};
+
 const arrowArgsCapture = (node: ts.ArrowFunction): { args: string; omitValues: boolean } => {
-	if (!node.parameters.every((parameter) => ts.isIdentifier(parameter.name))) {
-		const count = node.parameters.filter(
-			(parameter) => !(ts.isIdentifier(parameter.name) && parameter.name.text === 'this'),
-		).length;
+	const sourceFile = node.getSourceFile();
+	const params = node.parameters.filter(
+		(parameter) => !(ts.isIdentifier(parameter.name) && parameter.name.text === 'this'),
+	);
+	// Computed keys would re-run if copied into the enter literal.
+	if (!params.every((parameter) => canReconstructBinding(parameter.name))) {
 		return {
-			args: `[${Array.from({ length: count }, () => 'void 0').join(',')}]`,
+			args: `[${Array.from({ length: params.length }, () => 'void 0').join(',')}]`,
 			omitValues: true,
 		};
 	}
-	const values = node.parameters.flatMap((parameter) => {
-		if (!ts.isIdentifier(parameter.name) || parameter.name.text === 'this') return [];
-		return [parameter.dotDotDotToken ? `...${parameter.name.text}` : parameter.name.text];
+	const values = params.map((parameter) => {
+		const value = bindingValue(parameter.name, sourceFile);
+		return parameter.dotDotDotToken ? `...${value}` : value;
 	});
 	return { args: `[${values.join(',')}]`, omitValues: false };
 };

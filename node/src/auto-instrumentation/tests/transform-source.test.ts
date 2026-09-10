@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
-import { rasputinOmitted } from '@rasputin-ai/core';
 import { createExecutionRecorder } from '../../execution-recorder';
 import { installAutomaticExecutionRuntime } from '../../execution-recorder/automatic-runtime';
 import { definitionFromEncodedPlan } from '../../execution-recorder/function-plan';
@@ -111,7 +110,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		const enter = state?.events.find((event) => event.type === 'function_enter');
 		expect(enter).toMatchObject({
 			functionId: definition?.functionId,
-			args: [rasputinOmitted(), rasputinOmitted()],
+			args: [{ session: { organizationId: 'org_1' }, contextId: 'ctx_1' }, [1, 2, 3]],
 		});
 		expect(transformed?.delta.functions[0]?.params).toEqual([
 			{

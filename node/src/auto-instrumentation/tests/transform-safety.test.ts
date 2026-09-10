@@ -205,9 +205,13 @@ const restOf = ({x}, ...rest) => ({x, rest});
 		expect(instrumented).toBeLessThanOrEqual(original + 1);
 	});
 
-	test('records computed-parameter arguments as the original object', () => {
+	test('omits computed-parameter arguments so the key expression is not re-run', () => {
 		const source = `
-const key = () => 'id';
+let keys = 0;
+const key = () => {
+  keys += 1;
+  return 'id';
+};
 const lookup = ({ [key()]: id }) => id;
 function work() {
   lookup({ id: 'ord_1' });
@@ -215,16 +219,21 @@ function work() {
 }
 `;
 		const { code } = transform(source, 'computed-arg.ts');
-		const work = new Function(`${code}; return work;`)() as () => void;
+		expect(code).toMatch(/\.enter\(\d+,\[void 0\],true\)/);
+		const loaded = new Function(`${code}; return { work, getKeys: () => keys };`)() as {
+			work: () => void;
+			getKeys: () => number;
+		};
 		const execution = createExecutionRecorder({ enabled: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
-			runScoped(execution, { kind: 'custom', name: 'computed-arg' }, work);
+			runScoped(execution, { kind: 'custom', name: 'computed-arg' }, loaded.work);
 		} catch (error) {
 			thrown = error;
 		}
 		uninstall();
+		expect(loaded.getKeys()).toBe(1);
 		const state = execution.getErrorState(thrown);
 		const lookup = state?.events.find(
 			(event) =>
