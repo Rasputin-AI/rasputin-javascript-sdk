@@ -1,5 +1,11 @@
 # @rasputin-ai/core
 
+## 0.5.1
+
+### Patch Changes
+
+- b51fcf8: Brand tagged capture holes with a PostgreSQL-safe Private Use Area prefix instead of U+0000, which jsonb rejects with SQLSTATE 22P05.
+
 ## 0.5.0
 
 ### Minor Changes

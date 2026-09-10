@@ -1,5 +1,14 @@
 # @rasputin-ai/elysia
 
+## 0.5.1
+
+### Patch Changes
+
+- b51fcf8: Brand tagged capture holes with a PostgreSQL-safe Private Use Area prefix instead of U+0000, which jsonb rejects with SQLSTATE 22P05.
+- Updated dependencies [b51fcf8]
+  - @rasputin-ai/core@0.5.1
+  - @rasputin-ai/node@0.5.1
+
 ## 0.5.0
 
 ### Minor Changes
