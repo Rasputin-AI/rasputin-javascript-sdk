@@ -387,15 +387,12 @@ const completionFor = (state: RuntimeState, enter: { callId: number }) => {
 	return event as RuntimeEvent;
 };
 
-const assertCompleteState = (
-	state: RuntimeState,
-	functionValues: 'full' | 'selective' = 'full',
-) => {
+const assertCompleteState = (state: RuntimeState) => {
 	expect(state.version).toBe(4);
 	expect(state.captureProfile).toMatchObject({
 		source: 'automatic',
 		functionBoundaries: 'full',
-		functionValues,
+		functionValues: 'full',
 		timings: 'full',
 	});
 	expect(state.events.length).toBeGreaterThan(0);
@@ -448,7 +445,7 @@ const assertGenericManifest = (capture: Capture) => {
 
 const assertElysia = (capture: Capture) => {
 	const { state } = capture;
-	assertCompleteState(state, 'selective');
+	assertCompleteState(state);
 	expect(state.execution).toMatchObject({
 		kind: 'http',
 		request: { method: 'GET', route: '/wallets/:id', status: 500 },
@@ -456,6 +453,10 @@ const assertElysia = (capture: Capture) => {
 
 	const failWallet = enterFor(state, 'src/elysia.ts', 'failWallet');
 	const loadWallet = enterFor(state, 'src/elysia.ts', 'loadWallet');
+	const route = state.events.find(
+		(event) => event.type === 'function_enter' && event.callId === failWallet.parentCallId,
+	);
+	expect(route?.args?.[0]).toMatchObject({ params: { id: 'wallet-1' } });
 	expect(failWallet.args).toEqual(['wallet-1']);
 	expect(loadWallet).toMatchObject({ parentCallId: failWallet.callId, args: ['wallet-1'] });
 	expect(completionFor(state, loadWallet)).toMatchObject({
@@ -540,7 +541,7 @@ const assertStandardDecorators = (capture: Capture) => {
 
 const assertLinkedWorkspace = (capture: Capture) => {
 	const { state, stdout } = capture;
-	assertCompleteState(state, 'selective');
+	assertCompleteState(state);
 	expect(stdout).toContain('RASPUTIN_LINKED_WORKSPACE_STARTUP_COMPLETE');
 	expect(stdout).toMatch(
 		/\[rasputin\] instrumented .*(?:src[\\/]linked-workspace\.ts|dist[\\/]node[\\/]linked-workspace\.js)/i,
@@ -555,6 +556,10 @@ const assertLinkedWorkspace = (capture: Capture) => {
 
 	const failRequest = enterFor(state, 'src/linked-workspace.ts', 'failLinkedRequest');
 	const loadValue = enterFor(state, 'src/linked-workspace.ts', 'loadLinkedValue');
+	const route = state.events.find(
+		(event) => event.type === 'function_enter' && event.callId === failRequest.parentCallId,
+	);
+	expect(route?.args?.[0]).toMatchObject({ params: { id: 'value-1' } });
 	expect(loadValue).toMatchObject({ parentCallId: failRequest.callId, args: ['value-1'] });
 	expect(completionFor(state, loadValue)).toMatchObject({
 		type: 'function_exit',
