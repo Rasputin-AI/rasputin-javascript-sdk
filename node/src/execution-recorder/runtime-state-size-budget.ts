@@ -58,6 +58,7 @@ const dropEventValues = (events: RuntimeExecutionEvent[]) => {
 	const marker = () => rasputinUnavailable(VALUE_OMITTED_REASON);
 	const bounded = events.map((event): RuntimeExecutionEvent => {
 		if (event.type === 'function_enter') {
+			if (event.args === undefined) return { ...event };
 			dropped += event.args.length;
 			return { ...event, args: event.args.map(marker) };
 		}

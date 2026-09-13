@@ -1,0 +1,12 @@
+{
+	"extends": "../tsconfig.base.json",
+	"compilerOptions": {
+		"paths": {
+			"@rasputin-ai/core": ["../core/src/index.ts"],
+			"@rasputin-ai/recorder": ["../recorder/src/index.ts"]
+		},
+		"types": ["bun", "node"]
+	},
+	"include": ["./src/**/*.ts"],
+	"exclude": ["./dist/**", "./src/**/*.d.ts"]
+}

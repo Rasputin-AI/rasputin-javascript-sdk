@@ -8,7 +8,9 @@
 		"emitDeclarationOnly": true,
 		"noEmit": false,
 		"paths": {
-			"@rasputin-ai/core": ["../core/dist/index.d.ts"]
+			"@rasputin-ai/core": ["../core/dist/index.d.ts"],
+			"@rasputin-ai/instrumentation": ["../instrumentation/dist/index.d.ts"],
+			"@rasputin-ai/recorder": ["../recorder/dist/index.d.ts"]
 		},
 		"types": ["node"]
 	},

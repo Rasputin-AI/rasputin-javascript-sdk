@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
-import { encodeFunctionPlan } from '../../execution-recorder/function-plan';
-import type { InstrumentationManifestDelta } from '../instrumentation-manifest-delta';
+import type { InstrumentationManifestDelta } from '@rasputin-ai/instrumentation';
+import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import {
 	recordInstrumentationManifestDelta,
 	recordPrebuiltInstrumentationManifest,

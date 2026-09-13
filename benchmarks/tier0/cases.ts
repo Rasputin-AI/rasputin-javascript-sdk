@@ -605,7 +605,7 @@ const transportCase = (events: number): CaseDefinition => ({
 		let requests = 0;
 		const transport = create({
 			ingestUrl: 'http://127.0.0.1:9/ingest',
-			projectApiKey: 'tier0',
+			dsn: 'http://rdn_test@localhost/proj_test',
 			installSignalHandlers: false,
 			flushIntervalMs: 3_600_000,
 			batchSize: 100,

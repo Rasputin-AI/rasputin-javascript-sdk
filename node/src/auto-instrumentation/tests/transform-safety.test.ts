@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { rasputinOmitted } from '@rasputin-ai/core';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import ts from 'typescript';
 import { createExecutionRecorder } from '../../execution-recorder';
 import {
@@ -9,7 +10,6 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../execution-recorder/automatic-runtime';
 import { runScoped } from '../../test-helpers/run-scoped';
-import { transformSource } from '../transform-source';
 
 afterEach(() => {
 	resetAutomaticExecutionRuntime();
@@ -240,7 +240,7 @@ function work() {
 				event.type === 'function_enter' &&
 				state.functions.find((fn) => fn.functionId === event.functionId)?.name === 'lookup',
 		);
-		expect(lookup?.type === 'function_enter' ? lookup.args[0] : undefined).toEqual(
+		expect(lookup?.type === 'function_enter' ? lookup.args?.[0] : undefined).toEqual(
 			rasputinOmitted(),
 		);
 	});

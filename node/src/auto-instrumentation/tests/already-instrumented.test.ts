@@ -4,6 +4,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+	RASPUTIN_INSTRUMENTATION_PREAMBLE,
+	sourceIsRasputinInstrumented,
+	transformSource,
+} from '@rasputin-ai/instrumentation';
 import { buildNodeProbe } from '../../../../scripts/build-node-probe';
 import { loadSourceForInstrumentation } from '../bun-plugin';
 import { instrumentCompiledDirectory } from '../instrument-compiled-esm';
@@ -12,11 +17,6 @@ import {
 	resetInstrumentationManifestRegistry,
 	snapshotInstrumentationManifest,
 } from '../instrumentation-manifest-registry';
-import {
-	RASPUTIN_INSTRUMENTATION_PREAMBLE,
-	sourceIsRasputinInstrumented,
-	transformSource,
-} from '../transform-source';
 
 afterEach(() => {
 	resetInstrumentationManifestRegistry();

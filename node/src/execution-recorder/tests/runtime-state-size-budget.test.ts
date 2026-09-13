@@ -97,7 +97,7 @@ describe('runtime-state aggregate size budget', () => {
 		expect(enter?.type).toBe('function_enter');
 		expect(exit?.type).toBe('function_exit');
 		if (enter?.type === 'function_enter') {
-			expect(enter.args[0]).toEqual([
+			expect(enter.args?.[0]).toEqual([
 				RASPUTIN_WIRE_TAG,
 				'unavailable',
 				'runtime_state_size_budget',

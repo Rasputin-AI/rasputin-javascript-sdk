@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
-import { transformSource } from '../transform-source';
-import { instrumentationTreesAreIsomorphic } from '../verify-instrumentation-isomorphism';
+import { instrumentationTreesAreIsomorphic, transformSource } from '@rasputin-ai/instrumentation';
 
 describe('transform-time structural verification', () => {
 	test('accepted transforms stay isomorphic to the original tree', () => {

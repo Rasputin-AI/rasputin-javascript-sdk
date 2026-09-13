@@ -6,7 +6,7 @@ import { RasputinInit } from './rasputin-init';
 const LOCAL_API = 'http://localhost:3000';
 
 type TestFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-type Captured = { url: string; body: unknown };
+type Captured = { url: string; body: unknown; authorization: string | null };
 
 const recordingFetch = (): { fetch: TestFetch; received: Captured[] } => {
 	const received: Captured[] = [];
@@ -14,6 +14,7 @@ const recordingFetch = (): { fetch: TestFetch; received: Captured[] } => {
 		received.push({
 			url: String(input),
 			body: init?.body ? JSON.parse(String(init.body)) : null,
+			authorization: new Headers(init?.headers).get('authorization'),
 		});
 		return Response.json({ ok: true });
 	};
@@ -32,7 +33,8 @@ describe('RasputinInit (Elysia)', () => {
 	const init = (fetch: TestFetch, executionRecorder?: ExecutionRecorderOptions) => {
 		const created = RasputinInit(
 			{
-				projectApiKey: 'test-key',
+				dsn: 'http://rdn_test@localhost/proj_test',
+				projectApiKey: 'rp_test',
 				environment: 'test',
 				release: 'abcdef0',
 				apiUrl: LOCAL_API,
@@ -64,6 +66,7 @@ describe('RasputinInit (Elysia)', () => {
 		expect(response.status).toBe(500);
 		const ingest = received.find((item) => item.url.endsWith('/ingest'));
 		expect(ingest).toBeDefined();
+		expect(ingest?.authorization).toBe('Bearer rdn_test');
 		const body = ingest?.body as {
 			events: { type: string; message: string; request?: Record<string, unknown> }[];
 		};
@@ -151,6 +154,23 @@ describe('RasputinInit (Elysia)', () => {
 		});
 		const cases: Array<Parameters<typeof RasputinInit>[0]> = [
 			{
+				dsn: '',
+				projectApiKey: 'rp_test',
+				environment: 'test',
+				release: 'abcdef0',
+				apiUrl: LOCAL_API,
+				moduleUrl: import.meta.url,
+			},
+			{
+				dsn: '   ',
+				projectApiKey: 'rp_test',
+				environment: 'test',
+				release: 'abcdef0',
+				apiUrl: LOCAL_API,
+				moduleUrl: import.meta.url,
+			},
+			{
+				dsn: 'http://rdn_test@localhost/proj_test',
 				projectApiKey: '',
 				environment: 'test',
 				release: 'abcdef0',
@@ -158,14 +178,8 @@ describe('RasputinInit (Elysia)', () => {
 				moduleUrl: import.meta.url,
 			},
 			{
-				projectApiKey: '   ',
-				environment: 'test',
-				release: 'abcdef0',
-				apiUrl: LOCAL_API,
-				moduleUrl: import.meta.url,
-			},
-			{
-				projectApiKey: 'test-key',
+				dsn: 'http://rdn_test@localhost/proj_test',
+				projectApiKey: 'rp_test',
 				environment: 'test',
 				release: 'abcdef0',
 				apiUrl: LOCAL_API,
@@ -286,7 +300,8 @@ describe('RasputinInit (Elysia)', () => {
 		const { fetch, received } = recordingFetch();
 		const { client, plugin } = RasputinInit(
 			{
-				projectApiKey: 'test-key',
+				dsn: 'http://rdn_test@localhost/proj_test',
+				projectApiKey: 'rp_test',
 				environment: 'test',
 				release: 'abcdef0',
 				apiUrl: LOCAL_API,
@@ -344,7 +359,8 @@ describe('RasputinInit (Elysia)', () => {
 		const { fetch, received } = recordingFetch();
 		const { client, plugin } = RasputinInit(
 			{
-				projectApiKey: 'test-key',
+				dsn: 'http://rdn_test@localhost/proj_test',
+				projectApiKey: 'rp_test',
 				environment: 'test',
 				release: 'abcdef0',
 				apiUrl: LOCAL_API,

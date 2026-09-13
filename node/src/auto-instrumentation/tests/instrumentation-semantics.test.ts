@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import { createExecutionRecorder } from '../../execution-recorder';
 import {
 	installAutomaticExecutionRuntime,
 	resetAutomaticExecutionRuntime,
 } from '../../execution-recorder/automatic-runtime';
 import { runScoped } from '../../test-helpers/run-scoped';
-import { transformSource } from '../transform-source';
 
 afterEach(() => {
 	resetAutomaticExecutionRuntime();

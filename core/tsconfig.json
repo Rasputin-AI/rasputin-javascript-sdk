@@ -4,5 +4,5 @@
 		"types": ["bun"]
 	},
 	"include": ["./src/**/*.ts"],
-	"exclude": ["./fixtures/**"]
+	"exclude": ["./fixtures/**", "./dist/**", "./src/**/*.d.ts"]
 }

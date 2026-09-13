@@ -12,6 +12,7 @@
 		"esModuleInterop": true,
 		"resolveJsonModule": true,
 		"allowImportingTsExtensions": true,
-		"noEmit": true
+		"noEmit": true,
+		"outDir": "./dist"
 	}
 }

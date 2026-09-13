@@ -1,17 +1,26 @@
-import { isIP } from 'node:net';
-
 /**
  * Keep in sync with `packages/~core/lib/parameterize-message.ts` (minus logging).
  * ⚠️ FINGERPRINT IDENTITY LOCKSTEP — message templates must match the server
  * or generic-Error burst buckets split from server groups.
  * SDK copy — no ~core dependency at publish time.
  */
+
 const MAX_INPUT_LENGTH = 8192;
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
 type ReplacementRule = {
 	token: string;
 	pattern: RegExp;
 	validate?: (match: string) => boolean;
+};
+
+const isIpAddress = (value: string): boolean => {
+	if (IPV4.test(value)) return true;
+	try {
+		return new URL(`http://[${value}]`).hostname.length > 2;
+	} catch {
+		return false;
+	}
 };
 
 const RULES: readonly ReplacementRule[] = [
@@ -47,7 +56,7 @@ const RULES: readonly ReplacementRule[] = [
 		token: 'ip',
 		pattern:
 			/\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])/giu,
-		validate: (candidate) => isIP(candidate) !== 0,
+		validate: isIpAddress,
 	},
 	{
 		token: 'hash',

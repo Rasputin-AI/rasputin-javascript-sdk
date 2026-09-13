@@ -11,7 +11,7 @@ import { DEFAULT_API_URL } from './resolve-endpoint-urls';
 const LOCAL_API = 'http://localhost:3000';
 const INGEST_URL = `${LOCAL_API}/ingest`;
 
-type Captured = { url: string; body: unknown };
+type Captured = { url: string; body: unknown; authorization: string | null };
 
 const recordingFetch = (): { fetch: TransportFetch; received: Captured[] } => {
 	const received: Captured[] = [];
@@ -19,6 +19,7 @@ const recordingFetch = (): { fetch: TransportFetch; received: Captured[] } => {
 		received.push({
 			url: String(input),
 			body: init?.body ? JSON.parse(String(init.body)) : null,
+			authorization: new Headers(init?.headers).get('authorization'),
 		});
 		return Response.json({ ok: true });
 	};
@@ -36,6 +37,7 @@ describe('createClient', () => {
 	});
 
 	type ClientOverrides = {
+		dsn?: string;
 		projectApiKey?: string;
 		environment?: string;
 		release?: string;
@@ -47,7 +49,8 @@ describe('createClient', () => {
 
 	const clientOptions = (overrides: ClientOverrides = {}): RasputinOptions => {
 		const shared = {
-			projectApiKey: overrides.projectApiKey ?? 'test-key',
+			dsn: 'dsn' in overrides ? (overrides.dsn ?? '') : 'http://rdn_test@localhost/proj_test',
+			projectApiKey: 'projectApiKey' in overrides ? (overrides.projectApiKey ?? '') : 'rp_test',
 			environment: overrides.environment ?? 'test',
 			release: overrides.release ?? 'abcdef0',
 			...('apiUrl' in overrides ? { apiUrl: overrides.apiUrl } : { apiUrl: LOCAL_API }),
@@ -90,6 +93,7 @@ describe('createClient', () => {
 		const body = ingest?.body as { events: { type: string; message: string }[] };
 		expect(body.events).toHaveLength(1);
 		expect(body.events[0]).toMatchObject({ type: 'TypeError', message: 'boom' });
+		expect(ingest?.authorization).toBe('Bearer rdn_test');
 	});
 
 	test('does not materialize runtime state for a suppressed repeat', async () => {
@@ -186,7 +190,18 @@ describe('createClient', () => {
 		expect(received).toHaveLength(0);
 	});
 
-	test('empty and whitespace API keys do not send or announce', async () => {
+	test('empty and whitespace DSNs do not send or announce', async () => {
+		for (const dsn of ['', '   ', 'rp_secret']) {
+			const { fetch, received } = recordingFetch();
+			const rasputin = client({ dsn, projectApiKey: 'rp_test' }, { fetch, announceDeploy: true });
+			rasputin.captureException(new Error('nope'));
+			await rasputin.flush(5_000);
+			await Bun.sleep(20);
+			expect(received).toHaveLength(0);
+		}
+	});
+
+	test('empty and whitespace project API keys do not send or announce', async () => {
 		for (const projectApiKey of ['', '   ']) {
 			const { fetch, received } = recordingFetch();
 			const rasputin = client({ projectApiKey }, { fetch, announceDeploy: true });
@@ -216,9 +231,21 @@ describe('createClient', () => {
 
 	test('announces deploy on init when enabled', async () => {
 		const { fetch, received } = recordingFetch();
-		client({ release: 'aaaaaaa' }, { fetch, announceDeploy: true });
+		client({ release: 'aaaaaaa', projectApiKey: 'rp_test' }, { fetch, announceDeploy: true });
 		await Bun.sleep(20);
-		expect(received.some((item) => item.url.endsWith('/deploy'))).toBe(true);
+		const deploy = received.find((item) => item.url.endsWith('/deploy'));
+		expect(deploy).toBeDefined();
+		expect(deploy?.authorization).toBe('Bearer rp_test');
+	});
+
+	test('does not send the privileged project API key to ingest', async () => {
+		const { fetch, received } = recordingFetch();
+		const rasputin = client({ projectApiKey: 'rp_test' }, { fetch });
+		rasputin.captureException(new Error('boom'));
+		await rasputin.flush(5_000);
+		const ingest = received.find((item) => item.url === INGEST_URL);
+		expect(ingest?.authorization).toBe('Bearer rdn_test');
+		expect(received.some((item) => item.authorization === 'Bearer rp_test')).toBe(false);
 	});
 
 	test('missing environment skips deploy announcement', async () => {
@@ -243,7 +270,9 @@ describe('createClient', () => {
 		);
 		try {
 			const { fetch } = recordingFetch();
-			expect(() => client({ environment: 'test' }, { fetch, announceDeploy: true })).not.toThrow();
+			expect(() =>
+				client({ environment: 'test', projectApiKey: 'rp_test' }, { fetch, announceDeploy: true }),
+			).not.toThrow();
 			await Bun.sleep(30);
 			expect(announce).toHaveBeenCalled();
 		} finally {
@@ -253,7 +282,14 @@ describe('createClient', () => {
 
 	test('defaults to the production API origin', async () => {
 		const { fetch, received } = recordingFetch();
-		client({ apiUrl: undefined }, { fetch, announceDeploy: true });
+		client(
+			{
+				apiUrl: undefined,
+				dsn: 'https://rdn_test@api.rasputinai.dev/proj_test',
+				projectApiKey: 'rp_test',
+			},
+			{ fetch, announceDeploy: true },
+		);
 		await Bun.sleep(20);
 		expect(received.some((item) => item.url.startsWith(DEFAULT_API_URL))).toBe(true);
 	});

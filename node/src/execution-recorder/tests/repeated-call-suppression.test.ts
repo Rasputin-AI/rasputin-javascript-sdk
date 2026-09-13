@@ -77,17 +77,19 @@ describe('repeated-call suppression', () => {
 			'function_calls_suppressed',
 			'function_throw',
 		]);
-		if (
-			summary?.type === 'function_calls_suppressed' &&
-			lastCapturedExit?.type === 'function_exit'
-		) {
-			expect(summary.timestampMs).toBeGreaterThanOrEqual(lastCapturedExit.timestampMs);
-			expect(summary.lastTimestampMs).toBeGreaterThanOrEqual(summary.timestampMs);
-			expect(summary.totalDurationMs).toBeGreaterThanOrEqual(0);
-			expect(summary.totalDurationMs).toBe(Number(summary.totalDurationMs.toFixed(4)));
-			expect(summary.lastTimestampMs - summary.timestampMs).toBeGreaterThanOrEqual(
-				summary.totalDurationMs - 0.0001,
-			);
+		if (summary?.type === 'function_calls_suppressed') {
+			if (summary.lastTimestampMs === undefined || summary.totalDurationMs === undefined) {
+				throw new Error('expected measured suppression timings');
+			}
+			if (lastCapturedExit?.type === 'function_exit') {
+				expect(summary.timestampMs).toBeGreaterThanOrEqual(lastCapturedExit.timestampMs);
+				expect(summary.lastTimestampMs).toBeGreaterThanOrEqual(summary.timestampMs);
+				expect(summary.totalDurationMs).toBeGreaterThanOrEqual(0);
+				expect(summary.totalDurationMs).toBe(Number(summary.totalDurationMs.toFixed(4)));
+				expect(summary.lastTimestampMs - summary.timestampMs).toBeGreaterThanOrEqual(
+					summary.totalDurationMs - 0.0001,
+				);
+			}
 		}
 		const firstSnapshot = execution.getErrorState(thrown);
 		const secondSnapshot = execution.getErrorState(thrown);
@@ -173,7 +175,7 @@ describe('repeated-call suppression', () => {
 		expect(
 			state?.events.some(
 				(event) =>
-					event.type === 'function_enter' && event.functionId === childId && event.args[0] === 6,
+					event.type === 'function_enter' && event.functionId === childId && event.args?.[0] === 6,
 			),
 		).toBe(false);
 		expectCompleteCallTree(state?.events ?? []);
@@ -267,7 +269,7 @@ describe('repeated-call suppression', () => {
 		);
 		const failingEnter = state?.events.find(
 			(event) =>
-				event.type === 'function_enter' && event.functionId === childId && event.args[0] === 5,
+				event.type === 'function_enter' && event.functionId === childId && event.args?.[0] === 5,
 		);
 		expect(failingEnter).toMatchObject({ parentCallId: 1, args: [5] });
 		const failingCallId = failingEnter?.type === 'function_enter' ? failingEnter.callId : undefined;

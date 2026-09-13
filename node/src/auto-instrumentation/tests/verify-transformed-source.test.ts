@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { transformedSourceIsInvalid, transformSource } from '@rasputin-ai/instrumentation';
 import { transformSourceCached } from '../transform-disk-cache';
-import { transformSource } from '../transform-source';
-import { transformedSourceIsInvalid } from '../verify-transformed-source';
 
 describe('transformed source verification', () => {
 	test('engine validation rejects a jump to a label that no longer binds', () => {

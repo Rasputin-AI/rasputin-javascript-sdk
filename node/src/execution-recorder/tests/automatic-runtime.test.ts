@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { rasputinOmitted } from '@rasputin-ai/core';
-import { transformSource } from '../../auto-instrumentation/transform-source';
+import { transformSource } from '@rasputin-ai/instrumentation';
+import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import { runScoped } from '../../test-helpers/run-scoped';
 import {
 	AUTOMATIC_RUNTIME_SYMBOL,
@@ -10,7 +11,6 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../automatic-runtime';
 import { createExecutionRecorder } from '../execution-recorder';
-import { encodeFunctionPlan } from '../function-plan';
 
 afterEach(() => {
 	resetAutomaticExecutionRuntime();

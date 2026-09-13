@@ -4,7 +4,8 @@ const scenario = process.env.RASPUTIN_ENV_SCENARIO ?? 'valid';
 const apiUrl = process.env.RASPUTIN_ENV_API_URL ?? 'http://127.0.0.1:1';
 
 const options = {
-	projectApiKey: 'test-key',
+	dsn: 'http://rdn_test@localhost/proj_test',
+	projectApiKey: 'rp_test',
 	release: 'abcdef0',
 	environment: 'production',
 	apiUrl,

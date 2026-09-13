@@ -1,0 +1,19 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"rootDir": "./src",
+		"outDir": "./dist",
+		"declaration": true,
+		"declarationMap": true,
+		"emitDeclarationOnly": true,
+		"noEmit": false,
+		"allowImportingTsExtensions": false,
+		"paths": {
+			"@rasputin-ai/core": ["../core/dist/index.d.ts"],
+			"@rasputin-ai/recorder": ["../recorder/dist/index.d.ts"]
+		},
+		"types": ["node"]
+	},
+	"include": ["./src/**/*.ts"],
+	"exclude": ["./src/**/*.d.ts", "./src/**/*.test.ts"]
+}

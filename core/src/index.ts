@@ -7,10 +7,12 @@ export type {
 	RasputinOptions,
 } from './create-client/create-client-types';
 export { isClientEnabled } from './create-client/is-client-enabled';
+export { isLocalDsnPublicKey, parseDsn } from './create-client/parse-dsn';
 export { resolveEndpointUrls } from './create-client/resolve-endpoint-urls';
 export { createIngestEvent } from './create-ingest-event/create-ingest-event';
 export type { RequestContext } from './create-ingest-event/create-ingest-event-types';
 export type {
+	RuntimeAwaitedEvent,
 	RuntimeCaptureCoverage,
 	RuntimeCaptureProfile,
 	RuntimeExecutionEvent,
@@ -19,10 +21,13 @@ export type {
 	RuntimeExecutionRecorderMetrics,
 	RuntimeExecutionRequest,
 	RuntimeExecutionState,
+	RuntimeExpressionObservedEvent,
 	RuntimeFunctionCallsSuppressedEvent,
 	RuntimeFunctionEnterEvent,
 	RuntimeFunctionExitEvent,
 	RuntimeFunctionThrowEvent,
+	RuntimeHistoryLink,
+	RuntimeProvenance,
 	RuntimeStateSizeTruncation,
 	RuntimeThrowLocation,
 } from './create-ingest-event/runtime-execution-state-types';

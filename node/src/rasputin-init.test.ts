@@ -12,6 +12,7 @@ const listenerSnapshot = () => ({
 });
 
 const inertOptions = {
+	projectApiKey: 'rp_test',
 	environment: 'test',
 	release: 'abcdef0',
 	apiUrl: LOCAL_API,
@@ -29,16 +30,31 @@ describe('RasputinInit inert enablement', () => {
 	});
 
 	const cases: Array<{ name: string; options: Parameters<typeof RasputinInit>[0] }> = [
-		{ name: 'empty API key', options: { ...inertOptions, projectApiKey: '' } },
-		{ name: 'whitespace API key', options: { ...inertOptions, projectApiKey: '   ' } },
-		{ name: 'empty release', options: { ...inertOptions, projectApiKey: 'test-key', release: '' } },
+		{ name: 'empty DSN', options: { ...inertOptions, dsn: '' } },
+		{ name: 'whitespace DSN', options: { ...inertOptions, dsn: '   ' } },
+		{
+			name: 'empty project API key',
+			options: {
+				...inertOptions,
+				dsn: 'http://rdn_test@localhost/proj_test',
+				projectApiKey: '',
+			},
+		},
+		{
+			name: 'empty release',
+			options: { ...inertOptions, dsn: 'http://rdn_test@localhost/proj_test', release: '' },
+		},
 		{
 			name: 'whitespace release',
-			options: { ...inertOptions, projectApiKey: 'test-key', release: '   ' },
+			options: { ...inertOptions, dsn: 'http://rdn_test@localhost/proj_test', release: '   ' },
 		},
 		{
 			name: 'enabled: false',
-			options: { ...inertOptions, projectApiKey: 'test-key', enabled: false },
+			options: {
+				...inertOptions,
+				dsn: 'http://rdn_test@localhost/proj_test',
+				enabled: false,
+			},
 		},
 	];
 
@@ -73,11 +89,11 @@ describe('RasputinInit inert enablement', () => {
 		});
 	}
 
-	test('a valid key installs process listeners that close() removes', async () => {
+	test('a valid DSN installs process listeners that close() removes', async () => {
 		const before = listenerSnapshot();
 		const client = RasputinInit({
 			...inertOptions,
-			projectApiKey: 'test-key',
+			dsn: 'http://rdn_test@localhost/proj_test',
 			installTransportSignalHandlers: true,
 		});
 		clients.push(client);

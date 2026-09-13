@@ -9,7 +9,7 @@ export type SdkModuleId =
 
 export const SDK_MODULE_PATHS: Record<SdkModuleId, string> = {
 	safeSerialize: 'node/src/execution-recorder/safe-serialize.ts',
-	transformSource: 'node/src/auto-instrumentation/transform-source.ts',
+	transformSource: 'instrumentation/src/transform-source.ts',
 	executionRecorder: 'node/src/execution-recorder/execution-recorder.ts',
 	automaticRuntime: 'node/src/execution-recorder/automatic-runtime.ts',
 	manifestRegistry: 'node/src/auto-instrumentation/instrumentation-manifest-registry.ts',

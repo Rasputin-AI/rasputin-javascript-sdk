@@ -1,0 +1,11 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ESNext", "DOM"],
+		"types": [],
+		"paths": {
+			"@rasputin-fixture/api-client": ["./vendor/api-client/index.d.ts"]
+		}
+	},
+	"include": ["./src/**/*.ts", "./vite.config.ts"]
+}

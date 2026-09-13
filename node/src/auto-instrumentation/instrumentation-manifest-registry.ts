@@ -14,8 +14,8 @@ import {
 	type SourcePosition,
 	sourceLocatorFromFile,
 } from '@rasputin-ai/core';
-import { definitionFromEncodedPlan } from '../execution-recorder/function-plan';
-import type { InstrumentationManifestDelta } from './instrumentation-manifest-delta';
+import type { InstrumentationManifestDelta } from '@rasputin-ai/instrumentation';
+import { definitionFromEncodedPlan } from '@rasputin-ai/recorder';
 
 export const INSTRUMENTATION_MANIFEST_SYMBOL = 'rasputin.instrumentation.manifest.v3';
 

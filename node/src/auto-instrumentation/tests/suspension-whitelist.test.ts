@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
-import ts from 'typescript';
 import {
 	decideAsyncInstrumentation,
+	transformSource,
 	unexpectedSuspensionSyntaxKindNames,
-} from '../suspension-whitelist';
-import { transformSource } from '../transform-source';
+} from '@rasputin-ai/instrumentation';
+import ts from 'typescript';
 
 const parseFn = (source: string) => {
 	const file = ts.createSourceFile(

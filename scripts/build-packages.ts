@@ -4,7 +4,7 @@ import { $ } from 'bun';
 const sdkRoot = join(import.meta.dir, '..');
 const build = join(import.meta.dir, 'build-package.ts');
 
-for (const name of ['core', 'node', 'elysia']) {
+for (const name of ['core', 'node', 'elysia', 'browser']) {
 	const dir = join(sdkRoot, name);
 	console.log(`building @rasputin-ai/${name}…`);
 	await $`bun ${build} ${dir}`;

@@ -3,6 +3,8 @@ artifacts/
 
 **/*.tsbuildinfo
 dist/
+dist-dep-none/
+dist-dep-full/
 .rasputin/
 .env
 .turbo

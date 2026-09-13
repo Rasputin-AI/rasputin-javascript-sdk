@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { functionHasPreBodyParameterEvaluation } from '@rasputin-ai/instrumentation';
 import ts from 'typescript';
-import { functionHasPreBodyParameterEvaluation } from '../parameter-initializer-may-run-code';
 
 const parseFn = (source: string) => {
 	const file = ts.createSourceFile(

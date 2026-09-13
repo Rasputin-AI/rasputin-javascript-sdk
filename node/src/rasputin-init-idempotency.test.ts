@@ -17,7 +17,8 @@ const removeProcessListener = process.off.bind(process) as unknown as (
 ) => void;
 
 const validOptions = {
-	projectApiKey: 'test-key',
+	dsn: 'http://rdn_test@localhost/proj_test',
+	projectApiKey: 'rp_test',
 	environment: 'test',
 	release: 'abcdef0',
 	apiUrl: LOCAL_API,
@@ -50,7 +51,7 @@ describe('RasputinInit process-handler idempotency', () => {
 	test('valid init followed by inert init keeps the first installation', async () => {
 		const before = listenerSnapshot();
 		const valid = RasputinInit(validOptions);
-		const inert = RasputinInit({ ...validOptions, projectApiKey: '' });
+		const inert = RasputinInit({ ...validOptions, dsn: '' });
 		clients.push(valid, inert);
 		expect(process.listenerCount('uncaughtException')).toBe(before.uncaughtException + 1);
 		expect(process.listenerCount('SIGTERM')).toBe(before.SIGTERM + 1);

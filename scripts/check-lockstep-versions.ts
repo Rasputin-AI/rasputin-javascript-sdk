@@ -10,6 +10,7 @@ const expectedDeps: Record<SdkPackageName, Partial<Record<string, string>>> = {
 	core: {},
 	node: { '@rasputin-ai/core': 'version' },
 	elysia: { '@rasputin-ai/core': 'version', '@rasputin-ai/node': 'version' },
+	browser: {},
 };
 
 export type SdkLockstepManifests = Record<SdkPackageName, SdkPackageJson> & {
@@ -21,6 +22,7 @@ const readLockstepManifests = (): SdkLockstepManifests => ({
 	core: readPackageJson('core'),
 	node: readPackageJson('node'),
 	elysia: readPackageJson('elysia'),
+	browser: readPackageJson('browser'),
 });
 
 /** Validate an immutable package snapshot so tests never rewrite publishable manifests in place. */
