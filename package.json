@@ -20,7 +20,7 @@
 		"validate": "turbo run lint typecheck && bun run version:check && bun run tier0:check",
 		"tier0": "bun benchmarks/tier0/run.ts",
 		"tier0:check": "biome check benchmarks && tsc -p benchmarks/tsconfig.json --noEmit",
-		"test": "bun test \"--path-ignore-patterns=fixtures/**\" \"--path-ignore-patterns=artifacts/**\" \"--path-ignore-patterns=**/tests-browser/**\" --isolate",
+		"test": "bun test \"--path-ignore-patterns=fixtures/**\" \"--path-ignore-patterns=artifacts/**\" \"--path-ignore-patterns=**/tests-browser/**\" \"--path-ignore-patterns=**/browser-smoke.test.ts\" --isolate",
 		"test:browser-prototype": "bun test ./browser && bun fixtures/browser-prototype/scripts/build-both.ts && bun test ./fixtures/browser-prototype/tests",
 		"test:browser-prototype:browsers": "bun run test:browser-prototype && bun run --cwd fixtures/browser-prototype test:browsers",
 		"test:ci": "bun run test",
