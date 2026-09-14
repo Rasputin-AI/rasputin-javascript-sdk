@@ -26,9 +26,8 @@ describe('production stack parsing', () => {
 			},
 		]);
 		const resolved = resolveProductionStack(stack, {
-			schemaVersion: 1,
+			schema_version: 1,
 			buildId: 'test',
-			release: 'test',
 			functions: [],
 			identities: [],
 			callSites: [],
@@ -61,9 +60,8 @@ describe('production stack parsing', () => {
 				'    at explode (http://127.0.0.1:4173/assets/missing-abc.js:1:40)',
 			].join('\n'),
 			{
-				schemaVersion: 1,
+				schema_version: 1,
 				buildId: 'test',
-				release: 'test',
 				functions: [
 					{
 						functionId: 'rf_explode',

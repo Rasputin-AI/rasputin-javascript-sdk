@@ -23,7 +23,7 @@ export const readArtifacts = (root: string): LocalArtifacts => {
 	}
 	const value: unknown = JSON.parse(readFileSync(artifactsPath, 'utf8'));
 	if (!value || typeof value !== 'object') throw new Error('artifacts.json is not an object');
-	if (!('functions' in value) || !('debugImages' in value) || !('schemaVersion' in value)) {
+	if (!('functions' in value) || !('debugImages' in value) || !('schema_version' in value)) {
 		throw new Error('artifacts.json missing required fields');
 	}
 	if (!Array.isArray(value.functions) || !value.functions.every(isFunction)) {
@@ -77,9 +77,8 @@ export const readArtifacts = (root: string): LocalArtifacts => {
 		];
 	});
 	return {
-		schemaVersion: 1,
+		schema_version: 1,
 		buildId: 'buildId' in value && typeof value.buildId === 'string' ? value.buildId : 'unknown',
-		release: 'release' in value && typeof value.release === 'string' ? value.release : 'unknown',
 		functions: value.functions,
 		identities,
 		callSites: 'callSites' in value && Array.isArray(value.callSites) ? value.callSites : [],

@@ -148,10 +148,10 @@ describe('rasputin vite plugin', () => {
 			false,
 		);
 		const written: unknown = JSON.parse(readFileSync(join(directory, 'artifacts.json'), 'utf8'));
-		if (!written || typeof written !== 'object' || !('schemaVersion' in written)) {
+		if (!written || typeof written !== 'object' || !('schema_version' in written)) {
 			throw new Error('invalid artifacts');
 		}
-		expect(written.schemaVersion).toBe(1);
+		expect(written.schema_version).toBe(1);
 		expect('classification' in written).toBe(true);
 		expect('expressionSites' in written).toBe(true);
 		if (!('debugImages' in written) || !Array.isArray(written.debugImages)) {
@@ -421,8 +421,9 @@ export async function create(name) { return { ok: name } }
 		if (!written || typeof written !== 'object') throw new Error('invalid artifacts');
 		expect(written).toMatchObject({
 			buildId: 'b_explicit_test',
-			release,
+			schema_version: 1,
 		});
+		expect(written).not.toHaveProperty('release');
 	});
 
 	test('generates a distinct compile id per plugin instance and ignores SHA overrides', () => {

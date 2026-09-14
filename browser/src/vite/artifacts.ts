@@ -15,6 +15,7 @@ export type ManifestFunction = {
 	name: string;
 	packageName: string | null;
 	packageRelativePath: string | null;
+	repositoryPath?: string;
 	line: number | null;
 	column: number | null;
 	endLine: number | null;
@@ -37,6 +38,7 @@ export type ArtifactCallSite = {
 	calleeText: string;
 	packageName: string | null;
 	packageRelativePath: string | null;
+	repositoryPath?: string;
 	line: number;
 	column: number;
 	endLine: number;
@@ -50,6 +52,7 @@ export type ArtifactDestructure = {
 	sourceParam: string;
 	packageName: string | null;
 	packageRelativePath: string | null;
+	repositoryPath?: string;
 	line: number;
 	column: number;
 	binding: InstrumentationParamBinding;
@@ -96,11 +99,9 @@ export type ProvenanceBuildStats = {
 };
 
 export type LocalArtifacts = {
-	schemaVersion: 1;
+	schema_version: 1;
 	/** Exact browser compilation identity. Namespace for compact module indices. */
 	buildId: string;
-	/** Source/deployment revision, usually a Git SHA. */
-	release: string;
 	functions: ManifestFunction[];
 	identities: ArtifactIdentity[];
 	callSites: ArtifactCallSite[];

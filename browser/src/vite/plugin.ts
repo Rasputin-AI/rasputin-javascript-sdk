@@ -307,9 +307,8 @@ export const rasputin = (options: RasputinViteOptions): Plugin[] => {
 		const manifestFunctions = [...functions.values()];
 		const sites = [...expressionSites.values()];
 		return {
-			schemaVersion: 1,
+			schema_version: 1,
 			buildId: identity.buildId,
-			release: identity.release,
 			functions: manifestFunctions,
 			identities: runtimeIdentities.map((item) => {
 				const match = manifestFunctions.find(
@@ -341,6 +340,7 @@ export const rasputin = (options: RasputinViteOptions): Plugin[] => {
 		if (!input.upload || options.uploadArtifacts === false) return;
 		void uploadBrowserArtifacts({
 			artifacts,
+			release: identity.release,
 			projectApiKey: options.projectApiKey,
 			apiUrl: options.apiUrl,
 			replace: input.replace === true,

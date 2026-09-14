@@ -4,6 +4,7 @@ const DEFAULT_API_URL = 'https://api.rasputinai.dev';
 
 export const uploadBrowserArtifacts = async (input: {
 	artifacts: LocalArtifacts;
+	release: string;
 	projectApiKey?: string;
 	apiUrl?: string;
 	/** Overwrite an existing artifact for this buildId. Production uploads omit this. */
@@ -24,6 +25,7 @@ export const uploadBrowserArtifacts = async (input: {
 			},
 			body: JSON.stringify({
 				buildId: input.artifacts.buildId,
+				release: input.release,
 				contentHash: contentHash(input.artifacts),
 				artifact: input.artifacts,
 				...(input.replace === true ? { replace: true } : {}),

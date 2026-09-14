@@ -2,10 +2,11 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import type { LocalArtifacts } from '../src/vite/artifacts.ts';
 import { uploadBrowserArtifacts } from '../src/vite/upload-browser-artifacts.ts';
 
+const RELEASE = 'a39498e31207580763ebac2c752a82fdb30b133b';
+
 const artifacts: LocalArtifacts = {
-	schemaVersion: 1 as const,
+	schema_version: 1 as const,
 	buildId: 'b_test_compile',
-	release: 'a39498e31207580763ebac2c752a82fdb30b133b',
 	functions: [],
 	identities: [],
 	callSites: [],
@@ -26,16 +27,18 @@ describe('uploadBrowserArtifacts', () => {
 
 	test('skips blank keys, DSN public keys, and full DSN values', async () => {
 		process.env.RASPUTIN_PROJECT_API_KEY = '';
-		expect(await uploadBrowserArtifacts({ artifacts })).toBe('skipped');
+		expect(await uploadBrowserArtifacts({ artifacts, release: RELEASE })).toBe('skipped');
 		expect(
 			await uploadBrowserArtifacts({
 				artifacts,
+				release: RELEASE,
 				projectApiKey: 'rdn_public',
 			}),
 		).toBe('skipped');
 		expect(
 			await uploadBrowserArtifacts({
 				artifacts,
+				release: RELEASE,
 				projectApiKey: 'https://rdn_public@api.rasputinai.dev/proj_1',
 			}),
 		).toBe('skipped');
@@ -55,6 +58,7 @@ describe('uploadBrowserArtifacts', () => {
 			expect(
 				await uploadBrowserArtifacts({
 					artifacts,
+					release: RELEASE,
 					projectApiKey: 'rp_secret',
 					apiUrl: 'https://api.rasputinai.dev',
 				}),
@@ -81,6 +85,7 @@ describe('uploadBrowserArtifacts', () => {
 			expect(
 				await uploadBrowserArtifacts({
 					artifacts,
+					release: RELEASE,
 					projectApiKey: 'rp_secret',
 					apiUrl: 'https://api.rasputinai.dev',
 					replace: true,
@@ -89,6 +94,7 @@ describe('uploadBrowserArtifacts', () => {
 			expect(bodies).toEqual([
 				expect.objectContaining({
 					buildId: 'b_test_compile',
+					release: RELEASE,
 					replace: true,
 				}),
 			]);
@@ -105,6 +111,7 @@ describe('uploadBrowserArtifacts', () => {
 			expect(
 				await uploadBrowserArtifacts({
 					artifacts,
+					release: RELEASE,
 					projectApiKey: 'rp_secret',
 					apiUrl: 'https://api.rasputinai.dev',
 				}),
