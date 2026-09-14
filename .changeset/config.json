@@ -2,7 +2,9 @@
 	"$schema": "https://unpkg.com/@changesets/config@3.1.2/schema.json",
 	"changelog": "@changesets/cli/changelog",
 	"commit": false,
-	"fixed": [["@rasputin-ai/core", "@rasputin-ai/node", "@rasputin-ai/elysia"]],
+	"fixed": [
+		["@rasputin-ai/core", "@rasputin-ai/node", "@rasputin-ai/elysia", "@rasputin-ai/browser"]
+	],
 	"access": "public",
 	"baseBranch": "main",
 	"updateInternalDependencies": "patch",
