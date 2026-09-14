@@ -5,7 +5,7 @@ export const SDK_ROOT = join(import.meta.dir, '..');
 
 export const SDK_MANIFEST = join(SDK_ROOT, 'package.json');
 
-export const PUBLISHABLE_PACKAGES = ['core', 'node', 'elysia'] as const;
+export const PUBLISHABLE_PACKAGES = ['core', 'node', 'elysia', 'browser'] as const;
 
 export type SdkPackageName = (typeof PUBLISHABLE_PACKAGES)[number];
 

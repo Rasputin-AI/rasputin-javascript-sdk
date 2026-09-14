@@ -208,7 +208,7 @@ const prepareLinkedFixtureWorkspace = async () => {
 	const linkedSdkRoot = join(linkedFixtureWorkspace, 'workspace-sdk');
 	// Copy the SDK instead of workspace-linking this checkout. Bun install rewrites the source
 	// package's node_modules junctions to the consumer, and those links break after the temp dir dies.
-	for (const packageName of ['core', 'node', 'elysia']) {
+	for (const packageName of ['core', 'recorder', 'instrumentation', 'node', 'elysia']) {
 		const packageDirectory = join(linkedSdkRoot, packageName);
 		cpSync(join(sdkRoot, packageName), packageDirectory, {
 			recursive: true,
@@ -216,10 +216,14 @@ const prepareLinkedFixtureWorkspace = async () => {
 		});
 		const packageJsonPath = join(packageDirectory, 'package.json');
 		const pkg = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {
-			exports?: { '.'?: Record<string, string> };
+			exports?: { '.'?: Record<string, string> | string };
 		};
 		if (!pkg.exports?.['.']) {
 			throw new Error(`Linked SDK package ${packageName} is missing a "." export`);
+		}
+		if (typeof pkg.exports['.'] === 'string') {
+			writeFileSync(packageJsonPath, `${JSON.stringify(pkg, null, 2)}\n`);
+			continue;
 		}
 		// Published exports point at bundled dist, which Bun already skips. The hang came from Bun
 		// loading a workspace-linked SDK's TypeScript, so the copy's bun export points at source.
@@ -237,7 +241,9 @@ const prepareLinkedFixtureWorkspace = async () => {
 				dependencies: {
 					'@rasputin-ai/core': 'workspace:*',
 					'@rasputin-ai/elysia': 'workspace:*',
+					'@rasputin-ai/instrumentation': 'workspace:*',
 					'@rasputin-ai/node': 'workspace:*',
+					'@rasputin-ai/recorder': 'workspace:*',
 					elysia: '1.4.28',
 				},
 			},
@@ -547,7 +553,7 @@ const assertLinkedWorkspace = (capture: Capture) => {
 		/\[rasputin\] instrumented .*(?:src[\\/]linked-workspace\.ts|dist[\\/]node[\\/]linked-workspace\.js)/i,
 	);
 	expect(stdout).not.toMatch(
-		/\[rasputin\] instrumented .*(?:workspace-sdk)[\\/](?:core|node|elysia)[\\/]/i,
+		/\[rasputin\] instrumented .*(?:workspace-sdk)[\\/](?:core|node|elysia|instrumentation|recorder)[\\/]/i,
 	);
 	expect(state.execution).toMatchObject({
 		kind: 'http',

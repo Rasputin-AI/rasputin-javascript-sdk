@@ -13,6 +13,12 @@ import {
 	runtimeFunctionId,
 } from '@rasputin-ai/core';
 import {
+	definitionFromEncodedPlan,
+	type EncodedFunctionPlan,
+	encodedPlanOmitsCallValues,
+	runExactlyOnce,
+} from '@rasputin-ai/recorder';
+import {
 	type CompactSuppression,
 	type ExecutionJournal,
 	ExecutionJournalPool,
@@ -28,15 +34,8 @@ import type {
 	ExecutionState,
 	PreparedCallHandle,
 } from './execution-recorder-types';
-import {
-	definitionFromEncodedPlan,
-	type EncodedFunctionPlan,
-	encodedPlanOmitsCallValues,
-	estimatedCallBytesFor,
-	type PreparedFunctionPlan,
-} from './function-plan';
+import { estimatedCallBytesFor, type PreparedFunctionPlan } from './function-plan';
 import { type RecorderMemoryAllocation, RecorderMemoryBudget } from './recorder-memory-budget';
-import { runExactlyOnce } from './run-exactly-once';
 import { enforceRuntimeStateSizeBudget } from './runtime-state-size-budget';
 import { createSafeSerializer } from './safe-serialize';
 import { createSourceExclusionMatcher } from './source-exclusions';
@@ -403,7 +402,12 @@ export const createExecutionRecorder = (
 	const encodeEventValues = (events: ExecutionEvent[]): ExecutionEvent[] =>
 		events.map((event) => {
 			if (event.type === 'function_enter') {
-				return { ...event, args: event.args.map((argument) => serializer.encode(argument)) };
+				return {
+					...event,
+					...(event.args === undefined
+						? {}
+						: { args: event.args.map((argument) => serializer.encode(argument)) }),
+				};
 			}
 			if (event.type === 'function_exit') {
 				return { ...event, returnValue: serializer.encode(event.returnValue) };
@@ -456,7 +460,7 @@ export const createExecutionRecorder = (
 		for (const event of events) {
 			if (
 				event.type === 'function_enter' &&
-				event.args.some((arg) => rasputinTagKind(arg) === 'omitted')
+				(event.args ?? []).some((arg) => rasputinTagKind(arg) === 'omitted')
 			) {
 				return true;
 			}

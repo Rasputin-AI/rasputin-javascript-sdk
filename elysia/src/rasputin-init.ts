@@ -231,6 +231,7 @@ const buildPlugin = (
  *
  * @example
  * const { client, plugin } = RasputinInit({
+ *  dsn: process.env.RASPUTIN_DSN!,
  *  projectApiKey: process.env.RASPUTIN_PROJECT_API_KEY!,
  *  release: process.env.RASPUTIN_RELEASE!,
  *  environment: process.env.NODE_ENV ?? 'development',
@@ -289,7 +290,7 @@ export function RasputinInit(
 			runtime,
 			recorderEnabled,
 			{
-				projectApiKey: options.projectApiKey ?? '',
+				projectApiKey: options.projectApiKey,
 				release: options.release,
 				apiUrl: options.apiUrl,
 				fetch,
@@ -313,7 +314,7 @@ export function RasputinInit(
 		const client = createClient({ ...options, enabled: false });
 		const runtime = createExecutionRecorder({ enabled: false });
 		const wrappedClient = withExecution(client, runtime, false, {
-			projectApiKey: options.projectApiKey ?? '',
+			projectApiKey: options.projectApiKey,
 			release: options.release,
 			apiUrl: options.apiUrl,
 			enabled: false,

@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import {
 	recordInstrumentationManifestDelta,
 	resetInstrumentationManifestRegistry,
 } from '../../auto-instrumentation/instrumentation-manifest-registry';
-import { transformSource } from '../../auto-instrumentation/transform-source';
 import { runScoped } from '../../test-helpers/run-scoped';
 import {
 	installAutomaticExecutionRuntime,
@@ -147,7 +147,7 @@ describe('audit regressions', () => {
 		const enter = state?.events.find(
 			(event) => event.type === 'function_enter' && event.callId === childThrow?.callId,
 		);
-		expect(enter?.type === 'function_enter' ? enter.args[0] : undefined).toEqual({ x: 2 });
+		expect(enter?.type === 'function_enter' ? enter.args?.[0] : undefined).toEqual({ x: 2 });
 		expect(enter?.type === 'function_enter' ? enter.capturedAt : undefined).toBe('throw');
 	});
 

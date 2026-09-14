@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import { createExecutionRecorder } from '../../execution-recorder';
 import { installAutomaticExecutionRuntime } from '../../execution-recorder/automatic-runtime';
 import { runScoped } from '../../test-helpers/run-scoped';
-import { transformSource } from '../transform-source';
 
 const source = `
 const failLater = () => Promise.reject(new Error('fire-and-forget failure'));

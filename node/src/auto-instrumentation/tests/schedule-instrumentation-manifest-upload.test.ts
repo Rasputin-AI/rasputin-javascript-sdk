@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { resolve } from 'node:path';
-import { encodeFunctionPlan } from '../../execution-recorder/function-plan';
+import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import {
 	recordInstrumentationManifestDelta,
 	resetInstrumentationManifestRegistry,

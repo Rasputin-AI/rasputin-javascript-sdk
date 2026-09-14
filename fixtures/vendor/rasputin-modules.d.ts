@@ -26,6 +26,7 @@ declare module '@rasputin-ai/node' {
 
 declare module '@rasputin-ai/core' {
 	export type RasputinOptions = {
+		dsn: string;
 		projectApiKey: string;
 		environment: string;
 		release: string;

@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { transformSource } from '../transform-source';
+import { transformSource } from '@rasputin-ai/instrumentation';
 
 const cases: Array<{ name: string; source: string; run: string }> = [
 	{

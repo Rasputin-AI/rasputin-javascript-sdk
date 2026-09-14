@@ -2,7 +2,9 @@
 	"extends": "../tsconfig.base.json",
 	"compilerOptions": {
 		"paths": {
-			"@rasputin-ai/core": ["../core/src/index.ts"]
+			"@rasputin-ai/core": ["../core/src/index.ts"],
+			"@rasputin-ai/instrumentation": ["../instrumentation/src/index.ts"],
+			"@rasputin-ai/recorder": ["../recorder/src/index.ts"]
 		},
 		"types": ["bun"]
 	},

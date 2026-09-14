@@ -4,7 +4,8 @@ const scenario = process.env.RASPUTIN_LIFETIME_SCENARIO ?? 'deploy';
 const apiUrl = process.env.RASPUTIN_LIFETIME_API_URL ?? 'http://127.0.0.1:1';
 
 const options = {
-	projectApiKey: 'audit-key',
+	dsn: 'http://rdn_test@localhost/proj_test',
+	projectApiKey: 'rp_test',
 	release: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
 	environment: 'audit',
 	enabled: true,

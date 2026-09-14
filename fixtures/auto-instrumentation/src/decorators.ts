@@ -51,7 +51,8 @@ const verifyDecorators = async () => {
 };
 
 const client = RasputinInit({
-	projectApiKey: 'fixture-key',
+	dsn: 'http://rdn_local@localhost/local',
+	projectApiKey: 'rp_test',
 	environment: 'fixture',
 	release: 'aaaaaaaa',
 	apiUrl: process.env.RASPUTIN_API_URL,

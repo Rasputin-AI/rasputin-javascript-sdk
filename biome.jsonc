@@ -6,7 +6,13 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": ["**", "!!fixtures/dist"]
+		"includes": [
+			"**",
+			"!!fixtures/dist",
+			"!!fixtures/browser-prototype/dist",
+			"!!fixtures/browser-prototype/dist-plain",
+			"!!fixtures/browser-prototype/.rasputin"
+		]
 	},
 	"formatter": {
 		"enabled": true,

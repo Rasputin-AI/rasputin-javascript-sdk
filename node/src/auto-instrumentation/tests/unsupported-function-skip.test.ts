@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import { createExecutionRecorder } from '../../execution-recorder';
 import {
 	installAutomaticExecutionRuntime,
@@ -13,7 +14,6 @@ import {
 	resetInstrumentationManifestRegistry,
 	snapshotInstrumentationManifest,
 } from '../instrumentation-manifest-registry';
-import { transformSource } from '../transform-source';
 
 afterEach(() => {
 	resetAutomaticExecutionRuntime();

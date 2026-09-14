@@ -241,7 +241,7 @@ describe('execution recorder semantics', () => {
 
 		const state = execution.getErrorState(thrown);
 		const failing = state?.events.find(
-			(event) => event.type === 'function_enter' && event.args[0] === 5,
+			(event) => event.type === 'function_enter' && event.args?.[0] === 5,
 		);
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{

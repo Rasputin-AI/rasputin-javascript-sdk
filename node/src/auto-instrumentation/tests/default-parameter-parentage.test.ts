@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { transformSource } from '@rasputin-ai/instrumentation';
+import { definitionFromEncodedPlan } from '@rasputin-ai/recorder';
 import { createExecutionRecorder } from '../../execution-recorder';
 import {
 	installAutomaticExecutionRuntime,
 	resetAutomaticExecutionRuntime,
 } from '../../execution-recorder/automatic-runtime';
-import { definitionFromEncodedPlan } from '../../execution-recorder/function-plan';
 import { runScoped } from '../../test-helpers/run-scoped';
-import { transformSource } from '../transform-source';
 
 afterEach(() => {
 	resetAutomaticExecutionRuntime();

@@ -4,8 +4,16 @@ import type { TransportFetch, TransportStats } from '../transport/transport-type
 
 type RasputinBaseOptions = {
 	/**
-	 * Project API key from the Rasputin dashboard. Required.
-	 * An empty or whitespace-only value makes the SDK fully inert.
+	 * Public ingest DSN from project settings. Required for runtime reporting.
+	 * Safe to include in application config. An empty or invalid value makes
+	 * the SDK fully inert.
+	 */
+	dsn: string;
+
+	/**
+	 * Secret project API key for privileged operations such as deploy
+	 * announcement and instrumentation manifest upload. Required. An empty
+	 * value makes the SDK fully inert. Do not put this in frontend code.
 	 */
 	projectApiKey: string;
 
@@ -32,8 +40,9 @@ type RasputinBaseOptions = {
 
 	/**
 	 * Master on/off switch. When `false`, nothing is captured or sent and no
-	 * process handlers are installed. A blank `projectApiKey` or `release` is
-	 * also inert. Useful for local dev or tests without removing init code.
+	 * process handlers are installed. A blank `dsn`, `projectApiKey`, or
+	 * `release` is also inert.
+	 * Useful for local dev or tests without removing init code.
 	 *
 	 * @default true
 	 */
@@ -88,8 +97,9 @@ type RasputinBaseOptions = {
  *
  * ```ts
  * RasputinInit({
- *   projectApiKey: 'rp_…',      // from your Rasputin project settings
- *   environment: 'production',  // e.g. production | staging | preview
+ *   dsn: process.env.RASPUTIN_DSN!,
+ *   projectApiKey: process.env.RASPUTIN_PROJECT_API_KEY!,
+ *   environment: 'production',
  *   release: process.env.RASPUTIN_RELEASE!,
  * });
  * ```

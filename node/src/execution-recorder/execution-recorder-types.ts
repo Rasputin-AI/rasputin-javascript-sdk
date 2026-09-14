@@ -13,7 +13,8 @@ import type {
 	RuntimeFunctionEnterEvent,
 	SourcePosition,
 } from '@rasputin-ai/core';
-import type { EncodedFunctionPlan, PreparedFunctionPlan } from './function-plan';
+import type { EncodedFunctionPlan } from '@rasputin-ai/recorder';
+import type { PreparedFunctionPlan } from './function-plan';
 
 /** A file glob (`src/logger/**`) or a regular expression matched against a function id. */
 export type ExecutionSourceExclusion = string | RegExp;

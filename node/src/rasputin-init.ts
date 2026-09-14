@@ -135,6 +135,7 @@ const withExecution = (
  *
  * @example
  * RasputinInit({
+ *   dsn: process.env.RASPUTIN_DSN!,
  *   projectApiKey: process.env.RASPUTIN_PROJECT_API_KEY!,
  *   release: process.env.RASPUTIN_RELEASE!,
  *   environment: process.env.NODE_ENV ?? 'development',
@@ -176,7 +177,7 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 			runtime,
 			recorderEnabled,
 			{
-				projectApiKey: options.projectApiKey ?? '',
+				projectApiKey: options.projectApiKey,
 				release: options.release,
 				apiUrl: options.apiUrl,
 				enabled,
@@ -198,7 +199,7 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 			createExecutionRecorder({ enabled: false }),
 			false,
 			{
-				projectApiKey: options.projectApiKey ?? '',
+				projectApiKey: options.projectApiKey,
 				release: options.release,
 				apiUrl: options.apiUrl,
 				enabled: false,

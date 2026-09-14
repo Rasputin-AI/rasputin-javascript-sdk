@@ -2,8 +2,8 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import { buildNodeProbe } from '../../../../scripts/build-node-probe';
-import { transformSource } from '../../auto-instrumentation/transform-source';
 import {
 	installAutomaticExecutionRuntime,
 	resetAutomaticExecutionRuntime,

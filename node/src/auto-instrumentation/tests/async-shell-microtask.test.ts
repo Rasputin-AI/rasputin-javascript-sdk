@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { transformSource } from '../transform-source';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import { settlementIndex, thenOrder } from './settlement-oracle';
 
 const load = (source: string, fileName: string, name: string) => {

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import { resetInstrumentationManifestRegistry } from '../../auto-instrumentation/instrumentation-manifest-registry';
 import { runScoped } from '../../test-helpers/run-scoped';
 import { createExecutionRecorder } from '../execution-recorder';
-import { encodeFunctionPlan } from '../function-plan';
 
 afterEach(() => {
 	resetInstrumentationManifestRegistry();

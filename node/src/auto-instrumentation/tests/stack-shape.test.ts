@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import { foldSyntheticFrames } from '../../../../core/src/parse-stack/fold-synthetic-frames';
 import { parseStack } from '../../../../core/src/parse-stack/parse-stack';
-import { transformSource } from '../transform-source';
 
 const fixture = (name: string) => resolve('node/src/auto-instrumentation/tests/fixtures', name);
 

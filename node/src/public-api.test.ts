@@ -30,7 +30,8 @@ describe('public @rasputin-ai/node API', () => {
 
 	test('public execution objects only expose createScope, trace, and getStats', async () => {
 		const client = nodeSdk.RasputinInit({
-			projectApiKey: 'test-key',
+			dsn: 'http://rdn_test@localhost/proj_test',
+			projectApiKey: 'rp_test',
 			environment: 'test',
 			release: 'abcdef0',
 			apiUrl: 'http://127.0.0.1:1',

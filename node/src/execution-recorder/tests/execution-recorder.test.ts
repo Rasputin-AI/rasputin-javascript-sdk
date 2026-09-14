@@ -89,7 +89,7 @@ describe('execution recorder', () => {
 		expect(new Set(states.map((state) => state?.executionId)).size).toBe(2);
 		const capturedIds = states
 			.flatMap((state) => state?.events.filter((event) => event.type === 'function_enter') ?? [])
-			.map((event) => event.args[0])
+			.map((event) => event.args?.[0])
 			.sort();
 		expect(capturedIds).toEqual(['fast', 'slow']);
 	});
@@ -251,7 +251,7 @@ describe('execution recorder', () => {
 				(event) =>
 					event.type === 'function_enter' &&
 					event.functionId === processItemId &&
-					event.args[0] === 5,
+					event.args?.[0] === 5,
 			),
 		).toBe(false);
 	});

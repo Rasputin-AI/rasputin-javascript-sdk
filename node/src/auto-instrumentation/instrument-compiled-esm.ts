@@ -8,6 +8,7 @@ import {
 	hashInstrumentationManifest,
 	type InstrumentationManifestContent,
 } from '@rasputin-ai/core';
+import { sourceIsRasputinInstrumented, transformSource } from '@rasputin-ai/instrumentation';
 import {
 	recordInstrumentationManifestDelta,
 	resetInstrumentationManifestRegistry,
@@ -15,7 +16,6 @@ import {
 } from './instrumentation-manifest-registry';
 import { isApplicationSource } from './source-classification';
 import { createSourceMapLocationMapper } from './source-map-locations';
-import { sourceIsRasputinInstrumented, transformSource } from './transform-source';
 
 const compiledJavaScript = /\.[cm]?js$/i;
 

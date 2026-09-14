@@ -32,6 +32,10 @@ export type RuntimeFunctionDefinition = {
 	 * `parentCallId` on nearby events is still the store at enter time, not rewritten.
 	 */
 	parentAttribution?: 'pre_body_parameter_evaluation';
+	/** Compact browser emit indices. The build artifact owns the verbose identity. */
+	moduleIndex?: number;
+	planIndex?: number;
+	siteIndex?: number;
 };
 
 type PackageBoundary = {

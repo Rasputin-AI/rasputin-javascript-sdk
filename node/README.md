@@ -10,6 +10,7 @@ Initialize once when your application starts:
 import { RasputinInit } from '@rasputin-ai/node';
 
 export const rasputin = RasputinInit({
+  dsn: process.env.RASPUTIN_DSN!,
   projectApiKey: process.env.RASPUTIN_PROJECT_API_KEY!,
   release: process.env.RASPUTIN_RELEASE!,
   environment: process.env.NODE_ENV ?? 'development',
@@ -33,7 +34,8 @@ try {
 
 | Field | Required | Description |
 | --- | --- | --- |
-| `projectApiKey` | yes | Project API key from the Rasputin dashboard |
+| `dsn` | yes | Public project DSN from Rasputin project settings. Safe for application runtime. |
+| `projectApiKey` | yes | Secret project API key for deploy announcement and instrumentation manifest upload |
 | `environment` | yes | Environment such as `production`, `staging`, or `preview` |
 | `release` | yes | Git commit SHA for the deployed version |
 | `enabled` | no | Enables or disables the SDK; defaults to `true` |

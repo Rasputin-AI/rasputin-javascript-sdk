@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import { foldSyntheticFrames } from '../../../../core/src/parse-stack/fold-synthetic-frames';
 import { parseStack } from '../../../../core/src/parse-stack/parse-stack';
 import { createExecutionRecorder } from '../../execution-recorder';
@@ -6,7 +7,6 @@ import {
 	installAutomaticExecutionRuntime,
 	resetAutomaticExecutionRuntime,
 } from '../../execution-recorder/automatic-runtime';
-import { transformSource } from '../transform-source';
 import {
 	generatedAwaitPositionPrograms,
 	generatedConciseAwaitPrograms,

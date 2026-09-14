@@ -151,7 +151,8 @@ beforeAll(async () => {
 		`import { RasputinInit } from '@rasputin-ai/node';
 
 const client = RasputinInit({
-  projectApiKey: 'smoke-key',
+  dsn: 'http://rdn_test@localhost/proj_test',
+  projectApiKey: 'rp_test',
   environment: 'smoke',
   release: 'bbbbbbb',
   apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},
@@ -173,7 +174,8 @@ await client.flush(5_000);
 		`import { RasputinInit } from '@rasputin-ai/node';
 
 const client = RasputinInit({
-  projectApiKey: 'smoke-key',
+  dsn: 'http://rdn_test@localhost/proj_test',
+  projectApiKey: 'rp_test',
   environment: 'smoke',
   release: 'ccccccc',
   apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},
@@ -206,7 +208,8 @@ await client.flush(5_000);
 import { RasputinInit } from '@rasputin-ai/elysia';
 
 const { client, plugin } = RasputinInit({
-  projectApiKey: 'smoke-key',
+  dsn: 'http://rdn_test@localhost/proj_test',
+  projectApiKey: 'rp_test',
   environment: 'smoke',
   release: 'ddddddd',
   apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},
@@ -233,7 +236,8 @@ await client.flush(5_000);
 (async () => {
   const { RasputinInit } = await import('@rasputin-ai/node');
   const client = RasputinInit({
-    projectApiKey: 'smoke-key',
+    dsn: 'http://rdn_test@localhost/proj_test',
+    projectApiKey: 'rp_test',
     environment: 'smoke',
     release: 'eeeeeee',
     apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},

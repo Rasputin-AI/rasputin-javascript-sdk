@@ -1,0 +1,22 @@
+{
+	"name": "@rasputin-ai/browser-prototype-fixture",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "bun --bun ./node_modules/vite/bin/vite.js build",
+		"build:plain": "bun --bun ./node_modules/vite/bin/vite.js build --outDir dist-plain",
+		"preview": "bun --bun ./node_modules/vite/bin/vite.js preview --port 4173",
+		"test": "bun test tests/build-identity.test.ts tests/measure.test.ts",
+		"test:browsers": "playwright test"
+	},
+	"dependencies": {
+		"@rasputin-ai/browser": "workspace:*",
+		"@rasputin-fixture/api-client": "file:./vendor/api-client"
+	},
+	"devDependencies": {
+		"@playwright/test": "1.55.0",
+		"typescript": "6.0.3",
+		"vite": "6.3.5"
+	}
+}

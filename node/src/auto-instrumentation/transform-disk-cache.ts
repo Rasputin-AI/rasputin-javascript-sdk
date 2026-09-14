@@ -15,17 +15,15 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { SDK_VERSION } from '../sdk-meta';
 import type {
 	InstrumentationManifestDelta,
 	RawManifestFunction,
-} from './instrumentation-manifest-delta';
+	TransformedSource,
+	TransformSourceOptions,
+} from '@rasputin-ai/instrumentation';
+import { transformSource } from '@rasputin-ai/instrumentation';
+import { SDK_VERSION } from '../sdk-meta';
 import { sourceMapPayloadForCache } from './source-map-locations';
-import {
-	type TransformedSource,
-	type TransformSourceOptions,
-	transformSource,
-} from './transform-source';
 
 type CachedFunction = Omit<RawManifestFunction, 'paramNames'> & { paramNames: string[] };
 

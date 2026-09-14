@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import type { EncodedFunctionPlan } from '@rasputin-ai/recorder';
 import { runScoped } from '../../test-helpers/run-scoped';
 import { createExecutionRecorder } from '../execution-recorder';
-import type { EncodedFunctionPlan } from '../function-plan';
 
 describe('runtime store invariant', () => {
 	test('a missed resume drops the call tree and disables the plan', () => {

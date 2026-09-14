@@ -69,9 +69,9 @@ export const createClient = (
 		const activation = resolveClientActivation(options);
 		if (!activation.enabled) return noopClient();
 
-		const { projectApiKey, release } = activation;
+		const { ingestToken, projectApiKey, apiUrl, release } = activation;
 		const environment = options.environment;
-		const { ingestUrl, deployUrl } = resolveEndpointUrls(options.apiUrl);
+		const { ingestUrl, deployUrl } = resolveEndpointUrls(apiUrl);
 		const repoRoot = resolveRepoRoot(options);
 		if (repoRoot) warnIfSuspiciousRepoRoot(repoRoot);
 
@@ -120,7 +120,7 @@ export const createClient = (
 
 		const transport = createTransport({
 			ingestUrl,
-			projectApiKey,
+			projectApiKey: ingestToken,
 			enabled: true,
 			fetch: hooks.fetch,
 			installSignalHandlers: hooks.installTransportSignalHandlers,

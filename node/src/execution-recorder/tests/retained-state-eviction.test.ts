@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
-import { transformSource } from '../../auto-instrumentation/transform-source';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import { runScoped } from '../../test-helpers/run-scoped';
 import {
 	installAutomaticExecutionRuntime,

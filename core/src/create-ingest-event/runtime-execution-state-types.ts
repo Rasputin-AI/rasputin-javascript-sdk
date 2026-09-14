@@ -7,9 +7,16 @@ import type { RuntimeFunctionDefinition, SourcePosition } from '../source-identi
 
 /**
  * What kind of work this recording belongs to.
- * HTTP requests use `http`. Background work uses `job`, `scheduled`, or `custom`.
+ * HTTP requests use `http`. Browser UI work uses `interaction` or `detached`.
  */
-export type RuntimeExecutionKind = 'http' | 'serverless' | 'job' | 'scheduled' | 'custom';
+export type RuntimeExecutionKind =
+	| 'http'
+	| 'serverless'
+	| 'job'
+	| 'scheduled'
+	| 'custom'
+	| 'interaction'
+	| 'detached';
 
 /** HTTP details for a request-scoped recording. Same shape as `RequestContext`. */
 export type RuntimeExecutionRequest = {
@@ -18,12 +25,17 @@ export type RuntimeExecutionRequest = {
 	status?: number | null;
 };
 
+/** How a browser call was attributed to an interaction. */
+export type RuntimeProvenance = 'observed' | 'inferred' | 'inferred-ambiguous' | 'unlinked';
+
 /** Labels for one recording: what kind of work it is, and optional HTTP details. */
 export type RuntimeExecutionMetadata = {
-	/** `http` for a request, `job` for a background task, and so on. */
+	/** `http` for a request, `interaction` for a browser gesture, and so on. */
 	kind: RuntimeExecutionKind;
 	/** Human-readable name you passed to `execution.createScope()`, such as `sync-invoices`. */
 	name?: string;
+	/** Browser event type that rooted this recording, such as `click`. */
+	eventType?: string;
 	/** HTTP method, route, and status when this recording is a request. */
 	request?: RuntimeExecutionRequest;
 };
@@ -39,13 +51,17 @@ export type RuntimeFunctionEnterEvent = {
 	parentCallId?: number;
 	/** Milliseconds from the start of this request or job. */
 	timestampMs: number;
-	/** Arguments as captured (redacted and size-limited). */
-	args: unknown[];
+	/** Arguments as captured (redacted and size-limited). Absent when not retained. */
+	args?: unknown[];
+	/** True when arguments were not retained. Distinct from `args: []` (called with none). */
+	argsOmitted?: true;
 	/**
 	 * `throw` when arguments were read at throw time for a previously summarized call.
 	 * Omitted means they were captured at function entry.
 	 */
 	capturedAt?: 'enter' | 'throw';
+	/** How this call was attributed to the current browser execution. */
+	provenance?: RuntimeProvenance;
 };
 
 /** A recorded function returned normally. */
@@ -55,8 +71,8 @@ export type RuntimeFunctionExitEvent = {
 	callId: number;
 	/** Milliseconds from the start of this request or job. */
 	timestampMs: number;
-	/** How long this call ran, in milliseconds. */
-	durationMs: number;
+	/** How long this call ran, in milliseconds. Omitted when not measured. */
+	durationMs?: number;
 	/** Return value as captured (redacted and size-limited). */
 	returnValue?: unknown;
 };
@@ -82,8 +98,8 @@ export type RuntimeFunctionThrowEvent = {
 	callId: number;
 	/** Milliseconds from the start of this request or job. */
 	timestampMs: number;
-	/** How long this call ran before it threw, in milliseconds. */
-	durationMs: number;
+	/** How long this call ran before it threw, in milliseconds. Omitted when not measured. */
+	durationMs?: number;
 	/** The thrown value, captured the same way as other values. */
 	error?: unknown;
 	/** Source location of the throw, when the stack could be mapped. */
@@ -100,12 +116,30 @@ export type RuntimeFunctionCallsSuppressedEvent = {
 	parentCallId?: number;
 	/** When the first extra call happened, in milliseconds from execution start. */
 	timestampMs: number;
-	/** When the most recent extra call finished. */
-	lastTimestampMs: number;
+	/** When the most recent extra call finished. Omitted when not measured. */
+	lastTimestampMs?: number;
 	/** How many extra successful calls this row stands in for. */
 	suppressedCallCount: number;
-	/** Combined run time of those extra calls, in milliseconds. */
-	totalDurationMs: number;
+	/** Combined run time of those extra calls, in milliseconds. Omitted when not measured. */
+	totalDurationMs?: number;
+};
+
+/** A recorded function awaited a value. Browser recordings use this for compiled `await`. */
+export type RuntimeAwaitedEvent = {
+	type: 'awaited';
+	callId: number;
+	timestampMs: number;
+	value?: unknown;
+	omitted?: true;
+};
+
+/** A compile-time observe site recorded a value on the failing execution. */
+export type RuntimeExpressionObservedEvent = {
+	type: 'expression_observed';
+	siteId: string | number;
+	callId?: number;
+	timestampMs: number;
+	value: unknown;
 };
 
 /** One step in the recorded call history. */
@@ -113,7 +147,9 @@ export type RuntimeExecutionEvent =
 	| RuntimeFunctionEnterEvent
 	| RuntimeFunctionExitEvent
 	| RuntimeFunctionThrowEvent
-	| RuntimeFunctionCallsSuppressedEvent;
+	| RuntimeFunctionCallsSuppressedEvent
+	| RuntimeAwaitedEvent
+	| RuntimeExpressionObservedEvent;
 
 /** Recorder cost for this one request or job, not process-wide totals. */
 export type RuntimeExecutionRecorderMetrics = {
@@ -165,6 +201,12 @@ export type RuntimeCaptureProfile = {
 	timings: RuntimeCaptureCoverage;
 };
 
+export type RuntimeHistoryLink = {
+	executionId: string;
+	relationship: 'observed-write' | 'last-observed-write' | 'inferred';
+	key?: string;
+};
+
 /**
  * Snapshot of the request or job that failed: which functions ran, with what
  * arguments and return values, up to the recorder's size and redaction limits.
@@ -177,10 +219,10 @@ export type RuntimeExecutionState = {
 	captureProfile: RuntimeCaptureProfile;
 	/** Id of this recording. Unique within the process. */
 	executionId: string;
-	/** When this request or job started, as an ISO timestamp. */
-	startedAt: string;
-	/** How long it had been running when the snapshot was taken, in milliseconds. */
-	durationMs: number;
+	/** When this request or job started, as an ISO timestamp. Omitted when not measured. */
+	startedAt?: string;
+	/** How long it had been running when the snapshot was taken, in milliseconds. Omitted when not measured. */
+	durationMs?: number;
 	/** Recorder cost for this execution only. */
 	recorder?: RuntimeExecutionRecorderMetrics;
 	/** Kind of work, optional name, and HTTP details. */
@@ -204,8 +246,25 @@ export type RuntimeExecutionState = {
 			| 'long_lived_execution_budget'
 			| 'retained_state_evicted'
 			| 'attribution_invariant'
-			| 'plan_disabled_after_attribution_invariant';
-		valuesDropped: number;
-		eventsDropped: number;
+			| 'plan_disabled_after_attribution_invariant'
+			| 'values_off'
+			| 'helpers_sparse'
+			| 'value_observations_omitted'
+			| 'open_execution_budget'
+			| 'structural_events_truncated';
+		valuesDropped?: number;
+		eventsDropped?: number;
+	};
+	/** Exact browser compilation identity. Namespace for compact moduleIndex.planIndex. */
+	buildId?: string;
+	/** Successful prior executions linked by observed writes. */
+	historyLinks?: RuntimeHistoryLink[];
+	/** Honesty notes from the browser recorder (truncation, inferred attribution). */
+	notes?: string[];
+	/** Compact browser indices when functionId is a `moduleIndex.planIndex` id. */
+	browser?: {
+		/** Same exact compilation identity as runtime_state.buildId. */
+		buildId?: string;
+		degradation?: 'normal' | 'values-off' | 'helpers-sparse';
 	};
 };
