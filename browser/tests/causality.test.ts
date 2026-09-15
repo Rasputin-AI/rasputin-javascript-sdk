@@ -78,8 +78,15 @@ function explode(orderId) { throw new TypeError('cannot read code of ' + orderId
 		);
 		const throws = (snapshot?.events ?? []).filter((event) => event.type === 'function_throw');
 		expect(throws).toHaveLength(2);
-		const origin = throws.find((event) => event.type === 'function_throw' && !event.error);
-		const propagated = throws.find((event) => event.type === 'function_throw' && event.error);
+		const origin = throws.find(
+			(event) =>
+				event.type === 'function_throw' &&
+				event.error !== undefined &&
+				!('__rasputin_type' in event.error),
+		);
+		const propagated = throws.find(
+			(event) => event.type === 'function_throw' && event.error && '__rasputin_type' in event.error,
+		);
 		expect(origin?.type === 'function_throw' ? origin.callId : undefined).toBeDefined();
 		expect(propagated?.type === 'function_throw' ? propagated.error : undefined).toEqual({
 			__rasputin_type: 'ErrorReference',

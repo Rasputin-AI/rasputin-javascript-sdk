@@ -26,7 +26,7 @@ export type IngestEvent = {
 	environment: string;
 	origin: IngestOrigin;
 	/** Whether stack frames were source-map resolved before send. */
-	resolution?: FrameResolution;
+	resolution: FrameResolution;
 	release: string;
 	request?: {
 		method?: string | null;

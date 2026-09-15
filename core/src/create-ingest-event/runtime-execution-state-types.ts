@@ -261,10 +261,4 @@ export type RuntimeExecutionState = {
 	historyLinks?: RuntimeHistoryLink[];
 	/** Honesty notes from the browser recorder (truncation, inferred attribution). */
 	notes?: string[];
-	/** Compact browser indices when functionId is a `moduleIndex.planIndex` id. */
-	browser?: {
-		/** Same exact compilation identity as runtime_state.buildId. */
-		buildId?: string;
-		degradation?: 'normal' | 'values-off' | 'helpers-sparse';
-	};
 };

@@ -100,10 +100,10 @@ type FunctionThrowEvent = {
 	type: 'function_throw';
 	callId: number;
 	timestampMs: number;
-	errorName?: string;
-	errorMessage?: string;
 	priorSuccessfulRuns?: number;
-	error?: { __rasputin_type: 'ErrorReference'; callId: number };
+	error?:
+		| { __rasputin_type: 'ErrorReference'; callId: number }
+		| { name?: string; message?: string };
 };
 
 type AwaitedEvent = {

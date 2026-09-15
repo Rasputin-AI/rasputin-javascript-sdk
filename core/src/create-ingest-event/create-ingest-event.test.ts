@@ -21,9 +21,7 @@ const IngestEventSchema = Type.Object({
 	occurred_at: Type.String(),
 	environment: Type.String(),
 	origin: Type.Union([Type.Literal('server'), Type.Literal('client')]),
-	resolution: Type.Optional(
-		Type.Union([Type.Literal('exact'), Type.Literal('partial'), Type.Literal('none')]),
-	),
+	resolution: Type.Union([Type.Literal('exact'), Type.Literal('partial'), Type.Literal('none')]),
 	release: Type.String({ minLength: 1 }),
 	request: Type.Optional(
 		Type.Object({

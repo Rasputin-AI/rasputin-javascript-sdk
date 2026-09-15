@@ -35,7 +35,6 @@ export type RuntimeFunctionDefinition = {
 	/** Compact browser emit indices. The build artifact owns the verbose identity. */
 	moduleIndex?: number;
 	planIndex?: number;
-	siteIndex?: number;
 };
 
 type PackageBoundary = {

@@ -40,8 +40,7 @@ const snapshot = (overrides: Partial<ExecutionSnapshot> = {}): ExecutionSnapshot
 			type: 'function_throw',
 			callId: 1,
 			timestampMs: 25,
-			errorName: 'TypeError',
-			errorMessage: 'boom',
+			error: { name: 'TypeError', message: 'boom' },
 		},
 	],
 	captureMode: 'values',
@@ -57,7 +56,6 @@ describe('mapBrowserRuntimeState', () => {
 		expect(state.execution.kind).toBe('interaction');
 		expect(state.execution.eventType).toBe('click');
 		expect(state.buildId).toBe('b_1');
-		expect(state.browser?.buildId).toBe('b_1');
 		expect(state.functions[0]?.functionId).toBe('3.1');
 		expect(state.functions[0]?.name).toBe('checkout');
 		expect(state.functions[0]?.source).toEqual({
@@ -158,8 +156,7 @@ describe('mapBrowserRuntimeState', () => {
 						type: 'function_throw',
 						callId: 2,
 						timestampMs: 20,
-						errorName: 'Error',
-						errorMessage: 'blocked',
+						error: { name: 'Error', message: 'blocked' },
 					},
 					{
 						type: 'function_throw',
@@ -216,7 +213,6 @@ describe('mapBrowserRuntimeState', () => {
 	test('omits compile identity when no buildId is supplied', () => {
 		const state = mapBrowserRuntimeState(snapshot());
 		expect(state.buildId).toBeUndefined();
-		expect(state.browser?.buildId).toBeUndefined();
 	});
 
 	test('value omission is selective and partial, not full/complete', () => {

@@ -12,7 +12,7 @@ export type BrowserIngestEvent = {
 	occurred_at: string;
 	environment: string;
 	origin: 'client';
-	resolution?: 'exact' | 'partial' | 'none';
+	resolution: 'exact' | 'partial' | 'none';
 	/** Source/deployment revision, usually a Git SHA. Not the compilation identity. */
 	release: string;
 	runtime_state?: BrowserIngestRuntimeState;
@@ -45,7 +45,6 @@ export type BrowserIngestRuntimeState = {
 		};
 		moduleIndex?: number;
 		planIndex?: number;
-		siteIndex?: number;
 	}>;
 	events: Array<Record<string, unknown> & { type: string }>;
 	truncated?: { eventsDropped: number };
@@ -63,9 +62,4 @@ export type BrowserIngestRuntimeState = {
 		key?: string;
 	}>;
 	notes?: string[];
-	browser?: {
-		/** Same compilation identity as runtime_state.buildId. */
-		buildId?: string;
-		degradation?: 'normal' | 'values-off' | 'helpers-sparse';
-	};
 };

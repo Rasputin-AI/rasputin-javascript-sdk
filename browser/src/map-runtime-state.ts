@@ -67,7 +67,7 @@ const mapEvents = (events: RecorderEvent[]): BrowserIngestRuntimeState['events']
 				callId: event.callId,
 				timestampMs: event.timestampMs,
 				...(durationMs === undefined ? {} : { durationMs }),
-				...mapThrowError(event),
+				...(event.error === undefined ? {} : { error: event.error }),
 			});
 			continue;
 		}
@@ -100,17 +100,6 @@ const mapEvents = (events: RecorderEvent[]): BrowserIngestRuntimeState['events']
 		});
 	}
 	return mapped;
-};
-
-const mapThrowError = (
-	event: Extract<RecorderEvent, { type: 'function_throw' }>,
-): { error: unknown } | Record<string, never> => {
-	if (event.error) return { error: event.error };
-	const error: { name?: string; message?: string } = {};
-	if (event.errorName !== undefined) error.name = event.errorName;
-	if (event.errorMessage !== undefined) error.message = event.errorMessage;
-	if (error.name === undefined && error.message === undefined) return {};
-	return { error };
 };
 
 export const mapBrowserRuntimeState = (
@@ -146,33 +135,28 @@ export const mapBrowserRuntimeState = (
 		},
 		functions: snapshot.functions.map(mapFunction),
 		events: mapEvents(snapshot.events),
-		browser: {
-			degradation: snapshot.captureProfile ?? 'normal',
-		},
 	};
 	if (snapshot.startedAtIso) state.startedAt = snapshot.startedAtIso;
 	if (snapshot.durationMs > 0) state.durationMs = snapshot.durationMs;
-	if (buildId) {
-		state.buildId = buildId;
-		state.browser = {
-			...state.browser,
-			buildId,
-		};
-	}
+	if (buildId) state.buildId = buildId;
 	if (valuesOff || helpersSparse || valuesPartial || boundariesPartial) {
+		let reason: string;
+		if (valuesOff) {
+			reason = 'values_off';
+		} else if (helpersSparse) {
+			reason = 'helpers_sparse';
+		} else if (holdClosed) {
+			reason = 'long_lived_execution_budget';
+		} else if (openCapped) {
+			reason = 'open_execution_budget';
+		} else if (valuesOmitted) {
+			reason = 'value_observations_omitted';
+		} else {
+			reason = 'structural_events_truncated';
+		}
 		state.capture = {
 			completeness: 'partial',
-			reason: valuesOff
-				? 'values_off'
-				: helpersSparse
-					? 'helpers_sparse'
-					: holdClosed
-						? 'long_lived_execution_budget'
-						: openCapped
-							? 'open_execution_budget'
-							: valuesOmitted
-								? 'value_observations_omitted'
-								: 'structural_events_truncated',
+			reason,
 		};
 	}
 	if (snapshot.historyLinks.length > 0) {

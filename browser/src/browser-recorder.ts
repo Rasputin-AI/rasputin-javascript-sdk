@@ -855,17 +855,20 @@ export const createBrowserRecorder = (options: BrowserInitOptions = {}) => {
 		return undefined;
 	};
 
-	const thrownFields = (error: unknown): { errorName?: string; errorMessage?: string } => {
+	const thrownFields = (error: unknown): { error?: { name?: string; message?: string } } => {
 		if (typeof error !== 'object' || error === null) return {};
-		const errorName =
+		const name =
 			inheritedDataString(error, 'name') ??
 			(error instanceof Error && typeof error.constructor.name === 'string'
 				? error.constructor.name
 				: undefined);
-		const errorMessage = inheritedDataString(error, 'message');
+		const message = inheritedDataString(error, 'message');
+		if ((name === undefined || name.length === 0) && message === undefined) return {};
 		return {
-			...(errorName === undefined || errorName.length === 0 ? {} : { errorName }),
-			...(errorMessage === undefined ? {} : { errorMessage }),
+			error: {
+				...(name === undefined || name.length === 0 ? {} : { name }),
+				...(message === undefined ? {} : { message }),
+			},
 		};
 	};
 

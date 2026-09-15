@@ -17,7 +17,7 @@ export type IngestSummary = {
 	code?: string | null;
 	environment: string;
 	origin: IngestOrigin;
-	resolution?: FrameResolution;
+	resolution: FrameResolution;
 	release: string;
 };
 

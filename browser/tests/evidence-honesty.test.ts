@@ -283,11 +283,8 @@ function explode() { throw new TypeError('bad-type'); }
 		if (!snapshot) throw new Error('missing snapshot');
 		const throwEvent = snapshot.events.find((event) => event.type === 'function_throw');
 		expect(
-			throwEvent && throwEvent.type === 'function_throw' ? throwEvent.errorName : undefined,
-		).toBe('TypeError');
-		expect(
-			throwEvent && throwEvent.type === 'function_throw' ? throwEvent.errorMessage : undefined,
-		).toBe('bad-type');
+			throwEvent && throwEvent.type === 'function_throw' ? throwEvent.error : undefined,
+		).toEqual({ name: 'TypeError', message: 'bad-type' });
 		const mapped = mapBrowserRuntimeState(snapshot);
 		const mappedThrow = mapped.events.find((event) => event.type === 'function_throw');
 		expect(mappedThrow && 'error' in mappedThrow ? mappedThrow.error : undefined).toEqual({
@@ -406,10 +403,7 @@ function explode() { throw Object.create(null); }
 		const snapshot = getBrowserErrorState(thrown);
 		if (!snapshot) throw new Error('missing snapshot');
 		const throwEvent = snapshot.events.find((event) => event.type === 'function_throw');
-		expect(throwEvent && throwEvent.type === 'function_throw' ? throwEvent.errorName : 'x').toBe(
-			undefined,
-		);
-		expect(throwEvent && throwEvent.type === 'function_throw' ? throwEvent.errorMessage : 'x').toBe(
+		expect(throwEvent && throwEvent.type === 'function_throw' ? throwEvent.error : 'x').toBe(
 			undefined,
 		);
 		const mapped = mapBrowserRuntimeState(snapshot);

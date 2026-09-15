@@ -26,6 +26,7 @@ const sampleEvent = (message = 'boom'): IngestEvent => ({
 	occurred_at: '2026-07-29T12:00:00.000Z',
 	environment: 'test',
 	origin: 'server',
+	resolution: 'none',
 	release: 'abc',
 });
 
@@ -38,6 +39,7 @@ const sampleSummary = (count = 10): IngestSummary => ({
 	stack_frames: [{ filename: 'src/app.ts', lineno: 1, colno: 1, in_app: true, function: 'main' }],
 	environment: 'test',
 	origin: 'server',
+	resolution: 'none',
 	release: 'abc',
 });
 
