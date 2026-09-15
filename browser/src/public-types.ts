@@ -14,13 +14,12 @@ export type RasputinBrowserOptions = {
 	dsn?: string;
 	/**
 	 * Where the error happened — e.g. `production`, `staging`, `preview`.
-	 * The Vite plugin injects this. Blank or whitespace leaves the SDK inert.
+	 * Blank or whitespace leaves the SDK inert.
 	 */
 	environment: string;
 	/**
-	 * Source/deployment revision, usually a Git SHA. The Vite plugin injects
-	 * this when omitted. Not the browser compilation identity. Blank or
-	 * whitespace leaves the SDK inert.
+	 * Source/deployment revision, usually a Git SHA. Not the browser
+	 * compilation identity. Blank or whitespace leaves the SDK inert.
 	 */
 	release: string;
 	/**

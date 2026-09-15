@@ -29,12 +29,12 @@ type RasputinBaseOptions = {
 	 * Git commit SHA for this deploy. Links errors to a release so you can see
 	 * what shipped when something broke.
 	 *
-	 * Set `RASPUTIN_RELEASE` in your deploy environment and pass:
-	 * `release: process.env.RASPUTIN_RELEASE!`
+	 * Pass the git commit SHA in `RasputinInit`. On common hosts you can use
+	 * that platform's commit SHA variable instead of setting `RASPUTIN_RELEASE`:
+	 * `release: process.env.VERCEL_GIT_COMMIT_SHA!`
 	 *
-	 * Empty or whitespace-only values make the SDK fully inert — the same as a
-	 * blank API key. Must be 7–40 hex chars. Invalid non-empty values may fall
-	 * through to `RASPUTIN_RELEASE`, platform vars, or `.git` HEAD.
+	 * Empty, whitespace-only, or non-SHA values make the SDK fully inert — the
+	 * same as a blank API key. Must be 7–40 hex chars.
 	 */
 	release: string;
 

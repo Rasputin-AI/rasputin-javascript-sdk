@@ -190,8 +190,7 @@ const setSlot = (slot: Slot | undefined) => {
 };
 
 /**
- * Boot the browser SDK. Call once from application startup or the Vite
- * virtual init module. Never throws into the host app.
+ * Boot the browser SDK. Call once from application startup. Never throws into the host app.
  */
 export const RasputinInit = (options: RasputinBrowserOptions): RasputinBrowserClient => {
 	try {

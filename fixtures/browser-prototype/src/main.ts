@@ -1,3 +1,4 @@
+import { RasputinInit } from '@rasputin-ai/browser';
 import {
 	checkout,
 	hostileCheckout,
@@ -26,6 +27,13 @@ import {
 } from './semantics.ts';
 import { state } from './state.ts';
 import { runAnimation, runCallHeavy } from './workloads.ts';
+
+RasputinInit({
+	dsn: 'http://rdn_local@localhost/local',
+	environment: 'test',
+	release: 'a39498e31207580763ebac2c752a82fdb30b133b',
+	logSuccess: false,
+});
 
 installVisibilityProbe();
 

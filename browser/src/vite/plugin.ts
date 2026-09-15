@@ -2,8 +2,8 @@
  * Vite / SvelteKit integration.
  *
  * Owns plugin lifecycle, client-vs-SSR gating, compact identity injection,
- * build identity, and artifact write/upload. The compiler itself is
- * `instrumentBrowserSource`.
+ * build identity, and artifact write/upload. It does not boot `RasputinInit`.
+ * The compiler itself is `instrumentBrowserSource`.
  */
 import { isAbsolute, relative, resolve } from 'node:path';
 import type {
@@ -42,22 +42,12 @@ export type RasputinViteOptions = {
 	artifactsDir?: string;
 	/** Only instrument modules whose id includes one of these path segments. */
 	onlyIfPathIncludes?: string[];
-	/** Extra imports prepended to instrumented modules. Used by tests. */
+	/** Extra imports prepended when the browser SDK entry loads. Used by tests. */
 	bootstrapImports?: string[];
 	/**
-	 * Public project DSN. Prefer `VITE_RASPUTIN_DSN`.
-	 * Never pass a secret project API key here.
-	 */
-	dsn?: string;
-	/**
-	 * Where the error happened — e.g. `production`, `staging`.
-	 * Injected into required `RasputinInit` `environment`. Blank leaves the SDK inert.
-	 */
-	environment: string;
-	/**
 	 * Source/deployment revision, usually a Git SHA.
-	 * Injected into required `RasputinInit` `release` and the BrowserArtifact.
-	 * Not the browser compilation identity. Blank leaves the SDK inert.
+	 * Used for the BrowserArtifact. Pass the same SHA to `RasputinInit`.
+	 * Not the browser compilation identity.
 	 */
 	release: string;
 	/**
@@ -72,8 +62,6 @@ export type RasputinViteOptions = {
 	uploadArtifacts?: boolean;
 	/** Keep human-readable names in the bundle. Default: Vite serve / non-production. */
 	includeRuntimeNames?: boolean;
-	/** When false, instrument but do not send events. Used by local fixtures. */
-	ingest?: boolean;
 	/**
 	 * How bundled `node_modules` / Vite dep chunks are instrumented.
 	 * Default `provenance`: identity-only JSON/async helpers, invisible in replay.
@@ -239,14 +227,24 @@ const toManifestFunctions = (
 	});
 };
 
-const publicDsn = (value: string | undefined): string => {
-	return (value ?? process.env.VITE_RASPUTIN_DSN ?? '').trim();
+const VIRTUAL_IDENTITY_ID = 'virtual:rasputin-identity';
+const RESOLVED_VIRTUAL_IDENTITY_ID = `\0${VIRTUAL_IDENTITY_ID}`;
+
+const isVirtualIdentityId = (id: string) =>
+	id === VIRTUAL_IDENTITY_ID || id === RESOLVED_VIRTUAL_IDENTITY_ID;
+
+const isBrowserClientEntry = (path: string) => {
+	const normalized = path.replaceAll('\\', '/');
+	if (normalized.includes('/vite/')) return false;
+	if (normalized.includes('virtual:rasputin')) return false;
+	if (normalized.includes('/browser/') && /\/rasputin-init\.[cm]?[jt]sx?$/.test(normalized)) {
+		return true;
+	}
+	if (/\/@rasputin-ai\/browser(?:\/index\.[cm]?[jt]sx?)?$/.test(normalized)) return true;
+	if (/\/@rasputin-ai\/browser\/dist\/index\.[cm]?[jt]sx?$/.test(normalized)) return true;
+	if (/\/browser\/(?:src|dist)\/index\.[cm]?[jt]sx?$/.test(normalized)) return true;
+	return false;
 };
-
-const VIRTUAL_INIT_ID = 'virtual:rasputin-init';
-const RESOLVED_VIRTUAL_INIT_ID = `\0${VIRTUAL_INIT_ID}`;
-
-const isVirtualInitId = (id: string) => id === VIRTUAL_INIT_ID || id === RESOLVED_VIRTUAL_INIT_ID;
 
 const isArtifactsPath = (filePath: string, directory: string) => {
 	const file = filePath.replaceAll('\\', '/');
@@ -280,12 +278,11 @@ export const rasputin = (options: RasputinViteOptions): Plugin[] => {
 	const reactiveIds = { value: 1 };
 	let nextModuleIndex = 0;
 	let artifactsDir = options.artifactsDir;
-	// One compile id for this plugin instance, shared by init injection and artifacts.
+	// One compile id for this plugin instance, shared by identity injection and artifacts.
 	const identity = {
 		buildId: normalizeExplicitCompileId(options.buildId) || createBrowserCompileId(),
 		release: options.release.trim(),
 	};
-	const environment = options.environment.trim();
 	let projectRoot = '';
 	let keepPublicMaps = false;
 	let includeRuntimeNames = options.includeRuntimeNames ?? true;
@@ -499,28 +496,14 @@ export const rasputin = (options: RasputinViteOptions): Plugin[] => {
 			if (artifactsDir) server.watcher?.unwatch?.(artifactsDir);
 		},
 		resolveId(id) {
-			if (isVirtualInitId(id)) return RESOLVED_VIRTUAL_INIT_ID;
+			if (isVirtualIdentityId(id)) return RESOLVED_VIRTUAL_IDENTITY_ID;
 			return undefined;
 		},
 		load(id) {
-			if (!isVirtualInitId(id)) return undefined;
-			const dsn = publicDsn(options.dsn);
-			const ingest = options.ingest !== false;
-			return `import { RasputinInit } from '@rasputin-ai/browser';
-globalThis.__RASPUTIN_BUILD_ID__ = ${JSON.stringify(identity.buildId)};
-globalThis.__RASPUTIN_RELEASE__ = ${JSON.stringify(identity.release)};
-globalThis.__RASPUTIN_ENVIRONMENT__ = ${JSON.stringify(environment)};
-globalThis.__RASPUTIN_DSN__ = ${JSON.stringify(dsn)};
+			if (!isVirtualIdentityId(id)) return undefined;
+			return `globalThis.__RASPUTIN_BUILD_ID__ = ${JSON.stringify(identity.buildId)};
 globalThis.__RASPUTIN_BUILD_IDENTITIES__ = globalThis.__RASPUTIN_BUILD_IDENTITIES__ ?? "${BUILD_IDENTITIES_MARKER}";
 globalThis.__RASPUTIN_BUILD_STATS__ = globalThis.__RASPUTIN_BUILD_STATS__ ?? "${BUILD_STATS_MARKER}";
-RasputinInit({
-	dsn: ${JSON.stringify(dsn)},
-	environment: ${JSON.stringify(environment)},
-	release: ${JSON.stringify(identity.release)},
-	buildId: ${JSON.stringify(identity.buildId)},
-	ingest: ${ingest ? 'true' : 'false'},
-	identities: globalThis.__RASPUTIN_BUILD_IDENTITIES__,
-});
 `;
 		},
 		transform(code, id, transformOptions) {
@@ -529,13 +512,13 @@ RasputinInit({
 			if (!filePath) return undefined;
 			const normalized = filePath.replaceAll('\\', '/');
 			let next = code;
-			if (normalized.endsWith('/src/main.ts') || normalized.endsWith('/hooks.client.ts')) {
+			if (isBrowserClientEntry(normalized)) {
 				const extras = (options.bootstrapImports ?? [])
 					.map((moduleId) => `import '${moduleId}';`)
 					.join('\n');
-				next = `import 'virtual:rasputin-init';\n${extras}${extras ? '\n' : ''}${code}`;
+				next = `import '${VIRTUAL_IDENTITY_ID}';\n${extras}${extras ? '\n' : ''}${code}`;
 			}
-			if (isRasputinBrowserRuntimeSource(next)) {
+			if (isRasputinBrowserRuntimeSource(next) || isRasputinSdkModule(normalized)) {
 				return next === code ? undefined : { code: next, map: null };
 			}
 			if (isServerModule(normalized)) {

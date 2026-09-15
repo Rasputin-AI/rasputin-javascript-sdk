@@ -26,10 +26,11 @@ describe('isClientEnabled', () => {
 		expect(isClientEnabled({ dsn, release: 'abcdef0' })).toBe(false);
 	});
 
-	test('treats empty and whitespace releases as inert', () => {
+	test('treats empty, whitespace, and non-SHA releases as inert', () => {
 		expect(isClientEnabled({ dsn, projectApiKey, release: '' })).toBe(false);
 		expect(isClientEnabled({ dsn, projectApiKey, release: '   ' })).toBe(false);
 		expect(isClientEnabled({ dsn, projectApiKey, release: '\t\n' })).toBe(false);
+		expect(isClientEnabled({ dsn, projectApiKey, release: 'v1.2.3' })).toBe(false);
 		expect(isClientEnabled({ dsn, projectApiKey })).toBe(false);
 	});
 

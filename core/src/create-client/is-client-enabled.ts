@@ -1,4 +1,4 @@
-import { detectRelease } from '../detect-release/detect-release';
+import { parseReleaseSha } from '../parse-release-sha';
 import type { RasputinClient } from './create-client-types';
 import { parseDsn } from './parse-dsn';
 
@@ -21,9 +21,7 @@ export const resolveClientActivation = (options: ClientActivationOptions): Clien
 	const projectApiKey =
 		typeof options.projectApiKey === 'string' ? options.projectApiKey.trim() : '';
 	if (!projectApiKey) return { enabled: false };
-	const explicit = typeof options.release === 'string' ? options.release.trim() : '';
-	if (!explicit) return { enabled: false };
-	const release = detectRelease({ release: explicit });
+	const release = parseReleaseSha(options.release);
 	if (!release) return { enabled: false };
 	const apiUrl = typeof options.apiUrl === 'string' ? options.apiUrl.trim() : '';
 	return {

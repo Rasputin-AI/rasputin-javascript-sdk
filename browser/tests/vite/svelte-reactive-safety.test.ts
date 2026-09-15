@@ -11,7 +11,6 @@ import { callPluginHook } from './call-plugin-hook.ts';
 
 const required = {
 	release: 'a39498e31207580763ebac2c752a82fdb30b133b',
-	environment: 'test',
 };
 
 import { svelteClient } from './svelte-client-runtime.ts';

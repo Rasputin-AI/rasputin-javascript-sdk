@@ -56,10 +56,7 @@ export default defineConfig({
 	plugins: [
 		...(rasputinEnabled
 			? rasputin({
-					dsn: 'http://rdn_local@localhost/local',
-					environment: 'test',
 					release: 'a39498e31207580763ebac2c752a82fdb30b133b',
-					ingest: false,
 					dependencyCoverage,
 				})
 			: []),

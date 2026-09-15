@@ -5,7 +5,7 @@
  * verifyConfiguration().
  */
 import {
-	detectRelease,
+	parseReleaseSha,
 	resolveEndpointUrls,
 	type SourceVerification,
 	uploadInstrumentationManifest,
@@ -62,9 +62,7 @@ export const scheduleInstrumentationManifestUpload = (
 		return noopHandle;
 	}
 
-	// Users should not see the "no release detected" warning if `options.enabled` is false.
-	// This is why we have this if statement here, and don't have it in the `if` statement above.
-	const release = detectRelease({ release: options.release });
+	const release = parseReleaseSha(options.release);
 	if (!release) return noopHandle;
 
 	const { instrumentationManifestUrl } = resolveEndpointUrls(options.apiUrl);

@@ -48,14 +48,23 @@ beforeAll(async () => {
 	);
 	writeFileSync(
 		join(workDir, 'src/main.ts'),
-		`export const boom = () => { throw new Error('BROWSER_PACK_SMOKE') }\nReflect.set(globalThis, 'boom', boom)\n`,
+		`import { RasputinInit } from '@rasputin-ai/browser'
+RasputinInit({
+  dsn: 'http://rdn_local@localhost/local',
+  environment: 'test',
+  release: 'a39498e31207580763ebac2c752a82fdb30b133b',
+  logSuccess: false,
+})
+export const boom = () => { throw new Error('BROWSER_PACK_SMOKE') }
+Reflect.set(globalThis, 'boom', boom)
+`,
 	);
 	writeFileSync(
 		join(workDir, 'vite.config.ts'),
 		`import { rasputin } from '@rasputin-ai/browser/vite'
 import { defineConfig } from 'vite'
 export default defineConfig({
-  plugins: [rasputin({ dsn: 'http://rdn_local@localhost/local', environment: 'test', release: 'a39498e31207580763ebac2c752a82fdb30b133b', ingest: false, projectApiKey: 'rp_should_never_appear' })],
+  plugins: [rasputin({ release: 'a39498e31207580763ebac2c752a82fdb30b133b', projectApiKey: 'rp_should_never_appear' })],
   build: { minify: true },
 })
 `,

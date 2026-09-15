@@ -6,7 +6,6 @@ import { compile, compileModule } from './svelte-compiler.ts';
 
 const required = {
 	release: 'a39498e31207580763ebac2c752a82fdb30b133b',
-	environment: 'test',
 };
 
 const svelteTransform = () => {

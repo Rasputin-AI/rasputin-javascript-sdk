@@ -47,7 +47,6 @@ export {
 	defaultSensitivePropertyNames,
 	propertyNameIsSensitive,
 } from './derivation/sensitive-property-name';
-export { detectRelease } from './detect-release/detect-release';
 export type {
 	InstrumentationArgIdentifier,
 	InstrumentationManifestCallSite,
@@ -63,6 +62,7 @@ export { INSTRUMENTATION_MANIFEST_SCHEMA_VERSION } from './instrumentation-manif
 export { uploadInstrumentationManifest } from './instrumentation-manifest/upload-instrumentation-manifest';
 export type { Frame } from './normalize-frames/normalize-frames';
 export { normalizeFrames } from './normalize-frames/normalize-frames';
+export { parseReleaseSha } from './parse-release-sha';
 export {
 	foldSyntheticFrames,
 	isRasputinHandleRunFrame,

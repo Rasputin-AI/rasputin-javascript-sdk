@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as announceDeployModule from '../announce-deploy/announce-deploy';
-import * as detectReleaseModule from '../detect-release/detect-release';
 import { repoRootFrom } from '../repo-root/repo-root-from';
 import { resetRepoRootSetupWarnings } from '../repo-root/warn-repo-root-setup';
 import type { TransportFetch } from '../transport/transport-types';
@@ -168,17 +167,13 @@ describe('createClient', () => {
 		expect(body.summaries[0]?.stack_frames).toEqual(body.events[0]?.stack_frames);
 	});
 
-	test('does not send when release cannot be detected', async () => {
-		const detectSpy = spyOn(detectReleaseModule, 'detectRelease').mockReturnValue(undefined);
-		const { fetch, received } = recordingFetch();
-
-		try {
-			const rasputin = client({ release: '' }, { fetch });
+	test('does not send when release is missing or not a git SHA', async () => {
+		for (const release of ['', '   ', 'v1.2.3']) {
+			const { fetch, received } = recordingFetch();
+			const rasputin = client({ release }, { fetch });
 			rasputin.captureException(new Error('nope'));
 			await rasputin.flush(5_000);
 			expect(received).toHaveLength(0);
-		} finally {
-			detectSpy.mockRestore();
 		}
 	});
 

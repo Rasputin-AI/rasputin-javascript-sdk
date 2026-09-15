@@ -7,7 +7,6 @@ import { applyPluginHook, callPluginHook } from './call-plugin-hook.ts';
 
 const required = {
 	release: 'a39498e31207580763ebac2c752a82fdb30b133b',
-	environment: 'test',
 };
 
 const firstPlugin = () => {
@@ -64,27 +63,19 @@ describe('rasputin vite plugin', () => {
 	test('does not instrument the published browser runtime', () => {
 		const plugin = firstPlugin();
 		const source = `export function checkout(id) { return id }\n`;
-		expect(
-			callPluginHook(
-				plugin.transform,
-				source,
-				'/repos/rasputin-javascript-sdk/browser/dist/index.js',
-			),
-		).toBeUndefined();
-		expect(
-			callPluginHook(
-				plugin.transform,
-				source,
-				'C:\\dev\\repos\\rasputin-javascript-sdk\\browser\\dist\\index.js',
-			),
-		).toBeUndefined();
-		expect(
-			callPluginHook(
-				plugin.transform,
-				source,
-				'/repos/app/node_modules/@rasputin-ai/browser/dist/index.js',
-			),
-		).toBeUndefined();
+		for (const filePath of [
+			'/repos/rasputin-javascript-sdk/browser/dist/index.js',
+			'C:\\dev\\repos\\rasputin-javascript-sdk\\browser\\dist\\index.js',
+			'/repos/app/node_modules/@rasputin-ai/browser/dist/index.js',
+		]) {
+			const result = callPluginHook(plugin.transform, source, filePath);
+			if (!result || typeof result !== 'object' || !('code' in result)) {
+				throw new Error(`expected identity prepend for ${filePath}`);
+			}
+			expect(result.code).toContain("import 'virtual:rasputin-identity'");
+			expect(result.code).toContain(source.trim());
+			expect(result.code).not.toContain('rasputin.instrumented');
+		}
 		const runtime = `const SLOT = Symbol.for('rasputin.browser.client.v1');\nexport function checkout(id) { return id }\n`;
 		expect(
 			callPluginHook(plugin.transform, runtime, join(import.meta.dir, 'probe-app.ts')),
@@ -112,7 +103,27 @@ describe('rasputin vite plugin', () => {
 		expect(result.code).toContain('rasputin.instrumented.v3');
 	});
 
-	test('prepends init and bootstrap imports on hooks.client.ts', () => {
+	test('does not prepend init into src/main.ts or hooks.client.ts', () => {
+		const plugin = rasputin({
+			...required,
+			bootstrapImports: ['$lib/rasputin-browser-dogfood'],
+		})[0];
+		if (!plugin) throw new Error('missing plugin');
+		for (const filePath of [
+			'/repos/app/src/main.ts',
+			'/repos/rasputin/apps/web/src/hooks.client.ts',
+		]) {
+			const result = callPluginHook(plugin.transform, 'export {}\n', filePath);
+			const code =
+				result && typeof result === 'object' && 'code' in result ? String(result.code) : '';
+			expect(code).not.toContain('virtual:rasputin-init');
+			expect(code).not.toContain('virtual:rasputin-identity');
+			expect(code).not.toContain('RasputinInit');
+			expect(code).not.toContain('rasputin-browser-dogfood');
+		}
+	});
+
+	test('prepends compile identity when the browser client entry loads', () => {
 		const plugin = rasputin({
 			...required,
 			bootstrapImports: ['$lib/rasputin-browser-dogfood'],
@@ -120,14 +131,15 @@ describe('rasputin vite plugin', () => {
 		if (!plugin) throw new Error('missing plugin');
 		const result = callPluginHook(
 			plugin.transform,
-			'export {}\n',
-			'/repos/rasputin/apps/web/src/hooks.client.ts',
+			'export const RasputinInit = () => {}\n',
+			'/repos/rasputin-javascript-sdk/browser/src/index.ts',
 		);
 		if (!result || typeof result !== 'object' || !('code' in result)) {
-			throw new Error('expected hooks.client prepend');
+			throw new Error('expected browser client identity prepend');
 		}
-		expect(result.code).toContain("import 'virtual:rasputin-init'");
+		expect(result.code).toContain("import 'virtual:rasputin-identity'");
 		expect(result.code).toContain("import '$lib/rasputin-browser-dogfood'");
+		expect(result.code).not.toContain('RasputinInit({');
 	});
 
 	test('writes local artifacts from generateBundle', () => {
@@ -392,18 +404,17 @@ export async function create(name) { return { ok: name } }
 			command: 'build',
 			mode: 'production',
 		});
-		const init = String(callPluginHook(plugin.load, 'virtual:rasputin-init'));
-		expect(init).toContain('__RASPUTIN_BUILD_ID__ = "b_explicit_test"');
-		expect(init).toContain('__RASPUTIN_RELEASE__ = "a39498e31207580763ebac2c752a82fdb30b133b"');
-		expect(init).toContain('release: "a39498e31207580763ebac2c752a82fdb30b133b"');
-		expect(init).toContain('environment: "test"');
-		expect(init).toContain('buildId: "b_explicit_test"');
+		const identity = String(callPluginHook(plugin.load, 'virtual:rasputin-identity'));
+		expect(identity).toContain('__RASPUTIN_BUILD_ID__ = "b_explicit_test"');
+		expect(identity).not.toContain('RasputinInit');
+		expect(identity).not.toContain('__RASPUTIN_RELEASE__');
+		expect(identity).not.toContain('__RASPUTIN_ENVIRONMENT__');
 		callPluginHook(sveltePlugin.configResolved, {
 			root: directory,
 			mode: 'production',
 		});
-		const afterSvelte = String(callPluginHook(plugin.load, 'virtual:rasputin-init'));
-		expect(afterSvelte).toContain('buildId: "b_explicit_test"');
+		const afterSvelte = String(callPluginHook(plugin.load, 'virtual:rasputin-identity'));
+		expect(afterSvelte).toContain('__RASPUTIN_BUILD_ID__ = "b_explicit_test"');
 		callPluginHook(
 			plugin.generateBundle,
 			{},
@@ -428,8 +439,8 @@ export async function create(name) { return { ok: name } }
 
 	test('generates a distinct compile id per plugin instance and ignores SHA overrides', () => {
 		const sha = 'a39498e31207580763ebac2c752a82fdb30b133b';
-		const first = String(callPluginHook(firstPlugin().load, 'virtual:rasputin-init'));
-		const second = String(callPluginHook(firstPlugin().load, 'virtual:rasputin-init'));
+		const first = String(callPluginHook(firstPlugin().load, 'virtual:rasputin-identity'));
+		const second = String(callPluginHook(firstPlugin().load, 'virtual:rasputin-identity'));
 		const compileId = (code: string) => {
 			const match = code.match(/__RASPUTIN_BUILD_ID__ = "([^"]+)"/);
 			if (!match?.[1]) throw new Error('missing compile id');
@@ -441,9 +452,9 @@ export async function create(name) { return { ok: name } }
 		expect(compileId(first)).not.toBe(compileId(second));
 		const shaPlugin = rasputin({ ...required, buildId: sha })[0];
 		if (!shaPlugin) throw new Error('missing plugin');
-		const ignored = String(callPluginHook(shaPlugin.load, 'virtual:rasputin-init'));
+		const ignored = String(callPluginHook(shaPlugin.load, 'virtual:rasputin-identity'));
 		expect(compileId(ignored)).not.toBe(sha);
-		expect(ignored).not.toContain(`buildId: "${sha}"`);
+		expect(ignored).not.toContain(`__RASPUTIN_BUILD_ID__ = "${sha}"`);
 	});
 
 	test('vite serve never writes or uploads browser artifacts', () => {
@@ -620,13 +631,14 @@ export async function create(name) { return { ok: name } }
 		}
 	});
 
-	test('resolves the init module as a virtual id', () => {
+	test('resolves compile identity as a virtual id and does not boot the client', () => {
 		const plugin = firstPlugin();
-		expect(callPluginHook<[string], unknown>(plugin.resolveId, 'virtual:rasputin-init')).toBe(
-			'\0virtual:rasputin-init',
+		expect(callPluginHook<[string], unknown>(plugin.resolveId, 'virtual:rasputin-identity')).toBe(
+			'\0virtual:rasputin-identity',
 		);
-		const init = String(callPluginHook(plugin.load, '\0virtual:rasputin-init'));
-		expect(init).toContain('RasputinInit');
+		const identity = String(callPluginHook(plugin.load, '\0virtual:rasputin-identity'));
+		expect(identity).toContain('__RASPUTIN_BUILD_ID__');
+		expect(identity).not.toContain('RasputinInit');
 	});
 
 	test('instruments bundled dependencies with provenance-only helpers', () => {
@@ -704,15 +716,15 @@ function createDerivedMode() {
 	});
 
 	test('does not invent a release when the required option is blank', () => {
-		const plugin = rasputin({ release: '   ', environment: 'test' })[0];
+		const plugin = rasputin({ release: '   ' })[0];
 		if (!plugin) throw new Error('missing plugin');
 		callPluginHook(plugin.configResolved, {
 			root: join(import.meta.dir, '../..'),
 			command: 'build',
 			mode: 'production',
 		});
-		const init = String(callPluginHook(plugin.load, 'virtual:rasputin-init'));
-		expect(init).toContain('release: ""');
-		expect(init).not.toContain(`release: "${required.release}"`);
+		const identity = String(callPluginHook(plugin.load, 'virtual:rasputin-identity'));
+		expect(identity).not.toContain('RasputinInit');
+		expect(identity).not.toContain(required.release);
 	});
 });
