@@ -9,6 +9,8 @@ dist-dep-full/
 .env
 .turbo
 *.log
+test-results/
+playwright-report/
 .DS_Store
 
 .idea

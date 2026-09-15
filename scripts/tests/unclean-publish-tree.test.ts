@@ -8,6 +8,8 @@ describe('uncleanPublishTreeError', () => {
 	});
 
 	test('rejects a dirty working tree so gitHead cannot drift from packed files', () => {
-		expect(uncleanPublishTreeError(' M node/src/index.ts\n')).toContain('gitHead');
+		const error = uncleanPublishTreeError(' M node/src/index.ts\n');
+		expect(error).toContain('gitHead');
+		expect(error).toContain(' M node/src/index.ts');
 	});
 });
