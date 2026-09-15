@@ -1,6 +1,5 @@
 /**
- * Loads Svelte's compiler from the Rasputin web app without a workspace dependency.
- * Types are local because that package's published typings do not match these tests.
+ * Types are local because Svelte's published typings do not match these tests.
  */
 type Compiled = { js: { code: string; map?: object } };
 type CompileOptions = {
@@ -14,10 +13,6 @@ type SvelteCompiler = {
 	compileModule: (source: string, options?: CompileOptions) => Compiled;
 };
 
-const compilerUrl = new URL(
-	'../../../../rasputin/apps/web/node_modules/svelte/compiler',
-	import.meta.url,
-);
-const compiler = (await import(compilerUrl.href)) as SvelteCompiler;
+const compiler = (await import('svelte/compiler')) as SvelteCompiler;
 export const compile = compiler.compile;
 export const compileModule = compiler.compileModule;

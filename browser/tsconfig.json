@@ -12,6 +12,6 @@
 			"@rasputin-ai/recorder/runtime": ["../recorder/src/runtime.ts"]
 		}
 	},
-	"include": ["./src/**/*.ts", "./tests/**/*.ts"],
+	"include": ["./src/**/*.ts", "./tests/**/*.ts", "./tests/**/*.d.ts"],
 	"exclude": ["./dist/**"]
 }
