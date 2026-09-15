@@ -1,5 +1,12 @@
 # @rasputin-ai/node
 
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [7d8dc29]
+  - @rasputin-ai/core@0.6.1
+
 ## 0.6.0
 
 ### Patch Changes
