@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { TransportFetch } from '../transport/transport-types';
-import { announceDeploy } from './announce-deploy';
+import { announceDeploy, scheduleAnnounceDeploy } from './announce-deploy';
 
 const DEPLOY_URL = 'http://localhost:3000/deploy';
 
@@ -129,8 +129,8 @@ describe('announceDeploy', () => {
 				fetch: hanging,
 			}),
 		).toBe('failed');
-		expect(performance.now() - start).toBeLessThan(3_500);
-	}, 10_000);
+		expect(performance.now() - start).toBeLessThan(6_500);
+	}, 15_000);
 
 	test('default fetch to an unroutable address fails within the budget', async () => {
 		const start = performance.now();
@@ -142,8 +142,8 @@ describe('announceDeploy', () => {
 				environment: 'production',
 			}),
 		).toBe('failed');
-		expect(performance.now() - start).toBeLessThan(3_500);
-	}, 10_000);
+		expect(performance.now() - start).toBeLessThan(6_500);
+	}, 15_000);
 
 	test('returns failed on network error without throwing', async () => {
 		const fetch: TransportFetch = async () => {
@@ -172,5 +172,46 @@ describe('announceDeploy', () => {
 				fetch,
 			}),
 		).resolves.toBe('failed');
+	});
+
+	test('retries a failed announce until it succeeds', async () => {
+		let calls = 0;
+		const fetch: TransportFetch = async () => {
+			calls += 1;
+			if (calls === 1) return new Response('down', { status: 502 });
+			return Response.json({ ok: true });
+		};
+
+		scheduleAnnounceDeploy({
+			deployUrl: DEPLOY_URL,
+			projectApiKey: 'k',
+			release: 'abc',
+			environment: 'production',
+			fetch,
+		});
+
+		await Bun.sleep(50);
+		expect(calls).toBe(1);
+		await Bun.sleep(3_200);
+		expect(calls).toBe(2);
+	}, 10_000);
+
+	test('does not retry a skipped announce', async () => {
+		let calls = 0;
+		const fetch: TransportFetch = async () => {
+			calls += 1;
+			return Response.json({ ok: true });
+		};
+
+		scheduleAnnounceDeploy({
+			deployUrl: DEPLOY_URL,
+			projectApiKey: 'k',
+			release: 'abc',
+			environment: '',
+			fetch,
+		});
+
+		await Bun.sleep(50);
+		expect(calls).toBe(0);
 	});
 });

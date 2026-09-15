@@ -38,14 +38,16 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	const flushIntervalMs = options.flushIntervalMs ?? DEFAULTS.flushIntervalMs;
 	const gzipThresholdBytes = options.gzipThresholdBytes ?? DEFAULTS.gzipThresholdBytes;
 	const maxRetries = options.maxRetries ?? DEFAULTS.maxRetries;
-	const requestTimeoutMs = options.requestTimeoutMs ?? 2_000;
+	const requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
 	const fetchFn = options.fetch ?? defaultIngestFetch();
+	const backgroundFetch = options.fetch ?? defaultIngestFetch({ unrefSockets: true });
 	const queue = createQueue(
 		options.maxQueueSize ?? DEFAULTS.maxQueueSize,
 		options.maxQueueBytes ?? DEFAULTS.maxQueueBytes,
 	);
 
 	let timer: ReturnType<typeof setInterval> | undefined;
+	let startTimer: ReturnType<typeof setTimeout> | undefined;
 	let flushing: Promise<void> | undefined;
 	let closed = false;
 	let shuttingDown = false;
@@ -105,14 +107,29 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	};
 
 	const schedule = () => {
-		if (timer || !enabled || closed || shuttingDown) return;
-		timer = setInterval(() => {
+		if (timer || startTimer || !enabled || closed || shuttingDown) return;
+		const armInterval = () => {
+			if (closed || shuttingDown || timer) return;
+			timer = setInterval(() => {
+				void kickBackgroundFlush();
+			}, flushIntervalMs);
+			timer.unref?.();
+		};
+		// Let a deploy announce finish so a short-lived process can beforeExit.
+		const delay = flushIntervalMs >= requestTimeoutMs ? requestTimeoutMs + 250 : flushIntervalMs;
+		startTimer = setTimeout(() => {
+			startTimer = undefined;
 			void kickBackgroundFlush();
-		}, flushIntervalMs);
-		timer.unref?.();
+			armInterval();
+		}, delay);
+		startTimer.unref?.();
 	};
 
 	const stopTimer = () => {
+		if (startTimer) {
+			clearTimeout(startTimer);
+			startTimer = undefined;
+		}
 		if (!timer) return;
 		clearInterval(timer);
 		timer = undefined;
@@ -224,7 +241,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 					gzipThresholdBytes,
 					maxRetries: shuttingDown ? 0 : maxRetries,
 					requestTimeoutMs,
-					fetch: fetchFn,
+					fetch: shuttingDown ? fetchFn : backgroundFetch,
 					signal: controller.signal,
 				});
 				sendAttempts += result.attempts;
@@ -276,7 +293,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 
 	const kickBackgroundFlush = () => {
 		if (!enabled || closed || shuttingDown) return;
-		setFlushDeadline(10_000, false);
+		setFlushDeadline(requestTimeoutMs, false);
 		if (flushing) return;
 		startFlushWorker();
 	};

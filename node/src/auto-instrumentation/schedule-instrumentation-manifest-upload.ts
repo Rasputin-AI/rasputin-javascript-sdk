@@ -30,10 +30,12 @@ type ScheduleInstrumentationManifestUploadOptions = {
 	logSuccess?: boolean;
 	fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 	enabled: boolean;
+	deferStart?: boolean;
 };
 
 type InstrumentationManifestUploadHandle = {
 	flushSoon: () => void;
+	start: () => void;
 	wait: (timeoutMs?: number) => Promise<void>;
 	disconnect: () => void;
 	verify: () => Promise<SourceVerification>;
@@ -48,6 +50,7 @@ const unavailable = (): SourceVerification => ({
 
 const noopHandle: InstrumentationManifestUploadHandle = {
 	flushSoon() {},
+	start() {},
 	async wait() {},
 	disconnect() {},
 	async verify() {
@@ -73,8 +76,12 @@ export const scheduleInstrumentationManifestUpload = (
 	let stopped = false;
 	let working = false;
 	let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+	let failedAttempts = 0;
 	const sessionAbort = new AbortController();
 	const debounceMs = 500; // Wait until module loading quiets so startup does not upload once per file.
+	const retryMs = 3_000;
+	const maxAttempts = 5;
 
 	const packageNamesOf = (
 		manifest: NonNullable<ReturnType<typeof snapshotInstrumentationManifest>>,
@@ -113,6 +120,22 @@ export const scheduleInstrumentationManifestUpload = (
 		debounceTimer = undefined;
 	};
 
+	const clearRetry = () => {
+		if (retryTimer === undefined) return;
+		clearTimeout(retryTimer);
+		retryTimer = undefined;
+	};
+
+	const armRetry = () => {
+		if (stopped || failedAttempts >= maxAttempts) return;
+		clearRetry();
+		retryTimer = setTimeout(() => {
+			retryTimer = undefined;
+			flushSoon();
+		}, retryMs);
+		retryTimer.unref?.();
+	};
+
 	const flushSoon = () => {
 		clearDebounce();
 		if (stopped || !isInstrumentationManifestDirty() || working) return;
@@ -133,7 +156,7 @@ export const scheduleInstrumentationManifestUpload = (
 						}
 
 						const controller = new AbortController();
-						const timeout = setTimeout(() => controller.abort(), 2_000);
+						const timeout = setTimeout(() => controller.abort(), 5_000);
 						timeout.unref?.();
 						const abortUpload = () => controller.abort();
 						sessionAbort.signal.addEventListener('abort', abortUpload, { once: true });
@@ -162,6 +185,8 @@ export const scheduleInstrumentationManifestUpload = (
 							if (result.ok) {
 								verification = result.verification;
 								markInstrumentationManifestUploaded(generation);
+								failedAttempts = 0;
+								clearRetry();
 
 								if (verification.status === 'verified') {
 									if (!loggedSuccess && options.logSuccess !== false) {
@@ -178,13 +203,21 @@ export const scheduleInstrumentationManifestUpload = (
 								continue;
 							}
 
-							if (!loggedFailure) {
+							failedAttempts += 1;
+							if (failedAttempts >= maxAttempts && !loggedFailure) {
 								loggedFailure = true;
 								console.warn(report(manifest, false, unavailable()));
 							}
+							armRetry();
 							break;
 						} catch {
 							if (stopped) return;
+							failedAttempts += 1;
+							if (failedAttempts >= maxAttempts && !loggedFailure) {
+								loggedFailure = true;
+								console.warn(report(manifest, false, unavailable()));
+							}
+							armRetry();
 							break;
 						} finally {
 							clearTimeout(timeout);
@@ -207,11 +240,17 @@ export const scheduleInstrumentationManifestUpload = (
 		debounceTimer.unref?.();
 	};
 
-	setInstrumentationManifestOnDirty(armFlush);
-	if (isInstrumentationManifestDirty()) armFlush();
+	const start = () => {
+		if (stopped) return;
+		setInstrumentationManifestOnDirty(armFlush);
+		if (isInstrumentationManifestDirty()) armFlush();
+	};
+
+	if (!options.deferStart) start();
 
 	return {
 		flushSoon,
+		start,
 		wait: async (timeoutMs?: number) => {
 			flushSoon();
 			if (timeoutMs === undefined) {
@@ -235,6 +274,7 @@ export const scheduleInstrumentationManifestUpload = (
 		disconnect: () => {
 			stopped = true;
 			clearDebounce();
+			clearRetry();
 			setInstrumentationManifestOnDirty(undefined);
 			sessionAbort.abort();
 		},

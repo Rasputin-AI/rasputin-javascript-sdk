@@ -146,7 +146,7 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 		return { signal: controller.signal, cancel: () => clearTimeout(timer) };
 	};
 
-	const requestTimeoutMs = options.requestTimeoutMs ?? 2_000;
+	const requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
 	const json = JSON.stringify(payload);
 	const jsonBytes = Buffer.byteLength(json, 'utf8');
 
@@ -201,8 +201,10 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 			serverErrorResponses++;
 			if (attempt === options.maxRetries) return result('failed', 'server_error', response.status);
 			await sleep(backoffMs(attempt), options.signal);
-		} catch {
-			if (options.signal?.aborted) return result('failed', 'aborted');
+		} catch (error) {
+			if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+				return result('failed', 'aborted');
+			}
 			networkErrors++;
 			if (attempt === options.maxRetries) return result('failed', 'network_error');
 			await sleep(backoffMs(attempt), options.signal);

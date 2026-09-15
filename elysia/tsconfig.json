@@ -1,6 +1,7 @@
 {
 	"extends": "../tsconfig.base.json",
 	"compilerOptions": {
+		"rootDir": "..",
 		"paths": {
 			"@rasputin-ai/core": ["../core/src/index.ts"],
 			"@rasputin-ai/node": ["../node/src/index.ts"],

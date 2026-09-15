@@ -404,4 +404,54 @@ describe('RasputinInit (Elysia)', () => {
 		const capturedIds = states.map((state) => state.events[0]?.args?.[0]).sort();
 		expect(capturedIds).toEqual(['fast', 'slow']);
 	});
+
+	test('does not announce deploy until the server starts', async () => {
+		const { fetch, received } = recordingFetch();
+		const created = RasputinInit(
+			{
+				dsn: 'http://rdn_test@localhost/proj_test',
+				projectApiKey: 'rp_test',
+				environment: 'test',
+				release: 'abcdef0',
+				apiUrl: LOCAL_API,
+				moduleUrl: import.meta.url,
+			},
+			{
+				fetch,
+				installTransportSignalHandlers: false,
+				installGlobalHandlers: false,
+			},
+		);
+		inits.push(created);
+		await Bun.sleep(50);
+		expect(received.some((item) => item.url.endsWith('/deploy'))).toBe(false);
+	});
+
+	test('announces deploy after listen', async () => {
+		const { fetch, received } = recordingFetch();
+		const created = RasputinInit(
+			{
+				dsn: 'http://rdn_test@localhost/proj_test',
+				projectApiKey: 'rp_test',
+				environment: 'test',
+				release: 'abcdef0',
+				apiUrl: LOCAL_API,
+				moduleUrl: import.meta.url,
+			},
+			{
+				fetch,
+				installTransportSignalHandlers: false,
+				installGlobalHandlers: false,
+			},
+		);
+		inits.push(created);
+		const app = new Elysia().use(created.plugin).get('/status', () => 'ok');
+		app.listen({ hostname: '127.0.0.1', port: 0 });
+		try {
+			await Bun.sleep(80);
+			expect(received.some((item) => item.url.endsWith('/deploy'))).toBe(true);
+		} finally {
+			await app.stop();
+		}
+	});
 });

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { buildNodeProbe } from '../../scripts/build-node-probe';
 
-const SHUTDOWN_LIMIT_MS = 5_000;
+const SHUTDOWN_LIMIT_MS = 10_000;
 const PROBE = resolve('node/src/process-lifetime-probe.ts');
 
 const listen = async (): Promise<{ url: string; close: () => Promise<void>; hits: string[] }> => {

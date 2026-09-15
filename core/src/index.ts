@@ -1,4 +1,4 @@
-export { announceDeploy } from './announce-deploy/announce-deploy';
+export { announceDeploy, scheduleAnnounceDeploy } from './announce-deploy/announce-deploy';
 export { createClient } from './create-client/create-client';
 export type {
 	CaptureContext,

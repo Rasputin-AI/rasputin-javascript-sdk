@@ -8,8 +8,11 @@ import {
 	type CaptureContext,
 	createClient,
 	isClientEnabled,
+	parseDsn,
 	type RasputinClient,
 	type RasputinOptions,
+	resolveEndpointUrls,
+	scheduleAnnounceDeploy,
 } from '@rasputin-ai/core';
 import type {
 	ExecutionRecorderOptions,
@@ -97,37 +100,43 @@ const withExecution = (
 		logSuccess?: boolean;
 	},
 	uninstallHandlers: () => void = () => {},
-): RasputinNodeClient => {
+): { client: RasputinNodeClient; startManifestUpload: () => void } => {
 	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(runtime) : () => {};
-	const manifestUpload = scheduleInstrumentationManifestUpload(manifest);
+	const manifestUpload = scheduleInstrumentationManifestUpload({
+		...manifest,
+		deferStart: true,
+	});
 	const execution = publicExecution(runtime);
 	return {
-		...client,
-		execution,
-		getStats: () => ({ ...client.getStats(), recorder: execution.getStats() }),
-		verifyConfiguration: manifestUpload.verify,
-		captureException: (error: unknown, context?: CaptureContext) => {
-			const result = client.captureException(error, context);
-			manifestUpload.flushSoon();
-			return result;
+		client: {
+			...client,
+			execution,
+			getStats: () => ({ ...client.getStats(), recorder: execution.getStats() }),
+			verifyConfiguration: manifestUpload.verify,
+			captureException: (error: unknown, context?: CaptureContext) => {
+				const result = client.captureException(error, context);
+				manifestUpload.flushSoon();
+				return result;
+			},
+			flush: async (timeoutMs?: number) => {
+				const startedAt = Date.now();
+				await client.flush(timeoutMs);
+				if (timeoutMs === undefined) {
+					await manifestUpload.wait();
+					return;
+				}
+				await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
+			},
+			close: async () => {
+				uninstallHandlers();
+				uninstallRuntime();
+				manifestUpload.disconnect();
+				const startedAt = Date.now();
+				await client.close();
+				await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
+			},
 		},
-		flush: async (timeoutMs?: number) => {
-			const startedAt = Date.now();
-			await client.flush(timeoutMs);
-			if (timeoutMs === undefined) {
-				await manifestUpload.wait();
-				return;
-			}
-			await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
-		},
-		close: async () => {
-			uninstallHandlers();
-			uninstallRuntime();
-			manifestUpload.disconnect();
-			const startedAt = Date.now();
-			await client.close();
-			await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
-		},
+		startManifestUpload: manifestUpload.start,
 	};
 };
 
@@ -273,7 +282,7 @@ export function RasputinInit(
 
 		const client = createClient(options, {
 			fetch,
-			announceDeploy,
+			announceDeploy: false,
 			installTransportSignalHandlers,
 			sdkVersion: SDK_VERSION,
 			sdkName: SDK_NAME,
@@ -285,7 +294,7 @@ export function RasputinInit(
 		});
 
 		let uninstallHandlers = () => {};
-		const wrappedClient = withExecution(
+		const { client: wrappedClient, startManifestUpload } = withExecution(
 			client,
 			runtime,
 			recorderEnabled,
@@ -306,14 +315,33 @@ export function RasputinInit(
 			uninstallHandlers = installGlobalHandlers(wrappedClient);
 		}
 
+		// Announce after listen so a self-hosted API can reach its own /deploy.
+		const plugin = buildPlugin(wrappedClient, runtime, recorderEnabled).onStart(() => {
+			startManifestUpload();
+			if (!enabled || announceDeploy === false) return;
+			const parsed = parseDsn(options.dsn);
+			const apiUrl =
+				typeof options.apiUrl === 'string' && options.apiUrl.trim()
+					? options.apiUrl.trim()
+					: parsed?.apiUrl;
+			if (!apiUrl) return;
+			scheduleAnnounceDeploy({
+				deployUrl: resolveEndpointUrls(apiUrl).deployUrl,
+				projectApiKey: options.projectApiKey,
+				environment: options.environment,
+				release: options.release,
+				fetch,
+			});
+		});
+
 		return {
 			client: wrappedClient,
-			plugin: buildPlugin(wrappedClient, runtime, recorderEnabled),
+			plugin,
 		};
 	} catch {
 		const client = createClient({ ...options, enabled: false });
 		const runtime = createExecutionRecorder({ enabled: false });
-		const wrappedClient = withExecution(client, runtime, false, {
+		const { client: wrappedClient } = withExecution(client, runtime, false, {
 			projectApiKey: options.projectApiKey,
 			release: options.release,
 			apiUrl: options.apiUrl,

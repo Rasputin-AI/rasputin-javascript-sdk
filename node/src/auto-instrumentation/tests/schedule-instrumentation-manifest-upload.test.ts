@@ -230,6 +230,63 @@ describe('scheduleInstrumentationManifestUpload', () => {
 		warn.mockRestore();
 	});
 
+	test('does not upload until start when deferStart is set', async () => {
+		recordFailFile();
+		let calls = 0;
+		const handle = scheduleInstrumentationManifestUpload({
+			projectApiKey: 'test-key',
+			release: 'abcdef0',
+			apiUrl: 'http://localhost:3000',
+			enabled: true,
+			logSuccess: false,
+			deferStart: true,
+			fetch: async () => {
+				calls += 1;
+				return Response.json({
+					status: 'success',
+					payload: {
+						ok: true,
+						verification: { status: 'verified', verified: 1, unresolved: [] },
+					},
+				});
+			},
+		});
+		await Bun.sleep(600);
+		expect(calls).toBe(0);
+		handle.start();
+		await Bun.sleep(600);
+		handle.disconnect();
+		expect(calls).toBe(1);
+	});
+
+	test('retries a failed upload without another flushSoon', async () => {
+		recordFailFile();
+		let calls = 0;
+		const handle = scheduleInstrumentationManifestUpload({
+			projectApiKey: 'test-key',
+			release: 'a'.repeat(40),
+			apiUrl: 'http://localhost:3000',
+			enabled: true,
+			logSuccess: false,
+			fetch: async () => {
+				calls += 1;
+				if (calls === 1) return new Response('fail', { status: 500 });
+				return Response.json({
+					status: 'success',
+					payload: {
+						ok: true,
+						verification: { status: 'verified', verified: 1, unresolved: [] },
+					},
+				});
+			},
+		});
+		await handle.wait();
+		expect(calls).toBe(1);
+		await Bun.sleep(3_200);
+		handle.disconnect();
+		expect(calls).toBe(2);
+	}, 10_000);
+
 	test('retries a failed upload on the next flushSoon', async () => {
 		recordFailFile();
 		let calls = 0;

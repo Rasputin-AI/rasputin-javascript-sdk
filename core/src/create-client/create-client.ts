@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { announceDeploy } from '../announce-deploy/announce-deploy';
+import { scheduleAnnounceDeploy } from '../announce-deploy/announce-deploy';
 import {
 	createIngestEvent,
 	framesToStackFrames,
@@ -138,14 +138,14 @@ export const createClient = (
 		});
 
 		if (hooks.announceDeploy ?? true) {
-			void announceDeploy({
+			scheduleAnnounceDeploy({
 				deployUrl,
 				projectApiKey,
 				environment,
 				release,
 				enabled: true,
 				fetch: hooks.fetch,
-			}).catch(() => {});
+			});
 		}
 
 		const captureException: RasputinClient['captureException'] = (error, context) => {
