@@ -8,9 +8,7 @@ import type {
 	RuntimeExecutionKind,
 	RuntimeExecutionMetadata,
 	RuntimeExecutionState,
-	RuntimeFunctionCallsSuppressedEvent,
 	RuntimeFunctionDefinition,
-	RuntimeFunctionEnterEvent,
 	SourcePosition,
 } from '@rasputin-ai/core';
 import type { EncodedFunctionPlan } from '@rasputin-ai/recorder';
@@ -84,8 +82,6 @@ export type ExecutionRecorderOptions = {
 export type ExecutionMetadata = RuntimeExecutionMetadata;
 /** `http` for a request, `job` for a background task, and so on. */
 export type ExecutionKind = RuntimeExecutionKind;
-export type ExecutionFunctionEnterEvent = RuntimeFunctionEnterEvent;
-export type ExecutionFunctionCallsSuppressedEvent = RuntimeFunctionCallsSuppressedEvent;
 export type ExecutionEvent = RuntimeExecutionEvent;
 /**
  * Snapshot of the request or job that failed: which functions ran, with what

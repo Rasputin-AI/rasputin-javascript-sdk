@@ -39,7 +39,7 @@ export type TransformSourceOptions = {
 	verifyTransform?: boolean;
 };
 
-export const RASPUTIN_INSTRUMENTATION_MARKER = 'rasputin.instrumented.v3';
+const RASPUTIN_INSTRUMENTATION_MARKER = 'rasputin.instrumented.v3';
 export const RASPUTIN_INSTRUMENTATION_PREAMBLE = `/*${RASPUTIN_INSTRUMENTATION_MARKER}*/`;
 
 export const sourceIsRasputinInstrumented = (source: string): boolean =>

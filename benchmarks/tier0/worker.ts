@@ -29,7 +29,7 @@ export type WorkerCaseResult = {
 	unavailable?: string;
 };
 
-export type WorkerTripwireResult = {
+type WorkerTripwireResult = {
 	id: string;
 	ok: boolean | null;
 	detail: Record<string, unknown>;

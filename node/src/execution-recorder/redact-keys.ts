@@ -34,5 +34,3 @@ export const keyIsRedacted = (key: string, redactKeys: ReadonlySet<string>): boo
 	if (redactKeys.has(compacted)) return true;
 	return redactKeys.has(stripTrailingDigits(compacted));
 };
-
-export const propertyNameIsRedacted = (key: string): boolean => propertyNameIsSensitive(key);

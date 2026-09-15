@@ -17,7 +17,7 @@ import {
 import type { InstrumentationManifestDelta } from '@rasputin-ai/instrumentation';
 import { definitionFromEncodedPlan } from '@rasputin-ai/recorder';
 
-export const INSTRUMENTATION_MANIFEST_SYMBOL = 'rasputin.instrumentation.manifest.v3';
+const INSTRUMENTATION_MANIFEST_SYMBOL = 'rasputin.instrumentation.manifest.v3';
 
 const registrySymbol = Symbol.for(INSTRUMENTATION_MANIFEST_SYMBOL);
 
@@ -100,7 +100,7 @@ export const recordPrebuiltInstrumentationManifest = (
 	registry.onDirty?.();
 };
 
-export const loadInstrumentationManifestFile = (path: string): boolean => {
+const loadInstrumentationManifestFile = (path: string): boolean => {
 	try {
 		const parsed = JSON.parse(readFileSync(path, 'utf8')) as InstrumentationManifestContent;
 		if (parsed.schema_version !== INSTRUMENTATION_MANIFEST_SCHEMA_VERSION) return false;

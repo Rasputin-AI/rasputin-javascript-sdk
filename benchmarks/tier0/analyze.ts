@@ -24,9 +24,9 @@ export type GateConfig = {
 	waivers: Array<{ gate: string; reason: string; expires: string }>;
 };
 
-export type GateStatus = 'pass' | 'fail' | 'warn' | 'improved' | 'unavailable' | 'waived';
+type GateStatus = 'pass' | 'fail' | 'warn' | 'improved' | 'unavailable' | 'waived';
 
-export type ArmSummary = {
+type ArmSummary = {
 	median: number;
 	samples: number;
 	perRound: number[];
@@ -48,7 +48,7 @@ export type CaseAnalysis = {
 	metrics: Record<string, number> | null;
 };
 
-export type SweepAnalysis = {
+type SweepAnalysis = {
 	group: string;
 	points: Array<{ n: number; baselineNs: number | null; comparisonNs: number | null }>;
 	baselineSlope: SlopeInterval | null;
@@ -59,7 +59,7 @@ export type SweepAnalysis = {
 	reason: string;
 };
 
-export type TripwireAnalysis = {
+type TripwireAnalysis = {
 	id: string;
 	baseline: boolean | null;
 	comparison: boolean | null;
@@ -117,7 +117,7 @@ const seedFor = (label: string) => {
 	return hash >>> 0;
 };
 
-export const analyzeCases = (
+const analyzeCases = (
 	baselineRuns: WorkerResult[],
 	comparisonRuns: WorkerResult[],
 	config: GateConfig,
@@ -218,7 +218,7 @@ const sweepPoints = (
 	return points.length >= 2 ? points : null;
 };
 
-export const analyzeSweeps = (
+const analyzeSweeps = (
 	cases: CaseAnalysis[],
 	config: GateConfig,
 	now = new Date(),
@@ -282,7 +282,7 @@ export const analyzeSweeps = (
 	});
 };
 
-export const analyzeTripwires = (
+const analyzeTripwires = (
 	baselineRuns: WorkerResult[],
 	comparisonRuns: WorkerResult[],
 ): TripwireAnalysis[] => {

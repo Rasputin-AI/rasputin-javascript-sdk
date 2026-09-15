@@ -6,12 +6,12 @@ import { Buffer } from 'node:buffer';
 
 import { FROZEN, type FrozenAtom, isFrozenAtom, REDACTED } from './value-freeze';
 
-export const typeMarker = (type: string, value?: unknown) => ({
+const typeMarker = (type: string, value?: unknown) => ({
 	__rasputin_type: type,
 	...(value === undefined ? {} : { value }),
 });
 
-export const truncation = (reason: string, extra: Record<string, unknown> = {}) => ({
+const truncation = (reason: string, extra: Record<string, unknown> = {}) => ({
 	__rasputin_truncated: true,
 	__reason: reason,
 	...extra,

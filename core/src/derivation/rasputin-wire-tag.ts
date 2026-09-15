@@ -17,7 +17,7 @@ export type RasputinTaggedOmitted = readonly [typeof RASPUTIN_WIRE_TAG, 'omitted
 /** A field hidden because its name matched a redaction rule. */
 export type RasputinTaggedRedacted = readonly [typeof RASPUTIN_WIRE_TAG, 'redacted'];
 /** A value that was cut short (too deep, too many keys, or too large). */
-export type RasputinTaggedTruncated = readonly [
+type RasputinTaggedTruncated = readonly [
 	typeof RASPUTIN_WIRE_TAG,
 	'truncated',
 	{

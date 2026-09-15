@@ -10,9 +10,9 @@ import {
 
 export type Injection = 'serialize-cost' | 'transform-superlinear' | 'error-linear' | 'call-cost';
 
-export type Mechanism = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8';
+type Mechanism = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8';
 
-export type PreparedCase = {
+type PreparedCase = {
 	op: () => unknown;
 	/** Divide measured time by this to report the unit named in the definition. */
 	perOpDivisor: number;
@@ -375,7 +375,7 @@ const syntheticCallSite = (index: number, functions: number) => ({
 	],
 });
 
-export const syntheticManifest = (functions: number, extra: { functions?: unknown[] } = {}) => ({
+const syntheticManifest = (functions: number, extra: { functions?: unknown[] } = {}) => ({
 	schema_version: 3,
 	functions: [
 		...Array.from({ length: functions }, (_, index) => syntheticFunction(index)),

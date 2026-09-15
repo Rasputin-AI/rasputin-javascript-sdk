@@ -8,7 +8,6 @@ import type { ExecutionRecorderOptions } from './execution-recorder-types';
 import { createValueFreezer, type FrozenSnapshot } from './value-freeze';
 
 export { jsonLiteralUtf8Bytes } from './encode-frozen';
-export type { FrozenSnapshot } from './value-freeze';
 
 export type SafeSerializedValue = {
 	value: unknown;
@@ -52,7 +51,7 @@ export const createSafeSerializer = (options: ExecutionRecorderOptions = {}): Sa
 
 const defaultSerializer = createSafeSerializer();
 
-export const safeSerializeWithBytes = (
+const safeSerializeWithBytes = (
 	value: unknown,
 	options: ExecutionRecorderOptions = {},
 ): SafeSerializedValue =>

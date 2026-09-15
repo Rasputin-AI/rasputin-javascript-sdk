@@ -10,7 +10,7 @@ import type { FunctionClassification } from './classify-function';
 import { type Edit, wrap } from './edits';
 import { parseSource } from './parse-source';
 
-export const STRUCT_CALLEE = 'globalThis.__rasputinK';
+const STRUCT_CALLEE = 'globalThis.__rasputinK';
 
 const owningFunction = (
 	position: number,

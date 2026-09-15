@@ -1,4 +1,4 @@
-export const DSN_PUBLIC_KEY_PREFIX = 'rdn_';
+const DSN_PUBLIC_KEY_PREFIX = 'rdn_';
 
 export type ParsedDsn = {
 	publicKey: string;

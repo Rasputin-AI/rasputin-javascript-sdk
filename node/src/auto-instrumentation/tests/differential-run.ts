@@ -24,7 +24,7 @@ export type Observed = {
 	throwMessage?: string;
 };
 
-export const allDifferentialPrograms = (): DifferentialProgram[] => [
+const allDifferentialPrograms = (): DifferentialProgram[] => [
 	...DIFFERENTIAL_PROGRAMS,
 	...generatedDifferentialPrograms(),
 	...generatedAwaitPositionPrograms(),

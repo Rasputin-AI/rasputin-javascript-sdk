@@ -49,7 +49,7 @@ export type FunctionIdentity = {
 	planIndex?: number;
 };
 
-export type BrowserIdentityRecord = {
+type BrowserIdentityRecord = {
 	compactId: string;
 	functionId: string;
 	name: string;
@@ -89,14 +89,14 @@ export type FunctionEnterEvent = {
 	materialized?: 'throw-time';
 };
 
-export type FunctionExitEvent = {
+type FunctionExitEvent = {
 	type: 'function_exit';
 	callId: number;
 	timestampMs: number;
 	returnValue?: CapturedValue;
 };
 
-export type FunctionThrowEvent = {
+type FunctionThrowEvent = {
 	type: 'function_throw';
 	callId: number;
 	timestampMs: number;
@@ -106,7 +106,7 @@ export type FunctionThrowEvent = {
 	error?: { __rasputin_type: 'ErrorReference'; callId: number };
 };
 
-export type AwaitedEvent = {
+type AwaitedEvent = {
 	type: 'awaited';
 	callId: number;
 	timestampMs: number;
@@ -114,7 +114,7 @@ export type AwaitedEvent = {
 	omitted?: true;
 };
 
-export type CallsSuppressedEvent = {
+type CallsSuppressedEvent = {
 	type: 'function_calls_suppressed';
 	functionId: string;
 	parentCallId?: number;
@@ -122,7 +122,7 @@ export type CallsSuppressedEvent = {
 	suppressedCallCount: number;
 };
 
-export type ExpressionObservedEvent = {
+type ExpressionObservedEvent = {
 	type: 'expression_observed';
 	siteId: string | number;
 	callId?: number;
@@ -137,7 +137,7 @@ export type StateFact = {
 	functionName?: string;
 };
 
-export type HistoryRelationship = 'observed-write' | 'last-observed-write' | 'inferred';
+type HistoryRelationship = 'observed-write' | 'last-observed-write' | 'inferred';
 
 export type HistoryLink = {
 	executionId: string;

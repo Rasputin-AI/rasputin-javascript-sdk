@@ -118,7 +118,7 @@ const sliceHasAwaitKeyword = (source: string, start: number, end: number): boole
 	}
 };
 
-export const ownBodyHasAwaitKeyword = (node: FunctionLike, sourceFile: ts.SourceFile): boolean => {
+const ownBodyHasAwaitKeyword = (node: FunctionLike, sourceFile: ts.SourceFile): boolean => {
 	if (!node.body) return false;
 	const spans = nestedFunctionSpans(node, sourceFile);
 	for (const [start, end] of slicesOutside(node.body.getStart(sourceFile), node.body.end, spans)) {
@@ -141,7 +141,7 @@ const unknownSuspensionKind = (node: ts.Node): boolean => {
 	return !(KNOWN_SUSPENSION_KIND_NAMES as readonly string[]).includes(name);
 };
 
-export type OwnSuspensionFacts = {
+type OwnSuspensionFacts = {
 	awaitExpressions: boolean;
 	forAwait: boolean;
 	awaitUsing: boolean;
@@ -149,10 +149,7 @@ export type OwnSuspensionFacts = {
 	awaitKeyword: boolean;
 };
 
-export const ownSuspensionFacts = (
-	node: FunctionLike,
-	sourceFile: ts.SourceFile,
-): OwnSuspensionFacts => {
+const ownSuspensionFacts = (node: FunctionLike, sourceFile: ts.SourceFile): OwnSuspensionFacts => {
 	const facts: OwnSuspensionFacts = {
 		awaitExpressions: false,
 		forAwait: false,

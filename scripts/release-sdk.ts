@@ -22,7 +22,7 @@ await $`bun run auto-instrumentation-fixtures`;
 await $`bunx playwright install --with-deps chromium`.cwd('pack-smoke');
 await $`bun run pack-smoke`;
 await $`bun run pack-check`;
-await $`bun scripts/publish-packages.ts`;
+await import('./publish-packages.ts');
 
 const listed = await $`git tag -l ${tag}`.quiet().nothrow();
 if (listed.stdout.toString().trim() !== tag) {

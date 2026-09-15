@@ -72,7 +72,7 @@ export type ArtifactIdentity = {
 	planIndex: number;
 };
 
-export type DebugImage = {
+type DebugImage = {
 	debugId: string;
 	fileName: string;
 	map: unknown;

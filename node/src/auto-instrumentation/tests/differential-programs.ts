@@ -21,13 +21,11 @@ const runtimeCanParse = (source: string): boolean => {
 	}
 };
 
-export const runtimeSupportsAwaitUsing = runtimeCanParse(
+const runtimeSupportsAwaitUsing = runtimeCanParse(
 	'async function f(){ await using x = { async [Symbol.asyncDispose](){} } }',
 );
 
-export const runtimeSupportsUsing = runtimeCanParse(
-	'function f(){ using x = { [Symbol.dispose](){} } }',
-);
+const runtimeSupportsUsing = runtimeCanParse('function f(){ using x = { [Symbol.dispose](){} } }');
 
 /**
  * Deterministic programs covering historical transformer regressions and the

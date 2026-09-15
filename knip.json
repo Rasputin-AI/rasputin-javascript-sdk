@@ -1,0 +1,87 @@
+{
+	"$schema": "https://unpkg.com/knip@6/schema.json",
+	"ignore": [
+		"**/dist/**",
+		"**/artifacts/**",
+		"**/.rasputin/**",
+		"**/src/sdk-meta.ts",
+		"fixtures/vendor/**",
+		"fixtures/browser-prototype/vendor/**"
+	],
+	"ignoreUnresolved": [".git"],
+	"ignoreIssues": {
+		"benchmarks/tier0/worker.ts": ["exports"]
+	},
+	"workspaces": {
+		".": {
+			"entry": [
+				"scripts/browser-core-entry.ts!",
+				"scripts/verify-pack-exports.ts",
+				"scripts/tests/**/*.ts",
+				"benchmarks/tier0/tests/**/*.ts"
+			],
+			"project": ["scripts/**/*.ts", "benchmarks/**/*.ts"]
+		},
+		"core": {
+			"entry": ["src/index.ts!", "src/**/*.test.ts", "src/**/*probe.ts", "fixtures/**/*.{ts,js}"],
+			"project": ["src/**/*.ts", "fixtures/**/*.{ts,js}"]
+		},
+		"recorder": {
+			"entry": ["src/index.ts!", "src/runtime.ts!", "src/**/*.test.ts"],
+			"project": ["src/**/*.ts"]
+		},
+		"instrumentation": {
+			"entry": ["src/index.ts!", "src/**/*.test.ts"],
+			"project": ["src/**/*.ts"]
+		},
+		"node": {
+			"ignoreDependencies": ["@rasputin-ai/core"],
+			"entry": [
+				"src/index.ts!",
+				"src/internal.ts!",
+				"src/instrument/bun.ts!",
+				"src/instrument/node.ts!",
+				"src/instrument/build.ts!",
+				"src/**/*.test.ts",
+				"src/**/*probe.ts",
+				"src/auto-instrumentation/fixtures/**/*.ts",
+				"src/auto-instrumentation/tests/*-node-hook.ts",
+				"src/auto-instrumentation/tests/*-node-runner.ts"
+			],
+			"project": ["src/**/*.ts"]
+		},
+		"elysia": {
+			"ignoreDependencies": ["@rasputin-ai/core", "@rasputin-ai/node"],
+			"entry": [
+				"src/index.ts!",
+				"src/instrument/bun.ts!",
+				"src/instrument/node.ts!",
+				"src/**/*.test.ts"
+			],
+			"project": ["src/**/*.ts"]
+		},
+		"browser": {
+			"entry": ["src/index.ts!", "src/vite/index.ts!", "tests/**/*.ts"],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"fixtures": {
+			"ignoreDependencies": ["tsx"],
+			"entry": [
+				"harness/**/*.ts",
+				"scripts/**/*.ts",
+				"auto-instrumentation/**/*.ts",
+				"src/index.ts!"
+			],
+			"project": ["**/*.ts"]
+		},
+		"fixtures/browser-prototype": {
+			"entry": ["src/main.ts!", "vite.config.ts!", "tests/**/*.ts"],
+			"project": ["src/**/*.ts", "tests/**/*.ts", "vite.config.ts"]
+		},
+		"pack-smoke": {
+			"ignoreBinaries": ["vite", "elysia"],
+			"entry": ["*.ts"],
+			"project": ["*.ts"]
+		}
+	}
+}

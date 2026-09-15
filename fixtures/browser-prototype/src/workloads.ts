@@ -1,4 +1,4 @@
-export const hotTick = (n: number) => n + 1;
+const hotTick = (n: number) => n + 1;
 
 export const runCallHeavy = (iterations: number) => {
 	let total = 0;

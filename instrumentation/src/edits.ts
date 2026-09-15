@@ -4,7 +4,7 @@
  * Collect every rewrite first, then apply once. Containment order lives here;
  * target-specific emit does not.
  */
-export type EditKind = 'replace' | 'open' | 'close';
+type EditKind = 'replace' | 'open' | 'close';
 
 export type Edit = {
 	position: number;
@@ -25,11 +25,7 @@ const isIdentContinue = (code: number) =>
 const isIdentStart = (code: number) =>
 	(code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 36 || code === 95;
 
-export const separateFromPreviousToken = (
-	source: string,
-	position: number,
-	text: string,
-): string => {
+const separateFromPreviousToken = (source: string, position: number, text: string): string => {
 	if (position <= 0 || text.length === 0) return text;
 	if (isIdentContinue(source.charCodeAt(position - 1)) && isIdentStart(text.charCodeAt(0))) {
 		return ` ${text}`;
