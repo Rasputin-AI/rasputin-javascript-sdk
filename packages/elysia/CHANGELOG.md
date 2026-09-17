@@ -1,5 +1,14 @@
 # @rasputin-ai/elysia
 
+## 0.6.2
+
+### Patch Changes
+
+- ead04a3: Retry deploy announce and instrumentation-manifest upload after startup so a self-hosted API can reach itself once it is listening. Give each deploy, ingest, and manifest HTTP request 5 seconds before aborting.
+- Updated dependencies [ead04a3]
+  - @rasputin-ai/core@0.6.2
+  - @rasputin-ai/node@0.6.2
+
 ## 0.6.1
 
 ### Patch Changes
