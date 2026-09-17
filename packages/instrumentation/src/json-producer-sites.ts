@@ -7,6 +7,7 @@
  * value is tagged without rewriting a call. Anything else is left untouched.
  */
 import ts from 'typescript';
+import type { CompilerPolicy } from './compiler-policy';
 import { type Edit, uniqueName, wrap } from './edits';
 import { parseSource, peel } from './parse-source';
 import { RASPUTIN_INSTRUMENTATION_PREAMBLE } from './transform-source';
@@ -98,33 +99,14 @@ const isAwaitExpressionOf = (node: ts.Node): boolean => {
 const isDirectSuperCall = (node: ts.CallExpression): boolean =>
 	node.expression.kind === ts.SyntaxKind.SuperKeyword;
 
-const SVELTE_RUNE_ROOTS = new Set([
-	'$state',
-	'$derived',
-	'$effect',
-	'$props',
-	'$bindable',
-	'$inspect',
-	'$host',
-]);
-
-const isSvelteRuneCall = (node: ts.CallExpression): boolean => {
-	let current: ts.Expression = peel(node.expression);
-	while (ts.isPropertyAccessExpression(current)) {
-		current = peel(current.expression);
-	}
-	return ts.isIdentifier(current) && SVELTE_RUNE_ROOTS.has(current.text);
-};
-
-const isSvelteSourcePath = (filePath: string): boolean => filePath.includes('.svelte');
-
-const isSvelteCompilerCall = (node: ts.CallExpression, filePath: string): boolean => {
-	if (isSvelteRuneCall(node)) return true;
-	if (!isSvelteSourcePath(filePath)) return false;
-	const callee = peel(node.expression);
-	if (!ts.isPropertyAccessExpression(callee)) return false;
-	const object = peel(callee.expression);
-	return ts.isIdentifier(object) && object.text === '$';
+const isPolicyCompilerCall = (
+	node: ts.CallExpression,
+	filePath: string,
+	sourceFile: ts.SourceFile,
+	policy?: CompilerPolicy,
+): boolean => {
+	if (!policy) return false;
+	return policy.isCompilerCall({ node, sourceFile, filePath });
 };
 
 const outerExpression = (node: ts.Node): ts.Node => {
@@ -208,11 +190,16 @@ const callCanCarryProvenance = (node: ts.CallExpression): boolean => {
 	return true;
 };
 
-const shouldAdoptCall = (node: ts.CallExpression, filePath: string): boolean => {
+const shouldAdoptCall = (
+	node: ts.CallExpression,
+	filePath: string,
+	sourceFile: ts.SourceFile,
+	policy?: CompilerPolicy,
+): boolean => {
 	if (
 		isAwaitExpressionOf(node) ||
 		isDirectSuperCall(node) ||
-		isSvelteCompilerCall(node, filePath)
+		isPolicyCompilerCall(node, filePath, sourceFile, policy)
 	) {
 		return false;
 	}
@@ -221,8 +208,15 @@ const shouldAdoptCall = (node: ts.CallExpression, filePath: string): boolean => 
 	return isReturnedOrBoundCall(node) && callCanCarryProvenance(node);
 };
 
-const shouldAdoptAwaitCall = (node: ts.CallExpression, filePath: string): boolean => {
-	if (isSvelteCompilerCall(node, filePath) || !isSimpleProvenanceCall(node)) return false;
+const shouldAdoptAwaitCall = (
+	node: ts.CallExpression,
+	filePath: string,
+	sourceFile: ts.SourceFile,
+	policy?: CompilerPolicy,
+): boolean => {
+	if (isPolicyCompilerCall(node, filePath, sourceFile, policy) || !isSimpleProvenanceCall(node)) {
+		return false;
+	}
 	return callCanCarryProvenance(node);
 };
 
@@ -345,8 +339,15 @@ const adoptCall = (
 	});
 };
 
-const skippedComplexCall = (node: ts.CallExpression, filePath: string): boolean => {
-	if (isSvelteCompilerCall(node, filePath) || isDirectSuperCall(node)) return false;
+const skippedComplexCall = (
+	node: ts.CallExpression,
+	filePath: string,
+	sourceFile: ts.SourceFile,
+	policy?: CompilerPolicy,
+): boolean => {
+	if (isPolicyCompilerCall(node, filePath, sourceFile, policy) || isDirectSuperCall(node)) {
+		return false;
+	}
 	if (isSimpleProvenanceCall(node)) return false;
 	if (!callCanCarryProvenance(node)) return false;
 	return true;
@@ -356,7 +357,7 @@ export const collectJsonProducerEdits = (
 	source: string,
 	filePath: string,
 	sourceFile = parseSource(source, filePath),
-	options?: { adoptCalls?: boolean },
+	options?: { adoptCalls?: boolean; policy?: CompilerPolicy },
 ): {
 	edits: Edit[];
 	awaitWraps: number;
@@ -383,14 +384,18 @@ export const collectJsonProducerEdits = (
 				kind: 'replace',
 			});
 			callWraps += 1;
-		} else if (adoptCalls && ts.isCallExpression(node) && shouldAdoptCall(node, filePath)) {
+		} else if (
+			adoptCalls &&
+			ts.isCallExpression(node) &&
+			shouldAdoptCall(node, filePath, sourceFile, options?.policy)
+		) {
 			adoptCall(edits, node, sourceFile, receiverName, adoptFnName, slotName);
 			callWraps += 1;
 		} else if (
 			ts.isCallExpression(node) &&
 			!isAwaitExpressionOf(node) &&
 			isReturnedOrBoundCall(node) &&
-			skippedComplexCall(node, filePath)
+			skippedComplexCall(node, filePath, sourceFile, options?.policy)
 		) {
 			provenanceSkippedComplexCall += 1;
 		}
@@ -398,7 +403,9 @@ export const collectJsonProducerEdits = (
 			const inner = peel(node.expression);
 			const producer = ts.isCallExpression(inner) && isSimpleProducerCall(inner);
 			const adoptInner =
-				adoptCalls && ts.isCallExpression(inner) && shouldAdoptAwaitCall(inner, filePath);
+				adoptCalls &&
+				ts.isCallExpression(inner) &&
+				shouldAdoptAwaitCall(inner, filePath, sourceFile, options?.policy);
 			const adoptValue = adoptCalls && !ts.isCallExpression(inner);
 			if (producer || adoptInner || adoptValue) {
 				if (producer && ts.isCallExpression(inner)) {
@@ -447,7 +454,10 @@ export const collectJsonProducerEdits = (
 				awaitWraps += 1;
 				const body = owningFunctionBody(node);
 				if (body) bodies.add(body);
-			} else if (ts.isCallExpression(inner) && skippedComplexCall(inner, filePath)) {
+			} else if (
+				ts.isCallExpression(inner) &&
+				skippedComplexCall(inner, filePath, sourceFile, options?.policy)
+			) {
 				provenanceSkippedComplexCall += 1;
 			}
 		}

@@ -18,7 +18,11 @@ import {
 	mappedLocation,
 } from './collect-instrumentation-delta';
 import { applyEdits, type Edit, uniqueName, wrap } from './edits';
-import { attachInlineSourceMap } from './exact-transform-map';
+import {
+	attachInlineSourceMap,
+	type ExactTransformMap,
+	exactTransformMap,
+} from './exact-transform-map';
 import type {
 	InstrumentationManifestDelta,
 	RawManifestFunction,
@@ -33,10 +37,18 @@ import {
 import { instrumentationTreesAreIsomorphic } from './verify-instrumentation-isomorphism';
 import { transformedSourceIsInvalid } from './verify-transformed-source';
 
+export type TransformFunctionDecision = 'instrument' | 'skip';
+
 export type TransformSourceOptions = {
 	filePath: string;
 	mapLocation?: SourceLocationMapper;
 	verifyTransform?: boolean;
+	decideFunction?: (input: {
+		node: ts.FunctionLikeDeclaration & { body: ts.ConciseBody };
+		sourceFile: ts.SourceFile;
+		filePath: string;
+		name: string;
+	}) => TransformFunctionDecision | undefined;
 };
 
 const RASPUTIN_INSTRUMENTATION_MARKER = 'rasputin.instrumented.v3';
@@ -48,6 +60,7 @@ export const sourceIsRasputinInstrumented = (source: string): boolean =>
 export type TransformedSource = {
 	code: string;
 	delta: InstrumentationManifestDelta;
+	map?: ExactTransformMap;
 };
 
 const alreadyInstrumentedResult = (source: string): TransformedSource => ({
@@ -456,6 +469,17 @@ export const transformSource = (
 				ts.forEachChild(node, (child) => visit(child, caller, depth + 1));
 				return;
 			}
+			if (
+				options.decideFunction?.({
+					node,
+					sourceFile,
+					filePath: options.filePath,
+					name: collected.name,
+				}) === 'skip'
+			) {
+				ts.forEachChild(node, (child) => visit(child, caller, depth + 1));
+				return;
+			}
 			const asyncFunction = isAsyncFunctionLike(node);
 			collected.asyncFunction = asyncFunction;
 			const decision = asyncFunction
@@ -592,5 +616,6 @@ export const transformSource = (
 	return {
 		code: attachInlineSourceMap(source, transformed, options.filePath, edits, basename),
 		delta,
+		map: exactTransformMap(source, transformed, basename(options.filePath), edits),
 	};
 };

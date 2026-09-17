@@ -1,0 +1,18 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"rootDir": "../..",
+		"lib": ["ESNext", "DOM"],
+		"paths": {
+			"@rasputin-ai/browser": ["../browser/src/index.ts"],
+			"@rasputin-ai/core": ["../core/src/index.ts"],
+			"@rasputin-ai/instrumentation": ["../instrumentation/src/index.ts"],
+			"@rasputin-ai/node": ["../node/src/index.ts"],
+			"@rasputin-ai/node/internal": ["../node/src/internal.ts"],
+			"@rasputin-ai/recorder": ["../recorder/src/index.ts"]
+		},
+		"types": ["bun", "node"]
+	},
+	"include": ["./src/**/*.ts", "./tests/**/*.ts"],
+	"exclude": ["./dist/**"]
+}

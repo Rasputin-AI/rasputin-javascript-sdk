@@ -1,19 +1,17 @@
 /**
  * Assigns a capture class to each discovered function.
  *
- * Decides full / structure / skip / reactive-sparse from the original AST,
- * including recognized Svelte compiled shapes. It does not emit runtime calls.
+ * Decides full / structure / skip / reactive-sparse from the original AST.
+ * Framework compiler shapes are supplied by an optional policy. Diagnostic
+ * strings are not used to control capture.
  */
 import { resolve } from 'node:path';
 import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import ts from 'typescript';
 import { mappedLocation } from './collect-instrumentation-delta';
+import type { CaptureClass, CompilerFunctionRole, CompilerPolicy } from './compiler-policy';
 import { parseSource, peel } from './parse-source';
-import { enclosingSvelteRuntimeMethod, svelteRuntimeMethod } from './svelte-generated';
-import { isSvelteCompiledPath } from './svelte-module-path';
 import type { SourceLocationMapper } from './transform-source';
-
-export type CaptureClass = 'full' | 'structure' | 'skip' | 'reactive-sparse';
 
 export type FunctionClassification = {
 	functionId: string;
@@ -28,6 +26,7 @@ export type FunctionClassification = {
 	bodyStart: number;
 	bodyEnd: number;
 	reactiveKind?: 'derived' | 'effect' | 'effect.pre';
+	compilerRole?: CompilerFunctionRole;
 };
 
 type SupportedFunction =
@@ -246,46 +245,6 @@ const isObjectEntriesWrapper = (body: ts.ConciseBody): boolean => {
 	);
 };
 
-const SVELTE_REACTIVE_CALLBACKS = new Map([
-	['derived', { name: '$derived', reason: 'svelte $derived callback', kind: 'derived' as const }],
-	['user_effect', { name: '$effect', reason: 'svelte $effect callback', kind: 'effect' as const }],
-	[
-		'user_pre_effect',
-		{ name: '$effect.pre', reason: 'svelte $effect.pre callback', kind: 'effect.pre' as const },
-	],
-]);
-
-const SVELTE_EVENT_CALLBACKS = new Set(['delegated', 'event']);
-
-const parameterNames = (node: ts.FunctionLikeDeclaration): string[] => {
-	const names: string[] = [];
-	for (const parameter of node.parameters) {
-		if (ts.isIdentifier(parameter.name)) names.push(parameter.name.text);
-	}
-	return names;
-};
-
-const isSvelteComponentWrapper = (node: ts.FunctionLikeDeclaration): boolean => {
-	const names = parameterNames(node);
-	return names.includes('$$anchor') && names.includes('$$props');
-};
-
-const isSvelteGeneratedBlock = (node: ts.FunctionLikeDeclaration): boolean => {
-	const names = parameterNames(node);
-	if (names.includes('$$props')) return false;
-	return names.includes('$$anchor') || names.includes('$$render');
-};
-
-const isSvelteChildPropThunk = (node: ts.FunctionLikeDeclaration): boolean => {
-	const parent = node.parent;
-	if (!parent || !ts.isPropertyAssignment(parent)) return false;
-	const object = parent.parent;
-	if (!object || !ts.isObjectLiteralExpression(object)) return false;
-	const call = object.parent;
-	if (!call || !ts.isCallExpression(call)) return false;
-	return call.arguments.some((argument) => argument === object);
-};
-
 const isSimpleReadBody = (body: ts.ConciseBody): boolean => {
 	const returned = singleReturnedExpression(body);
 	if (!returned || bodyHasDisallowedControl(body)) return false;
@@ -314,66 +273,34 @@ const classifyBody = (
 	name: string,
 	sourceFile: ts.SourceFile,
 	filePath: string,
+	policy?: CompilerPolicy,
 ): {
 	captureClass: CaptureClass;
 	captureReason: string;
 	inferredName?: string;
 	reactiveKind?: 'derived' | 'effect' | 'effect.pre';
+	compilerRole?: import('./compiler-policy').CompilerFunctionRole;
+	useSyntheticLocation?: boolean;
 } => {
-	if (isSvelteComponentWrapper(node)) {
-		return { captureClass: 'structure', captureReason: 'svelte component wrapper' };
-	}
-	if (isSvelteCompiledPath(filePath) && /^\$[A-Za-z]/.test(name)) {
-		return { captureClass: 'skip', captureReason: 'svelte store subscription' };
-	}
-	if (isSvelteCompiledPath(filePath)) {
-		if (ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node)) {
-			return { captureClass: 'skip', captureReason: 'svelte generated accessor' };
-		}
-		if (isSvelteGeneratedBlock(node)) {
-			return { captureClass: 'skip', captureReason: 'svelte generated block' };
-		}
-		if (isSvelteChildPropThunk(node)) {
-			const returned = singleReturnedExpression(node.body);
-			if (
-				isLiteralOnlyBody(node.body) ||
-				isIdentityFunction(node) ||
-				isSimpleReadBody(node.body) ||
-				(returned !== undefined &&
-					isPredicateExpression(returned) &&
-					!bodyHasDisallowedControl(node.body))
-			) {
-				return { captureClass: 'skip', captureReason: 'svelte prop thunk' };
-			}
-			return { captureClass: 'full', captureReason: 'svelte user callback' };
-		}
-	}
-	if (isSvelteCompiledPath(filePath)) {
-		const runtimeMethod = svelteRuntimeMethod(node);
-		if (runtimeMethod) {
-			const reactive = SVELTE_REACTIVE_CALLBACKS.get(runtimeMethod);
-			if (reactive) {
-				if (isLiteralOnlyBody(node.body)) {
-					return { captureClass: 'skip', captureReason: 'literal-only return' };
-				}
-				return {
-					captureClass: 'reactive-sparse',
-					captureReason: reactive.reason,
-					inferredName: name === 'anonymous' ? reactive.name : undefined,
-					reactiveKind: reactive.kind,
-				};
-			}
-			if (SVELTE_EVENT_CALLBACKS.has(runtimeMethod)) {
-				if (isLiteralOnlyBody(node.body)) {
-					return { captureClass: 'skip', captureReason: 'literal-only return' };
-				}
-				return { captureClass: 'full', captureReason: 'svelte user callback' };
-			}
-			return { captureClass: 'skip', captureReason: 'svelte generated callback' };
-		}
-		if (enclosingSvelteRuntimeMethod(node)) {
-			return { captureClass: 'skip', captureReason: 'svelte generated callback' };
-		}
+	const returned = singleReturnedExpression(node.body);
+	const body = {
+		isLiteralOnly: isLiteralOnlyBody(node.body),
+		isIdentity: isIdentityFunction(node),
+		isSimpleRead: isSimpleReadBody(node.body),
+		isPredicate: Boolean(
+			returned && isPredicateExpression(returned) && !bodyHasDisallowedControl(node.body),
+		),
+	};
+	const decided = policy?.classifyFunction({ node, sourceFile, filePath, name, body });
+	if (decided) {
+		return {
+			captureClass: decided.captureClass,
+			captureReason: decided.captureReason,
+			inferredName: decided.inferredName,
+			reactiveKind: decided.reactiveKind,
+			compilerRole: decided.role,
+			useSyntheticLocation: decided.useSyntheticLocation,
+		};
 	}
 	if (isLiteralOnlyBody(node.body)) {
 		return { captureClass: 'skip', captureReason: 'literal-only return' };
@@ -381,8 +308,7 @@ const classifyBody = (
 	if (isIdentityFunction(node)) {
 		return { captureClass: 'structure', captureReason: 'identity wrapper' };
 	}
-	const returned = singleReturnedExpression(node.body);
-	if (returned && isPredicateExpression(returned) && !bodyHasDisallowedControl(node.body)) {
+	if (body.isPredicate) {
 		return { captureClass: 'structure', captureReason: 'tiny predicate' };
 	}
 	if (isObjectEntriesWrapper(node.body) && !bodyHasDisallowedControl(node.body)) {
@@ -402,31 +328,27 @@ export const classifyFunctions = (
 	source: string,
 	filePath: string,
 	mapLocation?: SourceLocationMapper,
+	policy?: CompilerPolicy,
 ): FunctionClassification[] => {
 	const sourceFile = parseSource(source, filePath);
 	const absolutePath = resolve(filePath);
 	const classifications: FunctionClassification[] = [];
 	const visit = (node: ts.Node) => {
 		if (isSupportedFunction(node) && node.body) {
-			let location: { filePath: string; line: number; column: number } | undefined;
-			if (isSvelteComponentWrapper(node)) {
-				// Generated wrapper has no original token. Mapping its name lands on
-				// $props, a type field, or a blank line between script and markup.
-				location = { filePath: absolutePath, line: 1, column: 1 };
-			} else {
-				location = mappedLocation(
-					sourceFile,
-					functionLocationPosition(node, sourceFile),
-					absolutePath,
-					mapLocation,
-				);
-				if (!location) {
-					ts.forEachChild(node, visit);
-					return;
-				}
-			}
 			const rawName = functionName(node, sourceFile).replace(/@\d+:\d+$/, '');
-			const classified = classifyBody(node, rawName, sourceFile, filePath);
+			const classified = classifyBody(node, rawName, sourceFile, filePath, policy);
+			const location = classified.useSyntheticLocation
+				? { filePath: absolutePath, line: 1, column: 1 }
+				: mappedLocation(
+						sourceFile,
+						functionLocationPosition(node, sourceFile),
+						absolutePath,
+						mapLocation,
+					);
+			if (!location) {
+				ts.forEachChild(node, visit);
+				return;
+			}
 			const name = classified.inferredName ?? rawName;
 			const plan = encodeFunctionPlan({
 				filePath: location.filePath,
@@ -447,25 +369,12 @@ export const classifyFunctions = (
 				bodyStart: node.body.getStart(sourceFile),
 				bodyEnd: node.body.end,
 				...(classified.reactiveKind ? { reactiveKind: classified.reactiveKind } : {}),
+				...(classified.compilerRole ? { compilerRole: classified.compilerRole } : {}),
 			});
 		}
 		ts.forEachChild(node, visit);
 	};
 	visit(sourceFile);
-	// A wrapper with no user functions is only Svelte's render entry. Recording it
-	// puts a call on <script> because the generated function has no original token.
-	const hasUserWork = classifications.some(
-		(item) => item.captureClass === 'full' || item.captureClass === 'reactive-sparse',
-	);
-
-	if (!hasUserWork) {
-		for (const item of classifications) {
-			if (item.captureReason === 'svelte component wrapper') {
-				item.captureClass = 'skip';
-				item.captureReason = 'svelte presentational wrapper';
-			}
-		}
-	}
-
+	policy?.finalizeClassifications?.(classifications);
 	return classifications;
 };

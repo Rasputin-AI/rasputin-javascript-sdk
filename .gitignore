@@ -19,3 +19,5 @@ playwright-report/
 packages/core/fixtures/sourcemap/tsc-out
 packages/core/fixtures/sourcemap/bun-out
 packages/core/fixtures/sourcemap/inline.js
+packages/sveltekit/fixtures/**/.svelte-kit/
+packages/sveltekit/fixtures/**/build/

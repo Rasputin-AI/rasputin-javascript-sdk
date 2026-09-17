@@ -1,24 +1,20 @@
 import { describe, expect, test } from 'bun:test';
-import {
-	createSourceMapLocationMapper,
-	instrumentBrowserSource,
-} from '@rasputin-ai/instrumentation';
+import { createSourceMapLocationMapper } from '@rasputin-ai/instrumentation';
+import { instrumentSvelteClient } from './instrument-svelte-client';
 import {
 	createRecipientForm,
 	dynamicClassForm,
 	formWithSpinner,
 	loadingSpinnerSvg,
-} from './svelte-call-site-sources.ts';
-import { compile } from './svelte-compiler.ts';
+} from './svelte-call-site-sources';
+import { compile } from './svelte-compiler';
 
 const instrumentCompiled = (source: string, filename: string) => {
 	const compiled = compile(source, { filename, css: 'injected', generate: 'client' });
 	const mapLocation = createSourceMapLocationMapper(filename, compiled.js.map);
 	return {
 		compiled: compiled.js.code,
-		instrumented: instrumentBrowserSource(compiled.js.code, filename, undefined, undefined, 0, {
-			mapLocation,
-		}),
+		instrumented: instrumentSvelteClient(compiled.js.code, filename, { mapLocation }),
 	};
 };
 

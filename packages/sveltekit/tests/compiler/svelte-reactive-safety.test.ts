@@ -1,20 +1,19 @@
 import { describe, expect, test } from 'bun:test';
-import { instrumentBrowserSource } from '@rasputin-ai/instrumentation';
 import {
 	getBrowserErrorState,
 	getBrowserRuntimeState,
 	RasputinBrowserInit,
 	resetBrowserRuntime,
-} from '../../src/browser-runtime.ts';
+} from '../../../browser/src/browser-runtime.ts';
 import { rasputin } from '../../src/vite/plugin.ts';
-import { callPluginHook } from './call-plugin-hook.ts';
+import { callPluginHook } from '../vite/call-plugin-hook.ts';
+import { instrumentSvelteClient } from './instrument-svelte-client.ts';
+import { svelteClient } from './svelte-client-runtime.ts';
+import { compile } from './svelte-compiler.ts';
 
 const required = {
 	release: 'a39498e31207580763ebac2c752a82fdb30b133b',
 };
-
-import { svelteClient } from './svelte-client-runtime.ts';
-import { compile } from './svelte-compiler.ts';
 
 const source = `
 function setup(project, onEffect, onPre) {
@@ -69,7 +68,7 @@ describe('svelte reactive safety', () => {
 	test('instrumentation does not add reactive reads, effect runs, or cleanup work', async () => {
 		resetBrowserRuntime();
 		RasputinBrowserInit({ settlingMs: 20, holdMs: 2_000 });
-		const instrumented = instrumentBrowserSource(source, 'Probe.svelte');
+		const instrumented = instrumentSvelteClient(source, 'Probe.svelte');
 		expect(instrumented.code).toContain('__rasputinO');
 		expect((instrumented.code.match(/__rasputinO\(\d+,project\.settings\)/g) ?? []).length).toBe(2);
 
@@ -138,7 +137,7 @@ describe('svelte reactive safety', () => {
       <p></p>`,
 			{ filename: 'StateRead.svelte', css: 'injected' },
 		).js.code;
-		const instrumented = instrumentBrowserSource(compiled, 'StateRead.svelte');
+		const instrumented = instrumentSvelteClient(compiled, 'StateRead.svelte');
 		const reads = instrumented.code.match(/project\.settings/g) ?? [];
 		const observed = instrumented.code.match(/__rasputinO\(\d+,project\.settings\)/g) ?? [];
 		expect(observed.length).toBe(1);
@@ -147,7 +146,7 @@ describe('svelte reactive safety', () => {
 		expect(instrumented.code).toContain('$.user_effect');
 	});
 
-	test('ssr and style modules stay uninstrumented', () => {
+	test('style modules stay uninstrumented', () => {
 		const hook = rasputin(required)[1]?.transform;
 		const transform =
 			typeof hook === 'function'
@@ -160,9 +159,6 @@ describe('svelte reactive safety', () => {
 			filename: 'Ssr.svelte',
 			css: 'injected',
 		}).js.code;
-		expect(
-			callPluginHook(transform, compiled, '/apps/web/src/Ssr.svelte', { ssr: true }),
-		).toBeUndefined();
 		expect(
 			callPluginHook(transform, compiled, '/apps/web/src/Ssr.svelte?svelte&type=style&lang.css'),
 		).toBeUndefined();
@@ -187,7 +183,7 @@ function setup(cart, discount, onEffect, onCleanup) {
   return { ...api, destroy };
 }
 `;
-		const instrumented = instrumentBrowserSource(probe, 'HotDerived.svelte');
+		const instrumented = instrumentSvelteClient(probe, 'HotDerived.svelte');
 		expect(instrumented.code).toContain('__rasputinR(');
 		expect(
 			instrumented.classifications.some((item) => item.captureClass === 'reactive-sparse'),
@@ -280,7 +276,7 @@ function setup(state, log) {
   });
 }
 `;
-		const instrumented = instrumentBrowserSource(probe, 'Nested.svelte');
+		const instrumented = instrumentSvelteClient(probe, 'Nested.svelte');
 		const plainSetup = loadSetup(probe);
 		const recordedSetup = loadSetup(instrumented.code);
 		const plainLog: unknown[] = [];

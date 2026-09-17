@@ -19,6 +19,7 @@ import {
 	collectParamDestructure,
 	mappedLocation,
 } from './collect-instrumentation-delta';
+import type { CompilerPolicy } from './compiler-policy';
 import { type Edit, uniqueName, wrap } from './edits';
 import type {
 	InstrumentationManifestDelta,
@@ -27,8 +28,6 @@ import type {
 	RawManifestFunction,
 } from './instrumentation-manifest-delta';
 import { decideAsyncInstrumentation, isAsyncFunctionLike } from './suspension-whitelist';
-import { isSvelteCompilerCall, svelteGeneratedIdentifierCallees } from './svelte-generated';
-import { isSvelteCompiledPath } from './svelte-module-path';
 import { RASPUTIN_INSTRUMENTATION_PREAMBLE, type SourceLocationMapper } from './transform-source';
 
 type WrapTarget = ts.FunctionLikeDeclaration & { body: ts.ConciseBody };
@@ -412,6 +411,7 @@ const collectCallerSites = (
 	functions: RawManifestFunction[],
 	absolutePath: string,
 	mapLocation?: SourceLocationMapper,
+	policy?: CompilerPolicy,
 ): { callSites: RawManifestCallSite[]; destructures: RawManifestDestructure[] } => {
 	const bySpan = new Map<string, RawManifestFunction>();
 	const classified = new Map(
@@ -425,8 +425,6 @@ const collectCallerSites = (
 	const callSites: RawManifestCallSite[] = [];
 	const destructures: RawManifestDestructure[] = [];
 	const collectContext = { sourceFile, absolutePath, mapLocation };
-	const svelteFile = isSvelteCompiledPath(absolutePath);
-	const identifierCallees = svelteFile ? svelteGeneratedIdentifierCallees(sourceFile) : undefined;
 	const visit = (node: ts.Node, caller: RawManifestFunction | undefined) => {
 		if (isWrapTarget(node)) {
 			const item = classified.get(`${node.getStart(sourceFile)}:${node.end}`);
@@ -438,7 +436,13 @@ const collectCallerSites = (
 			}
 		}
 		if (caller && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
-			if (svelteFile && isSvelteCompilerCall(node, sourceFile, identifierCallees)) {
+			if (
+				policy?.isCompilerCall({
+					node,
+					sourceFile,
+					filePath: absolutePath,
+				})
+			) {
 				ts.forEachChild(node, (child) => visit(child, caller));
 				return;
 			}
@@ -473,6 +477,7 @@ export const collectBrowserFunctionEdits = (
 		struct?: boolean;
 		includePlans?: boolean;
 		mapLocation?: SourceLocationMapper;
+		policy?: CompilerPolicy;
 	},
 ): {
 	edits: Edit[];
@@ -646,6 +651,7 @@ export const collectBrowserFunctionEdits = (
 		functions,
 		classifications[0]?.filePath ?? '',
 		options.mapLocation,
+		options.policy,
 	);
 	return {
 		edits,

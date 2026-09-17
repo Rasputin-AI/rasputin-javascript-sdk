@@ -43,4 +43,36 @@ describe('finalizeResolution', () => {
 			]),
 		).toBe('partial');
 	});
+
+	test('downgrades leftover generated SvelteKit or adapter output to partial', () => {
+		expect(
+			finalizeResolution('exact', [
+				frame({
+					filename: '.svelte-kit/output/server/entries/pages/boom/_page.server.ts.js',
+					in_app: true,
+					function: 'load',
+				}),
+			]),
+		).toBe('partial');
+		expect(
+			finalizeResolution('exact', [
+				frame({ filename: 'build/server/chunks/5-DgcTMgRk.js', in_app: true }),
+				frame({ filename: 'src/exports/internal/event.js', in_app: false }),
+			]),
+		).toBe('partial');
+		expect(
+			finalizeResolution('none', [
+				frame({ filename: '.svelte-kit/output/server/index.js', in_app: true }),
+			]),
+		).toBe('none');
+	});
+
+	test('keeps exact when frames already point at original application sources', () => {
+		expect(
+			finalizeResolution('exact', [
+				frame({ filename: 'src/routes/boom/+page.server.ts', in_app: true, function: 'load' }),
+				frame({ filename: 'src/routes/ssr-error/+page.svelte', in_app: true }),
+			]),
+		).toBe('exact');
+	});
 });

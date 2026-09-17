@@ -1,0 +1,160 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { node } from '../src/runtime/node';
+import type { ServerRuntime } from '../src/shared/server-runtime';
+
+const LOCAL_API = 'http://127.0.0.1:1';
+
+type TestFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+type Captured = { url: string; body: unknown };
+
+const recordingFetch = (): { fetch: TestFetch; received: Captured[] } => {
+	const received: Captured[] = [];
+	const fetch: TestFetch = async (input, init) => {
+		received.push({
+			url: String(input),
+			body: init?.body ? JSON.parse(String(init.body)) : null,
+		});
+		return Response.json({ ok: true });
+	};
+	return { fetch, received };
+};
+
+const validOptions = {
+	dsn: 'http://rdn_test@localhost/proj_test',
+	projectApiKey: 'rp_test',
+	environment: 'test',
+	release: 'abcdef0',
+	apiUrl: LOCAL_API,
+	moduleUrl: import.meta.url,
+	logSuccess: false,
+} as const;
+
+describe('node server runtime', () => {
+	const runtimes: ServerRuntime[] = [];
+
+	afterEach(async () => {
+		while (runtimes.length) {
+			await runtimes.pop()?.close();
+		}
+	});
+
+	const start = (capture = true, fetch?: TestFetch) => {
+		const runtime = node(validOptions, {
+			fetch,
+			announceDeploy: false,
+			installTransportSignalHandlers: false,
+			installGlobalHandlers: false,
+		});
+		runtime.start({ capture });
+		runtimes.push(runtime);
+		return runtime;
+	};
+
+	test('createRequestScope isolates concurrent async work', async () => {
+		const runtime = start(true);
+		const seen: string[] = [];
+		const left = runtime.createRequestScope({ method: 'GET', route: '/left' });
+		const right = runtime.createRequestScope({ method: 'POST', route: '/right' });
+
+		const leftRun = left.run(async () => {
+			seen.push('left-enter');
+			await Promise.resolve();
+			seen.push('left-exit');
+			return 'L';
+		});
+		const rightRun = right.run(async () => {
+			seen.push('right-enter');
+			await Promise.resolve();
+			seen.push('right-exit');
+			return 'R';
+		});
+
+		expect(await leftRun).toBe('L');
+		expect(await rightRun).toBe('R');
+		expect(seen).toContain('left-enter');
+		expect(seen).toContain('right-enter');
+		left.finish({ status: 200 });
+		right.finish({ status: 200 });
+	});
+
+	test('preserves thrown identity inside a request scope', () => {
+		const runtime = start(true);
+		const boom = new TypeError('scoped boom');
+		const scope = runtime.createRequestScope({ method: 'GET', route: '/boom' });
+		try {
+			scope.run(() => {
+				throw boom;
+			});
+			throw new Error('expected throw');
+		} catch (error) {
+			expect(error).toBe(boom);
+		} finally {
+			scope.associateError(boom);
+			scope.finish({ status: 500 });
+		}
+	});
+
+	test('captureException sends ingest after start({ capture: true })', async () => {
+		const { fetch, received } = recordingFetch();
+		const runtime = start(true, fetch);
+		const error = new TypeError('reported');
+		const scope = runtime.createRequestScope({ method: 'GET', route: '/orders' });
+		scope.run(() => {
+			scope.associateError(error);
+		});
+		scope.finish({ status: 500 });
+		runtime.captureException(error, {
+			request: { method: 'GET', route: '/orders', status: 500 },
+		});
+		await runtime.flush(5_000);
+		const ingest = received.find((item) => item.url.endsWith('/ingest'));
+		expect(ingest).toBeDefined();
+		const body = ingest?.body as { events: Array<{ type: string; message: string }> };
+		expect(body.events[0]).toMatchObject({ type: 'TypeError', message: 'reported' });
+	});
+
+	test('start({ capture: false }) sends no ingest and does not announce', async () => {
+		const { fetch, received } = recordingFetch();
+		const runtime = start(false, fetch);
+		runtime.captureException(new Error('during prerender'));
+		await runtime.flush(1_000);
+		expect(received).toEqual([]);
+	});
+
+	test('methods stay inert before start and never throw', async () => {
+		const runtime = node(validOptions, {
+			announceDeploy: false,
+			installTransportSignalHandlers: false,
+			installGlobalHandlers: false,
+		});
+		runtimes.push(runtime);
+		const scope = runtime.createRequestScope({ method: 'GET' });
+		expect(scope.run(() => 9)).toBe(9);
+		scope.associateError(new Error('unused'));
+		scope.finish({ status: 200 });
+		runtime.captureException(new Error('unused'));
+		await runtime.flush();
+		await runtime.close();
+	});
+
+	test('Rasputin failures stay inert', () => {
+		const runtime = node(
+			{
+				dsn: 'not-a-dsn',
+				projectApiKey: '',
+				environment: '',
+				release: '',
+			},
+			{
+				announceDeploy: false,
+				installTransportSignalHandlers: false,
+				installGlobalHandlers: false,
+			},
+		);
+		runtimes.push(runtime);
+		expect(() => runtime.start({ capture: true })).not.toThrow();
+		const scope = runtime.createRequestScope({ method: 'GET' });
+		expect(scope.run(() => 'ok')).toBe('ok');
+		expect(() => runtime.captureException(new Error('x'))).not.toThrow();
+	});
+});

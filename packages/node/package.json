@@ -40,7 +40,7 @@
 		"build": "bun ../../scripts/build-package.ts .",
 		"prepublishOnly": "npm run build && bun ../../scripts/check-lockstep-versions.ts",
 		"pack:check": "npm run build && npm pack --dry-run",
-		"typecheck": "bun ../../scripts/build-package.ts ../core && bun ../../scripts/generate-sdk-meta.ts . && bunx tsc --noEmit",
+		"typecheck": "bun ../../scripts/generate-sdk-meta.ts . && bunx tsc --noEmit",
 		"lint": "biome check .",
 		"test": "bun test"
 	},

@@ -6,6 +6,17 @@ const isAbsolutePath = (file: string) => file.startsWith('/') || /^[A-Za-z]:[\\/
 
 const isRuntimeFrame = (file: string) => !file || file === 'native' || /^(node:|bun:)/.test(file);
 
+const isGeneratedOutputPath = (file: string) => {
+	const path = file.replaceAll('\\', '/');
+	return (
+		path === '.svelte-kit/output' ||
+		path.startsWith('.svelte-kit/output/') ||
+		path.includes('/.svelte-kit/output/') ||
+		path === 'build/server' ||
+		path.startsWith('build/server/')
+	);
+};
+
 /** Downgrade confident-but-unusable source-map resolution before send. */
 export const finalizeResolution = (
 	resolution: FrameResolution,
@@ -16,6 +27,10 @@ export const finalizeResolution = (
 	const mapped = stackFrames.filter((frame) => !isRuntimeFrame(frame.filename));
 
 	if (mapped.some((frame) => frame.filename.includes('..') || isAbsolutePath(frame.filename))) {
+		return 'partial';
+	}
+
+	if (mapped.some((frame) => isGeneratedOutputPath(frame.filename))) {
 		return 'partial';
 	}
 

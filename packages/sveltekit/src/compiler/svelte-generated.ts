@@ -1,7 +1,3 @@
-/**
- * Svelte compiler shapes in already-compiled JS. Isolated so a later Svelte
- * adapter can own this without changing the generic browser pipeline.
- */
 import ts from 'typescript';
 
 const SVELTE_TEMPLATE_FACTORIES = new Set(['from_html', 'from_svg', 'template']);
@@ -24,7 +20,9 @@ const isDescendant = (root: ts.Node, node: ts.Node): boolean => {
 	return false;
 };
 
-const svelteCallMethod = (call: ts.CallExpression | ts.NewExpression): string | undefined => {
+export const svelteCallMethod = (
+	call: ts.CallExpression | ts.NewExpression,
+): string | undefined => {
 	const callee = call.expression;
 	if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) {
 		return undefined;

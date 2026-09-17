@@ -264,7 +264,7 @@ const isSensitiveRead = (
 const allowsExpressionCapture = (owner: FunctionClassification): boolean =>
 	owner.captureClass === 'full' ||
 	owner.captureClass === 'reactive-sparse' ||
-	owner.captureReason === 'svelte component wrapper';
+	owner.compilerRole === 'component-wrapper';
 
 const isReactiveArrowValue = (
 	node: ts.Node,

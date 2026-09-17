@@ -17,7 +17,9 @@ const isRasputinSdkPath = (path: string): boolean =>
 	path.includes('/core/src/') ||
 	path.includes('/core/dist/') ||
 	path.includes('/node/src/') ||
-	path.includes('/elysia/src/');
+	path.includes('/elysia/src/') ||
+	path.includes('/sveltekit/src/') ||
+	path.includes('/sveltekit/dist/');
 
 const isBundledDependencyPath = (path: string): boolean =>
 	/(^|\/)node_modules\//.test(path) ||

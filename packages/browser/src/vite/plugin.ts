@@ -86,7 +86,9 @@ const isRasputinSdkModule = (path: string) =>
 	path.includes('/core/src/') ||
 	path.includes('/core/dist/') ||
 	path.includes('/node/src/') ||
-	path.includes('/elysia/src/');
+	path.includes('/elysia/src/') ||
+	path.includes('/sveltekit/src/') ||
+	path.includes('/sveltekit/dist/');
 
 const isRasputinBrowserRuntimeSource = (code: string) =>
 	code.includes('rasputin.browser.client.v1');

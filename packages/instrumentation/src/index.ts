@@ -1,5 +1,5 @@
 export type { BrowserIdentity } from './browser-function-edits';
-export type { CaptureClass, FunctionClassification } from './classify-function';
+export type { FunctionClassification } from './classify-function';
 export { classifyFunctions } from './classify-function';
 export {
 	collectCallSite,
@@ -7,6 +7,13 @@ export {
 	collectParamDestructure,
 	mappedLocation,
 } from './collect-instrumentation-delta';
+export type {
+	CaptureClass,
+	CompilerBodyFacts,
+	CompilerFunctionDecision,
+	CompilerFunctionRole,
+	CompilerPolicy,
+} from './compiler-policy';
 export type { Edit } from './edits';
 export { applyEdits, compareEdits, uniqueName, wrap } from './edits';
 export type { ExactTransformMap } from './exact-transform-map';
@@ -44,6 +51,7 @@ export type {
 	SourceLocation,
 	SourceLocationMapper,
 	TransformedSource,
+	TransformFunctionDecision,
 	TransformSourceOptions,
 } from './transform-source';
 export {

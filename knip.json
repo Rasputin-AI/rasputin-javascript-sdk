@@ -4,6 +4,7 @@
 		"**/dist/**",
 		"**/artifacts/**",
 		"**/.rasputin/**",
+		"packages/sveltekit/fixtures/**",
 		"**/src/sdk-meta.ts",
 		"fixtures/vendor/**",
 		"fixtures/browser-prototype/vendor/**"
@@ -63,6 +64,17 @@
 		},
 		"packages/browser": {
 			"entry": ["src/index.ts!", "src/vite/index.ts!", "tests/**/*.ts"],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
+		"packages/sveltekit": {
+			"ignoreDependencies": ["@rasputin-ai/browser", "@rasputin-ai/core", "@rasputin-ai/node"],
+			"entry": [
+				"src/index.ts!",
+				"src/client/hooks.ts!",
+				"src/vite/index.ts!",
+				"src/runtime/node.ts!",
+				"tests/**/*.ts"
+			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"fixtures": {

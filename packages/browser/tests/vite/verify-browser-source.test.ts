@@ -22,15 +22,14 @@ function assign(obj, out) {
 
 	test('keeps if (cond) return as a single return statement', () => {
 		const source = `
-import * as $ from 'svelte/internal/client';
-const total = $.derived(() => {
+export function total(ready, cart) {
   if (!ready) return;
   return cart.total;
-});
+}
 `;
-		const instrumented = instrumentBrowserSource(source, 'bare-return.svelte');
+		const instrumented = instrumentBrowserSource(source, 'bare-return.js');
 		expect(instrumented.verificationFailed).toBeUndefined();
-		expect(instrumented.code).toMatch(/if\s*\(!ready\)\s*return void __rasputinL\(\d+\);/);
+		expect(instrumented.code).toMatch(/if\s*\(!ready\)\s*return;/);
 		expect(instrumented.code).not.toMatch(/if\s*\(!ready\)\s*__rasputinL\(\d+\);\s*return;/);
 	});
 

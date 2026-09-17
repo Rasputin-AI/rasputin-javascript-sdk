@@ -1,0 +1,5 @@
+{
+	"name": "@rasputin-ai/sveltekit-adapter-node-fixture",
+	"private": true,
+	"type": "module"
+}

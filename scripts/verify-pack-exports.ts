@@ -13,15 +13,15 @@ const packageFiles = (pkg: SdkPackageJson): string[] =>
 		? pkg.files.filter((entry): entry is string => typeof entry === 'string')
 		: [];
 
-const rootExport = (pkg: SdkPackageJson): unknown => {
-	if (!pkg.exports || typeof pkg.exports !== 'object') return undefined;
-	return (pkg.exports as Record<string, unknown>)['.'];
-};
-
 const exportTargets = (value: unknown): string[] => {
 	if (typeof value === 'string') return [value];
 	if (!value || typeof value !== 'object') return [];
 	return Object.values(value).flatMap(exportTargets);
+};
+
+const publishedExportTargets = (pkg: SdkPackageJson): string[] => {
+	if (!pkg.exports || typeof pkg.exports !== 'object') return [];
+	return Object.values(pkg.exports as Record<string, unknown>).flatMap(exportTargets);
 };
 
 export const collectPackExportErrors = (name: SdkPackageName): string[] => {
@@ -31,7 +31,7 @@ export const collectPackExportErrors = (name: SdkPackageName): string[] => {
 	const errors: string[] = [];
 	const dir = packageDir(name);
 
-	for (const target of exportTargets(rootExport(pkg))) {
+	for (const target of publishedExportTargets(pkg)) {
 		if (!target.startsWith('./')) {
 			errors.push(`@rasputin-ai/${name}: export target must be relative ("${target}")`);
 			continue;
@@ -61,7 +61,7 @@ export const collectPackExportBuildErrors = (name: SdkPackageName): string[] => 
 	const errors: string[] = [];
 	const dir = packageDir(name);
 
-	for (const target of exportTargets(rootExport(pkg))) {
+	for (const target of publishedExportTargets(pkg)) {
 		if (!target.startsWith('./')) continue;
 		if (!existsSync(join(dir, target))) {
 			errors.push(`@rasputin-ai/${name}: export "${target}" is missing on disk (run build)`);

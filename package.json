@@ -22,7 +22,7 @@
 		"fixtures": "bun run --cwd fixtures test",
 		"auto-instrumentation-fixtures": "bun run --cwd fixtures test:auto-instrumentation",
 		"version:check": "bun scripts/check-lockstep-versions.ts",
-		"pack-smoke": "bun test pack-smoke/smoke.test.ts pack-smoke/browser-smoke.test.ts \"--path-ignore-patterns=artifacts/**\"",
+		"pack-smoke": "bun test pack-smoke/smoke.test.ts pack-smoke/browser-smoke.test.ts pack-smoke/sveltekit-smoke.test.ts \"--path-ignore-patterns=artifacts/**\"",
 		"pack-check": "bun scripts/pack-check.ts",
 		"changeset": "changeset",
 		"version-packages": "changeset version && bun scripts/post-changeset-version.ts",

@@ -13,4 +13,8 @@ describe('collectPackExportErrors', () => {
 	test('elysia exports only reference published dist files', () => {
 		expect(collectPackExportErrors('elysia')).toEqual([]);
 	});
+
+	test('sveltekit exports only reference published dist files', () => {
+		expect(collectPackExportErrors('sveltekit')).toEqual([]);
+	});
 });

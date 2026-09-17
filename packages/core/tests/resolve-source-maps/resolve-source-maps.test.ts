@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { framesToStackFrames } from '../../src/create-ingest-event/create-ingest-event';
+import { finalizeResolution } from '../../src/create-ingest-event/finalize-resolution';
+import { normalizeFrames } from '../../src/normalize-frames/normalize-frames';
 import {
 	clearSourceMapCache,
 	resolveSourceMaps,
@@ -40,6 +43,9 @@ describe('resolveSourceMaps', () => {
 		expect(frames[0]?.original?.line).toBeGreaterThanOrEqual(2);
 		expect(frames[0]?.original?.line).toBeLessThanOrEqual(6);
 		expect(frames[0]?.generated.file).toBe(generated);
+		const stackFrames = framesToStackFrames(normalizeFrames(frames, { appRoot: fixture.root }));
+		expect(stackFrames[0]?.filename.replaceAll('\\', '/')).toMatch(/src\/checkout\.ts$/);
+		expect(finalizeResolution(resolution, stackFrames)).toBe('exact');
 	});
 
 	test('bun build --sourcemap=linked resolves to .ts', async () => {
