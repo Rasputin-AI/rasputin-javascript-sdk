@@ -125,6 +125,23 @@ afterAll(() => {
 });
 
 describe('packed @rasputin-ai/sveltekit', () => {
+	test('published package.json has no workspace ranges or private workspace packages', () => {
+		const installed = JSON.parse(
+			readFileSync(join(workDir, 'node_modules/@rasputin-ai/sveltekit/package.json'), 'utf8'),
+		) as {
+			dependencies?: Record<string, string>;
+			devDependencies?: Record<string, string>;
+			peerDependencies?: Record<string, string>;
+		};
+		expect(JSON.stringify(installed)).not.toContain('workspace:');
+		expect(installed.devDependencies?.['@rasputin-ai/instrumentation']).toBeUndefined();
+		expect(installed.devDependencies?.['@rasputin-ai/recorder']).toBeUndefined();
+		expect(installed.dependencies?.['@rasputin-ai/browser']).toBeTruthy();
+		expect(installed.dependencies?.['@rasputin-ai/core']).toBeTruthy();
+		expect(installed.dependencies?.['@rasputin-ai/node']).toBeTruthy();
+		expect(installed.peerDependencies?.['@sveltejs/kit']).toBeTruthy();
+	});
+
 	test('ships JS and declarations for every public entry', () => {
 		for (const file of [
 			'dist/index.js',

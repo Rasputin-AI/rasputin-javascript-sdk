@@ -17,6 +17,7 @@
 		".": {
 			"entry": [
 				"scripts/browser-core-entry.ts!",
+				"scripts/sanitize-published-package-json.ts!",
 				"scripts/verify-pack-exports.ts",
 				"scripts/tests/**/*.ts",
 				"benchmarks/tier0/tests/**/*.ts"

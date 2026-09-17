@@ -46,7 +46,6 @@ describe('rasputinServerHooks', () => {
 				{
 					announceDeploy: false,
 					installTransportSignalHandlers: false,
-					installGlobalHandlers: false,
 				},
 			);
 		runtimes.push(server);

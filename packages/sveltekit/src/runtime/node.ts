@@ -168,12 +168,17 @@ const createBoundRuntime = (
 		},
 		() => uninstallHandlers(),
 	);
-	if (enabled && (hooks.installGlobalHandlers ?? options.installGlobalHandlers) !== false) {
+	if (enabled && (hooks.installGlobalHandlers ?? options.installGlobalHandlers) === true) {
 		uninstallHandlers = installGlobalHandlers(bound.client);
 	}
 	return { runtime, client: bound.client, close: bound.close };
 };
 
+/**
+ * SvelteKit reports through `handleError`. Process-global
+ * `uncaughtException` / `unhandledRejection` handlers stay off unless
+ * `installGlobalHandlers` is explicitly true.
+ */
 export function node(options: NodeServerRuntimeOptions): ServerRuntime;
 /** @internal Test overload; omitted from the published declaration surface. */
 export function node(

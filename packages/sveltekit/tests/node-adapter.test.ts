@@ -29,6 +29,12 @@ const validOptions = {
 	logSuccess: false,
 } as const;
 
+const RASPUTIN_PROCESS_LISTENER = Symbol.for('rasputin.process.listener.v1');
+
+const rasputinProcessListenerCount = () =>
+	process.listeners('uncaughtException').filter((listener) => RASPUTIN_PROCESS_LISTENER in listener)
+		.length;
+
 describe('node server runtime', () => {
 	const runtimes: ServerRuntime[] = [];
 
@@ -155,5 +161,46 @@ describe('node server runtime', () => {
 		const scope = runtime.createRequestScope({ method: 'GET' });
 		expect(scope.run(() => 'ok')).toBe('ok');
 		expect(() => runtime.captureException(new Error('x'))).not.toThrow();
+	});
+
+	test('node() leaves process-global handlers off by default', () => {
+		const before = rasputinProcessListenerCount();
+		const runtime = node(validOptions, {
+			announceDeploy: false,
+			installTransportSignalHandlers: false,
+		});
+		runtime.start({ capture: true });
+		runtimes.push(runtime);
+		expect(rasputinProcessListenerCount()).toBe(before);
+	});
+
+	test('node({ installGlobalHandlers: false }) leaves process-global handlers off', () => {
+		const before = rasputinProcessListenerCount();
+		const runtime = node(
+			{ ...validOptions, installGlobalHandlers: false },
+			{
+				announceDeploy: false,
+				installTransportSignalHandlers: false,
+			},
+		);
+		runtime.start({ capture: true });
+		runtimes.push(runtime);
+		expect(rasputinProcessListenerCount()).toBe(before);
+	});
+
+	test('node({ installGlobalHandlers: true }) installs process-global handlers', async () => {
+		const before = rasputinProcessListenerCount();
+		const runtime = node(
+			{ ...validOptions, installGlobalHandlers: true },
+			{
+				announceDeploy: false,
+				installTransportSignalHandlers: false,
+			},
+		);
+		runtime.start({ capture: true });
+		runtimes.push(runtime);
+		expect(rasputinProcessListenerCount()).toBeGreaterThan(before);
+		await runtime.close();
+		expect(rasputinProcessListenerCount()).toBe(before);
 	});
 });

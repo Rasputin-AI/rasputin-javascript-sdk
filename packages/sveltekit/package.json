@@ -1,6 +1,6 @@
 {
 	"name": "@rasputin-ai/sveltekit",
-	"version": "0.6.1",
+	"version": "0.6.2",
 	"description": "Official Rasputin AI SDK for SvelteKit.",
 	"type": "module",
 	"exports": {
@@ -30,6 +30,8 @@
 	],
 	"scripts": {
 		"build": "bun ../../scripts/build-package.ts .",
+		"prepack": "bun ../../scripts/sanitize-published-package-json.ts apply",
+		"postpack": "bun ../../scripts/sanitize-published-package-json.ts restore",
 		"prepublishOnly": "npm run build && bun ../../scripts/check-lockstep-versions.ts",
 		"pack:check": "npm run build && npm pack --dry-run",
 		"typecheck": "bun ../../scripts/generate-sdk-meta.ts . && bunx tsc --noEmit",
@@ -40,9 +42,9 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"@rasputin-ai/browser": "0.6.1",
-		"@rasputin-ai/core": "0.6.1",
-		"@rasputin-ai/node": "0.6.1",
+		"@rasputin-ai/browser": "0.6.2",
+		"@rasputin-ai/core": "0.6.2",
+		"@rasputin-ai/node": "0.6.2",
 		"typescript": ">=5"
 	},
 	"peerDependencies": {

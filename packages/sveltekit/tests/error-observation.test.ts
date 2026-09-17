@@ -70,7 +70,6 @@ describe('SvelteKit observation capture', () => {
 				fetch,
 				announceDeploy: false,
 				installTransportSignalHandlers: false,
-				installGlobalHandlers: false,
 			},
 		);
 		runtimes.push(server);
@@ -96,6 +95,25 @@ describe('SvelteKit observation capture', () => {
 			},
 		});
 	};
+
+	test('handleError captures when process-global handlers stay off', async () => {
+		const rasputinListener = Symbol.for('rasputin.process.listener.v1');
+		const before = process
+			.listeners('uncaughtException')
+			.filter((listener) => rasputinListener in listener).length;
+		const { fetch, received } = recordingFetch();
+		const hooks = start(fetch);
+		expect(
+			process.listeners('uncaughtException').filter((listener) => rasputinListener in listener)
+				.length,
+		).toBe(before);
+		const event = fakeEvent('/orders');
+		await reportDuringResolve(hooks, event, new Error('handle-error-default'));
+		await runtimes.at(-1)?.flush(5_000);
+		const reported = ingestEvents(received).find((item) => item.message === 'handle-error-default');
+		expect(reported?.runtime_state?.executionId).toBeTruthy();
+		expect(reported?.request?.route).toBe('/orders');
+	});
 
 	test('handleError during resolve observes the exact request scope', async () => {
 		const { fetch, received } = recordingFetch();
@@ -260,7 +278,6 @@ describe('SvelteKit observation capture', () => {
 				fetch,
 				announceDeploy: false,
 				installTransportSignalHandlers: false,
-				installGlobalHandlers: false,
 			},
 		);
 		runtimes.push(server);
