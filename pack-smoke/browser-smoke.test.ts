@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { $ } from 'bun';
 
 const sdkRoot = join(import.meta.dir, '..');
-const browserDir = join(sdkRoot, 'browser');
+const browserDir = join(sdkRoot, 'packages/browser');
 let workDir = '';
 let packDir = '';
 let tarball = '';
@@ -26,7 +26,7 @@ type NpmPackResult = {
 beforeAll(async () => {
 	packDir = mkdtempSync(join(tmpdir(), 'rasputin-browser-pack-'));
 	workDir = mkdtempSync(join(tmpdir(), 'rasputin-browser-app-'));
-	await $`bun ../scripts/build-package.ts .`.cwd(browserDir);
+	await $`bun ../../scripts/build-package.ts .`.cwd(browserDir);
 	const output = await $`npm pack --json --pack-destination ${packDir}`.cwd(browserDir).text();
 	const [result] = JSON.parse(output) as NpmPackResult[];
 	if (!result?.filename.endsWith('.tgz')) throw new Error('npm pack produced no tarball');

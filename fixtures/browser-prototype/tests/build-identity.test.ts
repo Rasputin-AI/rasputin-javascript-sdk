@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { resolveProductionStack } from '../../../browser/src/vite/resolve-production-stack.ts';
+import { resolveProductionStack } from '../../../packages/browser/src/vite/resolve-production-stack.ts';
 import { readArtifacts } from './read-artifacts.ts';
 
 const root = join(import.meta.dir, '..');

@@ -161,9 +161,9 @@ const preparePublishedFixtureWorkspace = async () => {
 	packDirectory = mkdtempSync(join(tmpdir(), 'rasputin-auto-packs-'));
 	fixtureWorkspace = mkdtempSync(join(tmpdir(), 'rasputin-auto-fixture-'));
 	const [coreTarball, nodeTarball, elysiaTarball] = await Promise.all([
-		packPackage(join(sdkRoot, 'core')),
-		packPackage(join(sdkRoot, 'node')),
-		packPackage(join(sdkRoot, 'elysia')),
+		packPackage(join(sdkRoot, 'packages/core')),
+		packPackage(join(sdkRoot, 'packages/node')),
+		packPackage(join(sdkRoot, 'packages/elysia')),
 	]);
 
 	writeFileSync(
@@ -210,7 +210,7 @@ const prepareLinkedFixtureWorkspace = async () => {
 	// package's node_modules junctions to the consumer, and those links break after the temp dir dies.
 	for (const packageName of ['core', 'recorder', 'instrumentation', 'node', 'elysia']) {
 		const packageDirectory = join(linkedSdkRoot, packageName);
-		cpSync(join(sdkRoot, packageName), packageDirectory, {
+		cpSync(join(sdkRoot, 'packages', packageName), packageDirectory, {
 			recursive: true,
 			filter: (source) => !/(?:^|[\\/])(?:node_modules|\.turbo|\.rasputin)(?:[\\/]|$)/.test(source),
 		});

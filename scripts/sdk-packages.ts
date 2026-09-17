@@ -16,7 +16,7 @@ export type SdkPackageJson = {
 	[key: string]: unknown;
 };
 
-export const packageDir = (name: SdkPackageName) => join(SDK_ROOT, name);
+export const packageDir = (name: SdkPackageName) => join(SDK_ROOT, 'packages', name);
 
 export const readPackageJson = (name: SdkPackageName): SdkPackageJson => {
 	const path = join(packageDir(name), 'package.json');

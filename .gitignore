@@ -16,6 +16,6 @@ playwright-report/
 .idea
 .vscode
 
-core/fixtures/sourcemap/tsc-out
-core/fixtures/sourcemap/bun-out
-core/fixtures/sourcemap/inline.js
+packages/core/fixtures/sourcemap/tsc-out
+packages/core/fixtures/sourcemap/bun-out
+packages/core/fixtures/sourcemap/inline.js

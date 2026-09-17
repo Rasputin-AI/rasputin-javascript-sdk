@@ -27,15 +27,19 @@ jobs:
         with:
           filters: |
             packages:
-              - 'core/**'
-              - 'node/**'
-              - 'elysia/**'
-              - 'browser/**'
+              - 'packages/core/**'
+              - 'packages/recorder/**'
+              - 'packages/instrumentation/**'
+              - 'packages/node/**'
+              - 'packages/elysia/**'
+              - 'packages/browser/**'
             pack_smoke:
-              - 'core/**'
-              - 'node/**'
-              - 'elysia/**'
-              - 'browser/**'
+              - 'packages/core/**'
+              - 'packages/recorder/**'
+              - 'packages/instrumentation/**'
+              - 'packages/node/**'
+              - 'packages/elysia/**'
+              - 'packages/browser/**'
               - 'pack-smoke/**'
 
   validate:

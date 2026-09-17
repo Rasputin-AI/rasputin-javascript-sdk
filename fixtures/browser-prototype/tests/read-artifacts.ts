@@ -4,7 +4,7 @@ import type {
 	ArtifactIdentity,
 	LocalArtifacts,
 	ManifestFunction,
-} from '../../../browser/src/vite/artifacts.ts';
+} from '../../../packages/browser/src/vite/artifacts.ts';
 
 const isFunction = (value: unknown): value is ManifestFunction => {
 	if (!value || typeof value !== 'object') return false;

@@ -3,8 +3,8 @@ name: SDK Tier-0 benchmarks
 on:
   pull_request:
     paths:
-      - 'core/**'
-      - 'node/**'
+      - 'packages/core/**'
+      - 'packages/node/**'
       - 'benchmarks/**'
       - 'bun.lock'
       - 'package.json'

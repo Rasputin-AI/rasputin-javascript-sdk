@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
-import { rasputin } from '../../browser/src/vite/plugin.ts';
+import { rasputin } from '../../packages/browser/src/vite/plugin.ts';
 
 const mockCheckoutApi = (): Plugin => {
 	const handle = (
@@ -64,7 +64,7 @@ export default defineConfig({
 	],
 	resolve: {
 		alias: {
-			'@rasputin-ai/browser': resolve(sdkRoot, 'browser/src/index.ts'),
+			'@rasputin-ai/browser': resolve(sdkRoot, 'packages/browser/src/index.ts'),
 			'@rasputin-ai/core': resolve(sdkRoot, 'scripts/browser-core-entry.ts'),
 		},
 	},

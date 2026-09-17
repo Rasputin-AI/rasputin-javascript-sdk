@@ -8,7 +8,7 @@ This repo uses [Changesets](https://github.com/changesets/changesets) for the pu
 
 ## Changelogs
 
-Run `bun changeset` in PRs that touch `core/**`, `node/**`, or `elysia/**`.
+Run `bun changeset` in PRs that touch `packages/core/**`, `packages/node/**`, or `packages/elysia/**`.
 
 See `.changeset/README.md` for release details.
 

@@ -21,9 +21,11 @@ const external = [
 
 await $`bun ${join(scriptsDir, 'generate-sdk-meta.ts')} ${packageDir}`;
 if (pkg.name === '@rasputin-ai/node' || pkg.name === '@rasputin-ai/browser') {
-	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'core'));
-	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'recorder'));
-	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'instrumentation'));
+	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'packages/core'));
+	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'packages/recorder'));
+	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(
+		join(sdkRoot, 'packages/instrumentation'),
+	);
 }
 rmSync(join(packageDir, 'dist'), { recursive: true, force: true });
 await $`bun ${typescriptBin} -p ${join(packageDir, 'tsconfig.build.json')}`;

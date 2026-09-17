@@ -22,19 +22,19 @@
 			],
 			"project": ["scripts/**/*.ts", "benchmarks/**/*.ts"]
 		},
-		"core": {
-			"entry": ["src/index.ts!", "src/**/*.test.ts", "src/**/*probe.ts", "fixtures/**/*.{ts,js}"],
-			"project": ["src/**/*.ts", "fixtures/**/*.{ts,js}"]
+		"packages/core": {
+			"entry": ["src/index.ts!", "tests/**/*.test.ts", "src/**/*probe.ts", "fixtures/**/*.{ts,js}"],
+			"project": ["src/**/*.ts", "tests/**/*.ts", "test-utils/**/*.ts", "fixtures/**/*.{ts,js}"]
 		},
-		"recorder": {
+		"packages/recorder": {
 			"entry": ["src/index.ts!", "src/runtime.ts!", "src/**/*.test.ts"],
 			"project": ["src/**/*.ts"]
 		},
-		"instrumentation": {
-			"entry": ["src/index.ts!", "src/**/*.test.ts"],
-			"project": ["src/**/*.ts"]
+		"packages/instrumentation": {
+			"entry": ["src/index.ts!", "tests/**/*.test.ts"],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
-		"node": {
+		"packages/node": {
 			"ignoreDependencies": ["@rasputin-ai/core"],
 			"entry": [
 				"src/index.ts!",
@@ -42,25 +42,26 @@
 				"src/instrument/bun.ts!",
 				"src/instrument/node.ts!",
 				"src/instrument/build.ts!",
-				"src/**/*.test.ts",
+				"tests/**/*.test.ts",
 				"src/**/*probe.ts",
-				"src/auto-instrumentation/fixtures/**/*.ts",
-				"src/auto-instrumentation/tests/*-node-hook.ts",
-				"src/auto-instrumentation/tests/*-node-runner.ts"
+				"tests/**/*probe.ts",
+				"tests/auto-instrumentation/fixtures/**/*.ts",
+				"tests/auto-instrumentation/*-node-hook.ts",
+				"tests/auto-instrumentation/*-node-runner.ts"
 			],
-			"project": ["src/**/*.ts"]
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
-		"elysia": {
+		"packages/elysia": {
 			"ignoreDependencies": ["@rasputin-ai/core", "@rasputin-ai/node"],
 			"entry": [
 				"src/index.ts!",
 				"src/instrument/bun.ts!",
 				"src/instrument/node.ts!",
-				"src/**/*.test.ts"
+				"tests/**/*.test.ts"
 			],
-			"project": ["src/**/*.ts"]
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
-		"browser": {
+		"packages/browser": {
 			"entry": ["src/index.ts!", "src/vite/index.ts!", "tests/**/*.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},

@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 export type SdkModuleId =
 	| 'safeSerialize'
 	| 'transformSource'
@@ -15,6 +18,16 @@ export const SDK_MODULE_PATHS: Record<SdkModuleId, string> = {
 	manifestRegistry: 'node/src/auto-instrumentation/instrumentation-manifest-registry.ts',
 	hashManifest: 'core/src/derivation/hash-instrumentation-manifest.ts',
 	transport: 'core/src/transport/create-transport.ts',
+};
+
+export const resolveSdkModulePath = (root: string, relative: string): string | undefined => {
+	const packaged = relative
+		.replace(/^node\//, 'packages/node/')
+		.replace(/^core\//, 'packages/core/')
+		.replace(/^instrumentation\//, 'packages/instrumentation/');
+	if (existsSync(join(root, packaged))) return packaged;
+	if (existsSync(join(root, relative))) return relative;
+	return undefined;
 };
 
 export type SdkModules = Record<SdkModuleId, Record<string, unknown> | null>;

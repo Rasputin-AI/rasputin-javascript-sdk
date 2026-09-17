@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { collectTagVersionErrors, parseSdkTag } from '../verify-tag-version';
 
 const coreVersion = JSON.parse(
-	readFileSync(join(import.meta.dir, '../../core/package.json'), 'utf8'),
+	readFileSync(join(import.meta.dir, '../../packages/core/package.json'), 'utf8'),
 ) as { version: string };
 
 describe('verify-tag-version', () => {

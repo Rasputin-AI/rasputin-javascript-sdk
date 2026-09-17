@@ -22,9 +22,9 @@ type IngestBody = {
 };
 
 const sdkRoot = join(import.meta.dir, '..');
-const coreDir = join(sdkRoot, 'core');
-const nodeDir = join(sdkRoot, 'node');
-const elysiaDir = join(sdkRoot, 'elysia');
+const coreDir = join(sdkRoot, 'packages/core');
+const nodeDir = join(sdkRoot, 'packages/node');
+const elysiaDir = join(sdkRoot, 'packages/elysia');
 const nodeVersion = JSON.parse(readFileSync(join(nodeDir, 'package.json'), 'utf8')) as {
 	version: string;
 };

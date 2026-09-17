@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { resolveProductionStack } from '../../../browser/src/vite/resolve-production-stack.ts';
+import { resolveProductionStack } from '../../../packages/browser/src/vite/resolve-production-stack.ts';
 import { readArtifacts } from '../tests/read-artifacts.ts';
 import { errorStack, evaluateFixture, waitForRuntime } from './helpers.ts';
 import { expect, test } from './test.ts';

@@ -30,7 +30,7 @@ const buildVendorSdk = async () => {
 	mkdirSync(nodeOut, { recursive: true });
 
 	await esbuild.build({
-		entryPoints: [join(sdkRoot, 'core/src/index.ts')],
+		entryPoints: [join(sdkRoot, 'packages/core/src/index.ts')],
 		outfile: join(coreOut, 'index.js'),
 		bundle: true,
 		platform: 'node',
@@ -49,7 +49,7 @@ const buildVendorSdk = async () => {
 	);
 
 	await esbuild.build({
-		entryPoints: [join(sdkRoot, 'node/src/index.ts')],
+		entryPoints: [join(sdkRoot, 'packages/node/src/index.ts')],
 		outfile: join(nodeOut, 'index.js'),
 		bundle: true,
 		platform: 'node',

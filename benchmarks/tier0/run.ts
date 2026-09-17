@@ -12,7 +12,7 @@ import {
 	type RunDescription,
 	reportMarkdown,
 } from './report.ts';
-import { SDK_MODULE_PATHS, type SdkModuleId } from './sdk-modules.ts';
+import { resolveSdkModulePath, SDK_MODULE_PATHS, type SdkModuleId } from './sdk-modules.ts';
 import type { WorkerJob, WorkerOptions, WorkerResult } from './worker.ts';
 
 type Runtime = 'bun' | 'node';
@@ -183,10 +183,13 @@ const newestMtime = (directory: string): number => {
 
 // node/src imports @rasputin-ai/core through the built dist, so a stale dist would measure old code.
 const ensureCoreBuilt = async (root: string, log: (message: string) => void) => {
-	const dist = join(root, 'core', 'dist', 'index.js');
-	if (existsSync(dist) && statSync(dist).mtimeMs >= newestMtime(join(root, 'core', 'src'))) return;
+	const coreRoot = existsSync(join(root, 'packages', 'core', 'package.json'))
+		? join(root, 'packages', 'core')
+		: join(root, 'core');
+	const dist = join(coreRoot, 'dist', 'index.js');
+	if (existsSync(dist) && statSync(dist).mtimeMs >= newestMtime(join(coreRoot, 'src'))) return;
 	log(`building @rasputin-ai/core dist in ${root}`);
-	await exec(['bun', join(root, 'scripts', 'build-package.ts'), join(root, 'core')], {
+	await exec(['bun', join(root, 'scripts', 'build-package.ts'), coreRoot], {
 		cwd: root,
 		inherit: true,
 	});
@@ -217,15 +220,17 @@ const prepareBaselineWorktree = async (ref: string, log: (message: string) => vo
 };
 
 const bundleWorker = async (root: string, outDir: string) => {
-	const present = (Object.keys(SDK_MODULE_PATHS) as SdkModuleId[]).filter((id) =>
-		existsSync(join(root, SDK_MODULE_PATHS[id])),
+	const present = (Object.keys(SDK_MODULE_PATHS) as SdkModuleId[]).filter(
+		(id) => resolveSdkModulePath(root, SDK_MODULE_PATHS[id]) !== undefined,
 	);
 	const specifier = (path: string) => JSON.stringify(path.replaceAll('\\', '/'));
 	const entry = [
 		`import { runWorker } from ${specifier(join(tier0Dir, 'worker.ts'))};`,
-		...present.map(
-			(id) => `import * as ${id} from ${specifier(join(root, SDK_MODULE_PATHS[id]))};`,
-		),
+		...present.map((id) => {
+			const relative = resolveSdkModulePath(root, SDK_MODULE_PATHS[id]);
+			if (!relative) throw new Error(`missing ${SDK_MODULE_PATHS[id]}`);
+			return `import * as ${id} from ${specifier(join(root, relative))};`;
+		}),
 		`const modules = { ${(Object.keys(SDK_MODULE_PATHS) as SdkModuleId[]).map((id) => `${id}: ${present.includes(id) ? id : 'null'}`).join(', ')} };`,
 		'await runWorker(modules, JSON.parse(process.argv[2]));',
 		'',
