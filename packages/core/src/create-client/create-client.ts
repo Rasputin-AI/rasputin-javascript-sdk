@@ -20,6 +20,7 @@ import { createTransport } from '../transport/create-transport';
 import type { CreateClientHooks, RasputinClient, RasputinOptions } from './create-client-types';
 import { noopClient, resolveClientActivation } from './is-client-enabled';
 import { resolveEndpointUrls } from './resolve-endpoint-urls';
+import { resolveRuntimeEvidence } from './resolve-runtime-evidence';
 
 let warnedUnresolvedMaps = false;
 let warnedPartialResolution = false;
@@ -179,7 +180,7 @@ export const createClient = (
 
 				if (decision.action !== 'send') return;
 
-				const runtimeState = context?.runtimeState ?? hooks.resolveRuntimeState?.(error, context);
+				const runtimeState = resolveRuntimeEvidence(context, hooks);
 				if (runtimeState) event.runtime_state = runtimeState;
 				let encodedBytes: number | undefined;
 				try {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import { errorState, observeState } from '../error-state';
 import { runScoped } from '../run-scoped';
 import { expectCompleteCallTree, normalizeExecutionState } from './normalize-execution-state';
 
@@ -31,7 +32,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(normalizeExecutionState(state)).toMatchObject({
 			version: 4,
 			captureProfile: {
@@ -80,7 +81,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(eventTypes(state)).toEqual([
 			'function_enter',
 			'function_enter',
@@ -116,7 +117,7 @@ describe('execution recorder semantics', () => {
 			try {
 				await runScoped(execution, { kind: 'job', name: id }, () => work(id));
 			} catch (error) {
-				return execution.getErrorState(error);
+				return errorState(execution, error);
 			}
 		};
 
@@ -141,7 +142,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.events[0]).toMatchObject({
 			type: 'function_enter',
 			callId: 1,
@@ -175,7 +176,7 @@ describe('execution recorder semantics', () => {
 		} catch (error) {
 			syncThrown = error;
 		}
-		const syncState = execution.getErrorState(syncThrown);
+		const syncState = errorState(execution, syncThrown);
 		expect(syncState?.events.at(-1)).toMatchObject({
 			type: 'function_throw',
 			callId: 1,
@@ -188,7 +189,7 @@ describe('execution recorder semantics', () => {
 		} catch (error) {
 			asyncThrown = error;
 		}
-		const asyncState = execution.getErrorState(asyncThrown);
+		const asyncState = errorState(execution, asyncThrown);
 		expect(asyncState?.events.at(-1)).toMatchObject({
 			type: 'function_exit',
 			returnValue: { __rasputin_type: 'Promise' },
@@ -210,7 +211,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.events.filter((event) => event.type === 'function_enter')).toHaveLength(4);
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
@@ -239,7 +240,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const failing = state?.events.find(
 			(event) => event.type === 'function_enter' && event.args?.[0] === 5,
 		);
@@ -283,7 +284,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const summaries = state?.events.filter((event) => event.type === 'function_calls_suppressed');
 		const parentAId = state?.events.find(
 			(event) =>
@@ -325,7 +326,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(
 			state?.events
 				.filter((event) => event.type === 'function_enter')
@@ -352,7 +353,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.events.length).toBeLessThanOrEqual(6);
 		expect(state?.truncated?.eventsDropped).toBeGreaterThan(0);
 		expect(execution.getStats().truncatedEvents).toBe(state?.truncated?.eventsDropped ?? 0);
@@ -376,7 +377,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.capture).toMatchObject({
 			completeness: 'partial',
 			reason: 'process_memory_budget',
@@ -405,7 +406,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const enters = state?.events.filter((event) => event.type === 'function_enter') ?? [];
 		expect(enters[0]?.args).toEqual([{ count: 1 }]);
 		expect(enters[1]?.args).toEqual([{ count: 2 }]);
@@ -432,7 +433,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.events[0]).toMatchObject({
 			args: [{ visible: { __rasputin_type: 'accessor' } }],
 		});
@@ -454,7 +455,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		expect(execution.getErrorState(thrown)?.events[0]).toMatchObject({
+		expect(errorState(execution, thrown)?.events[0]).toMatchObject({
 			args: [{ self: { __rasputin_type: 'circular' } }],
 		});
 	});
@@ -473,12 +474,13 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const during = scope.getErrorState(thrown);
+		const observation = scope.observeError(thrown);
+		const during = scope.getErrorState(observation);
 		expect(during?.events).toHaveLength(2);
 		scope.finish();
-		const after = scope.getErrorState(thrown, { name: 'after' });
-		const again = execution.getErrorState(thrown);
-		expect(after?.execution.name).toBe('after');
+		const after = scope.getErrorState(observation);
+		const again = execution.getErrorState(observation);
+		expect(after?.execution.name).toBe('during');
 		expect(again?.events).toEqual(after?.events);
 		expect(normalizeExecutionState(during)?.events).toEqual(normalizeExecutionState(after)?.events);
 	});
@@ -501,14 +503,15 @@ describe('execution recorder semantics', () => {
 
 		let thrown: unknown;
 		let handledError: unknown;
+		const scope = execution.createScope({ kind: 'job' });
 		try {
-			runScoped(execution, { kind: 'job' }, handle);
+			scope.run(handle);
 		} catch (error) {
 			thrown = error;
 		}
-
-		const outer = execution.getErrorState(thrown);
-		const handledState = execution.getErrorState(handledError);
+		const outer = observeState(scope, execution, thrown);
+		const handledState = observeState(scope, execution, handledError);
+		scope.finish();
 		expect(handledState?.events).toEqual(outer?.events);
 		expect(eventTypes(outer)).toEqual([
 			'function_enter',
@@ -553,7 +556,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const args = state?.events[0]?.type === 'function_enter' ? state.events[0].args : undefined;
 		expect(args?.[0]).toEqual({
 			nested: { tooDeep: { __rasputin_truncated: true, __reason: 'max_depth' } },
@@ -592,10 +595,10 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const first = execution.getErrorState(thrown);
+		const first = errorState(execution, thrown);
 		expect(first?.events).toHaveLength(2);
 		if (first) first.events.length = 0;
-		const second = execution.getErrorState(thrown);
+		const second = errorState(execution, thrown);
 		expect(second?.events).toHaveLength(2);
 		expect(first?.events).toHaveLength(0);
 	});
@@ -621,7 +624,7 @@ describe('execution recorder semantics', () => {
 		rejectLater(error);
 		await pendingPromise?.catch(() => {});
 
-		expect(execution.getErrorState(error)).toBeUndefined();
+		expect(errorState(execution, error)).toBeUndefined();
 	});
 
 	test('a suppressed Promise that rejects after a successful run is not observed', async () => {
@@ -648,7 +651,7 @@ describe('execution recorder semantics', () => {
 		rejectLater(error);
 		await pendingPromise?.catch(() => {});
 
-		expect(execution.getErrorState(error)).toBeUndefined();
+		expect(errorState(execution, error)).toBeUndefined();
 	});
 
 	test('excluded-only executions do not acquire a journal', () => {
@@ -688,7 +691,7 @@ describe('execution recorder semantics', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(eventTypes(state)).toEqual(['function_enter', 'function_throw']);
 		expect(execution.getStats().journalAllocatedCapacity).toBe(500);
 	});
@@ -697,7 +700,7 @@ describe('execution recorder semantics', () => {
 		const execution = createExecutionRecorder({ enabled: true });
 		const work = execution.trace('src/ok.ts:work@1:1', () => 'done');
 		runScoped(execution, { kind: 'job', name: 'success' }, work);
-		expect(execution.getErrorState(new Error('unrelated'))).toBeUndefined();
+		expect(errorState(execution, new Error('unrelated'))).toBeUndefined();
 		expect(execution.getStats().successfulExecutionsDiscarded).toBe(1);
 		expect(execution.getStats().errorSnapshots).toBe(0);
 	});
@@ -714,9 +717,9 @@ describe('execution recorder semantics', () => {
 			try {
 				await runScoped(execution, { kind: 'job', name: `job-${index}` }, () => work(index));
 			} catch (error) {
-				const state = execution.getErrorState(error);
+				const state = errorState(execution, error);
 				expect(state?.events[0]).toMatchObject({ args: [index] });
-				expect(execution.getErrorState(error)?.events).toEqual(state?.events);
+				expect(errorState(execution, error)?.events).toEqual(state?.events);
 			}
 		}
 

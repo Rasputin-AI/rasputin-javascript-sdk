@@ -7,6 +7,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/index';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -31,7 +32,7 @@ const recordThrow = (work: () => void) => {
 		thrown = error;
 	}
 	uninstall();
-	return execution.getErrorState(thrown);
+	return errorState(execution, thrown);
 };
 
 const enterArgs = (state: ReturnType<typeof recordThrow>, name: string) => {
@@ -105,7 +106,7 @@ const handler = async ({ session, res, contextId }) => {
 		}
 		uninstall();
 
-		expect(enterArgs(execution.getErrorState(thrown), 'handler')).toEqual([
+		expect(enterArgs(errorState(execution, thrown), 'handler')).toEqual([
 			{ session: { activeOrganizationId: 'org_1' }, res: { ok: true }, contextId: 'ctx_1' },
 		]);
 	});

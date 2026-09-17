@@ -6,6 +6,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
+	type ErrorObservation,
 	type RuntimeCaptureProfile,
 	type RuntimeFunctionDefinition,
 	rasputinOmitted,
@@ -18,6 +19,12 @@ import {
 	encodedPlanOmitsCallValues,
 	runExactlyOnce,
 } from '@rasputin-ai/recorder';
+import {
+	bindingForObservation,
+	inertErrorObservation,
+	mintErrorObservation,
+	type ObservationProvenance,
+} from './error-observation';
 import {
 	type CompactSuppression,
 	type ExecutionJournal,
@@ -64,6 +71,7 @@ type CachedRuntimeState = {
 
 type ActiveExecution = {
 	executionId: string;
+	storageGeneration: number;
 	startedAt: string;
 	startedAtNs: bigint;
 	inlineRecorderTimeNs: bigint;
@@ -76,6 +84,8 @@ type ActiveExecution = {
 	inFlightCalls: number;
 	finished: boolean;
 	hasError: boolean;
+	runFailed?: boolean;
+	evidenceDiscarded?: boolean;
 	finishedAtNs?: bigint;
 	memory: RecorderMemoryAllocation;
 	partialSnapshotCounted: boolean;
@@ -213,7 +223,7 @@ const noOpExecution: ExecutionRuntime = {
 	createScope: () => ({
 		run: (callback) => callback(),
 		getErrorState: () => undefined,
-		associateError: () => {},
+		observeError: () => inertErrorObservation(),
 		finish: () => {},
 	}),
 	getErrorState: () => undefined,
@@ -344,7 +354,12 @@ export const createExecutionRecorder = (
 	let nextRuntimePlanId = 1;
 	const internedPlans = new Map<string, PreparedFunctionPlan>();
 	const preparedModules = new WeakMap<readonly EncodedFunctionPlan[], PreparedFunctionPlan[]>();
-	const errorExecutions = new WeakMap<object, ActiveExecution>();
+	const owner = {};
+	const ownerGeneration = 1;
+	let storageClock = 0;
+	let occurrenceCounter = 0;
+	const recordingsById = new Map<string, ActiveExecution>();
+	const evictedRecordingIds: string[] = [];
 	const retainedErrorRecordings: ActiveExecution[] = [];
 	const phases = phaseTimingEnabled ? { alsNs: 0n, materializeNs: 0n } : undefined;
 	const stats = {
@@ -621,6 +636,47 @@ export const createExecutionRecorder = (
 			: boundedState;
 	};
 
+	const forgetDiscardedRecording = (recording: ActiveExecution) => {
+		if (recording.hasError || recording.retainedForError) return;
+		recordingsById.delete(recording.executionId);
+	};
+
+	const discardSuccessfulEvidence = (recording: ActiveExecution) => {
+		if (recording.evidenceDiscarded) return;
+		recording.evidenceDiscarded = true;
+		recording.cachedState = undefined;
+		recording.repeatedCalls = [];
+		recording.lateCapturedCallIds = undefined;
+		recording.capturedErrors = new WeakMap();
+		if (recording.journal) {
+			journalPool.release(recording.journal);
+			recording.journal = undefined;
+		}
+		recordingsById.delete(recording.executionId);
+	};
+
+	const mintOccurrence = (
+		recording: ActiveExecution,
+		provenance: ObservationProvenance,
+	): ErrorObservation =>
+		mintErrorObservation({
+			owner,
+			ownerGeneration,
+			recordingId: recording.executionId,
+			recordingGeneration: recording.storageGeneration,
+			occurrenceId: ++occurrenceCounter,
+			provenance,
+		});
+
+	const dropOldestEvictedRecording = () => {
+		while (evictedRecordingIds.length > maxRetainedErrorRecordings) {
+			const oldId = evictedRecordingIds.shift();
+			if (!oldId) continue;
+			const old = recordingsById.get(oldId);
+			if (old?.evicted) recordingsById.delete(oldId);
+		}
+	};
+
 	const evictRetainedRecording = (recording: ActiveExecution) => {
 		const eventCount = recording.cachedState?.events.length ?? recording.journal?.eventCount ?? 0;
 		const dropped =
@@ -648,6 +704,8 @@ export const createExecutionRecorder = (
 				eventsDropped: Math.max(1, dropped),
 			},
 		};
+		evictedRecordingIds.push(recording.executionId);
+		dropOldestEvictedRecording();
 	};
 
 	const trimFinishedRetainedRecordings = (keep: ActiveExecution) => {
@@ -733,13 +791,17 @@ export const createExecutionRecorder = (
 		}
 	};
 
-	const rememberError = (error: unknown, recording: ActiveExecution) => {
-		recording.hasError = true;
-		const key =
-			(typeof error === 'object' || typeof error === 'function') && error !== null
-				? error
-				: undefined;
-		if (recording.budgetExpired && !(key && errorExecutions.has(key))) {
+	const retainFailure = (recording: ActiveExecution) => {
+		if (recording.evidenceDiscarded) return;
+		if (!recording.hasError) {
+			recording.hasError = true;
+			stats.errorSnapshots++;
+			if (recording.memory.underPressure && !recording.partialSnapshotCounted) {
+				recording.partialSnapshotCounted = true;
+				stats.partialErrorSnapshots++;
+			}
+		}
+		if (recording.budgetExpired) {
 			const eventsDropped = Math.max(
 				1,
 				recording.cachedState?.capture?.eventsDropped ??
@@ -759,15 +821,32 @@ export const createExecutionRecorder = (
 			};
 		}
 		retainErrorRecording(recording);
-		if (!key) return;
-		if (!errorExecutions.has(key)) {
-			stats.errorSnapshots++;
-			if (recording.memory.underPressure && !recording.partialSnapshotCounted) {
-				recording.partialSnapshotCounted = true;
-				stats.partialErrorSnapshots++;
-			}
+		recordingsById.set(recording.executionId, recording);
+	};
+
+	const observeFailure = (
+		recording: ActiveExecution,
+		provenance: ObservationProvenance,
+	): ErrorObservation => {
+		if (!recording.evidenceDiscarded) {
+			retainFailure(recording);
 		}
-		errorExecutions.set(key, recording);
+		return mintOccurrence(recording, provenance);
+	};
+
+	const stateForObservation = (observation: ErrorObservation): ExecutionState | undefined => {
+		const binding = bindingForObservation(observation);
+		if (!binding) return undefined;
+		if (binding.owner !== owner || binding.ownerGeneration !== ownerGeneration) return undefined;
+		const recording = recordingsById.get(binding.recordingId);
+		if (
+			!recording ||
+			recording.evidenceDiscarded ||
+			recording.storageGeneration !== binding.recordingGeneration
+		) {
+			return undefined;
+		}
+		return stateFrom(recording, recording.finishedAtNs);
 	};
 
 	const countDroppedEvents = (recording: ActiveExecution, droppedBefore: number) => {
@@ -850,11 +929,9 @@ export const createExecutionRecorder = (
 		capturedArgs?: unknown[],
 	) => {
 		if (!recording.journal) {
-			rememberError(error, recording);
 			return;
 		}
 		if (!memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes)) {
-			rememberError(error, recording);
 			return;
 		}
 
@@ -882,7 +959,6 @@ export const createExecutionRecorder = (
 			capturedError.commit();
 		}
 		countDroppedEvents(recording, droppedBefore);
-		rememberError(error, recording);
 	};
 
 	const recordSuppressedCall = (
@@ -940,7 +1016,12 @@ export const createExecutionRecorder = (
 		try {
 			if (!recording.finished || recording.inFlightCalls > 0) return;
 			memoryBudget.release(recording.memory);
+			if (!recording.hasError && !recording.retainedForError) {
+				discardSuccessfulEvidence(recording);
+				return;
+			}
 			releaseJournalIfIdle(recording);
+			forgetDiscardedRecording(recording);
 		} catch {
 			// Cleanup failures must not replace an application's result or thrown error.
 		}
@@ -954,6 +1035,9 @@ export const createExecutionRecorder = (
 			recording.finished = true;
 			if (metadata) mergeExecutionMetadata(recording.execution, metadata);
 			stats.activeExecutions = Math.max(0, stats.activeExecutions - 1);
+			if (recording.runFailed && !recording.hasError) {
+				retainFailure(recording);
+			}
 			if (!recording.hasError) {
 				stats.successfulExecutionsDiscarded++;
 			}
@@ -982,6 +1066,7 @@ export const createExecutionRecorder = (
 			sweepLongLivedExecutions(recorderStartedAtNs);
 			const recording: ActiveExecution = {
 				executionId: `${Date.now()}-${process.pid}-${++executionCounter}`,
+				storageGeneration: ++storageClock,
 				startedAt: new Date().toISOString(),
 				startedAtNs: recorderStartedAtNs,
 				inlineRecorderTimeNs: 0n,
@@ -1004,6 +1089,7 @@ export const createExecutionRecorder = (
 			stats.activeExecutions++;
 			stats.peakActiveExecutions = Math.max(stats.peakActiveExecutions, stats.activeExecutions);
 			liveRecordings.push(recording);
+			recordingsById.set(recording.executionId, recording);
 			addRecorderTime(recording, process.hrtime.bigint() - recorderStartedAtNs);
 			const store: ExecutionStore = { recording };
 			return {
@@ -1017,8 +1103,9 @@ export const createExecutionRecorder = (
 							try {
 								return callback();
 							} catch (error) {
+								recording.runFailed = true;
 								if (recording.budgetExpired || recording.evicted) {
-									rememberError(error, recording);
+									retainFailure(recording);
 								}
 								throw error;
 							}
@@ -1028,22 +1115,21 @@ export const createExecutionRecorder = (
 						return callback();
 					}
 				},
-				getErrorState: (error, errorMetadata) => {
+				observeError: (_error) => {
 					try {
-						const getStateStartedAtNs = process.hrtime.bigint();
-						if (errorMetadata) mergeExecutionMetadata(recording.execution, errorMetadata);
-						rememberError(error, recording);
-						addRecorderTime(recording, process.hrtime.bigint() - getStateStartedAtNs);
-						return stateFrom(recording, recording.finishedAtNs);
+						return observeFailure(recording, 'scope-observe');
 					} catch {
-						return undefined;
+						return inertErrorObservation();
 					}
 				},
-				associateError: (error) => {
+				getErrorState: (observation) => {
 					try {
-						rememberError(error, recording);
+						const getStateStartedAtNs = process.hrtime.bigint();
+						const state = stateForObservation(observation);
+						addRecorderTime(recording, process.hrtime.bigint() - getStateStartedAtNs);
+						return state;
 					} catch {
-						// Binding an error is recorder bookkeeping.
+						return undefined;
 					}
 				},
 				finish: (finishMetadata) => finish(store, finishMetadata),
@@ -1053,20 +1139,9 @@ export const createExecutionRecorder = (
 		}
 	};
 
-	const getErrorState: ExecutionRuntime['getErrorState'] = (error, metadata) => {
-		const getStateStartedAtNs = process.hrtime.bigint();
+	const getErrorState: ExecutionRuntime['getErrorState'] = (observation) => {
 		try {
-			const weakKey =
-				(typeof error === 'object' || typeof error === 'function') && error !== null
-					? error
-					: undefined;
-			const recording =
-				(weakKey ? errorExecutions.get(weakKey) : undefined) ?? currentStore()?.recording;
-			if (!recording) return undefined;
-			if (metadata) mergeExecutionMetadata(recording.execution, metadata);
-			rememberError(error, recording);
-			addRecorderTime(recording, process.hrtime.bigint() - getStateStartedAtNs);
-			return stateFrom(recording, recording.finishedAtNs);
+			return stateForObservation(observation);
 		} catch {
 			return undefined;
 		}
@@ -1115,7 +1190,7 @@ export const createExecutionRecorder = (
 				return callback();
 			} catch (error) {
 				if (store.recording.budgetExpired || store.recording.evicted) {
-					rememberError(error, store.recording);
+					retainFailure(store.recording);
 				}
 				throw error;
 			}
@@ -1167,8 +1242,7 @@ export const createExecutionRecorder = (
 					recorderStartedAtNs,
 					callback,
 					() => settleInFlight(recording),
-					(error) => {
-						rememberError(error, recording);
+					(_error) => {
 						settleInFlight(recording);
 					},
 				);
@@ -1202,8 +1276,7 @@ export const createExecutionRecorder = (
 				recorderStartedAtNs,
 				callback,
 				() => settleInFlight(recording),
-				(error) => {
-					rememberError(error, recording);
+				(_error) => {
 					settleInFlight(recording);
 				},
 			);
@@ -1224,8 +1297,7 @@ export const createExecutionRecorder = (
 					recorderStartedAtNs,
 					callback,
 					() => settleInFlight(recording),
-					(error) => {
-						rememberError(error, recording);
+					(_error) => {
 						settleInFlight(recording);
 					},
 				);
@@ -1250,7 +1322,6 @@ export const createExecutionRecorder = (
 				},
 				(error) => {
 					if (!recording.journal) {
-						rememberError(error, recording);
 						settleInFlight(recording);
 						return;
 					}
@@ -1264,7 +1335,6 @@ export const createExecutionRecorder = (
 					);
 					stats.functionCallsCaptured++;
 					capturedError.commit();
-					rememberError(error, recording);
 					settleInFlight(recording);
 				},
 			);
@@ -1351,9 +1421,7 @@ export const createExecutionRecorder = (
 			const expiredStore: ExecutionStore = { recording: expired };
 			return {
 				leave: (value) => value,
-				fail: (error) => {
-					rememberError(error, expired);
-				},
+				fail: () => {},
 				end: () => {},
 				run: function __rasputinHandleRun__(callback) {
 					return runExactlyOnce((invoke) => storage.run(expiredStore, invoke), callback);
@@ -1491,10 +1559,9 @@ export const createExecutionRecorder = (
 					}
 					return value;
 				},
-				fail: (error) => {
+				fail: (_error) => {
 					if (status === 'failed') return;
 					status = 'failed';
-					rememberError(error, recording);
 				},
 				end: finishEnd,
 				...context,
@@ -1517,10 +1584,9 @@ export const createExecutionRecorder = (
 					}
 					return value;
 				},
-				fail: (error) => {
+				fail: (_error) => {
 					if (status === 'failed') return;
 					status = 'failed';
-					rememberError(error, recording);
 				},
 				end: finishEnd,
 				...context,
@@ -1536,7 +1602,7 @@ export const createExecutionRecorder = (
 			journal.startCall(plan.runtimePlanId, callId, parentCallId, enterTimestampNs, capturedArgs);
 		} catch {
 			journal.dropCall();
-			return dropWithoutCapture((error) => rememberError(error, recording));
+			return dropWithoutCapture(() => {});
 		}
 
 		const callStore: ExecutionStore = { recording, currentCallId: callId };
@@ -1552,7 +1618,6 @@ export const createExecutionRecorder = (
 		};
 		const writeThrow = (error: unknown) => {
 			if (!recording.journal) {
-				rememberError(error, recording);
 				return;
 			}
 			const capturedError = serializedError(recording, error, callId);
@@ -1565,7 +1630,6 @@ export const createExecutionRecorder = (
 			);
 			stats.functionCallsCaptured++;
 			capturedError.commit();
-			rememberError(error, recording);
 		};
 		return {
 			leave: (value) => {
@@ -1581,7 +1645,7 @@ export const createExecutionRecorder = (
 				try {
 					writeThrow(error);
 				} catch {
-					rememberError(error, recording);
+					// Recording the throw must not replace the application's error.
 				}
 			},
 			end: () => {

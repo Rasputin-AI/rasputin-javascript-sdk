@@ -9,6 +9,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import { observeState } from '../error-state';
 
 afterEach(() => {
 	resetAutomaticExecutionRuntime();
@@ -197,7 +198,7 @@ describe('scope.run Promise semantics', () => {
 			});
 		} catch (caught) {
 			expect(caught).toBe(error);
-			scope.associateError(caught);
+			scope.observeError(caught);
 		} finally {
 			scope.finish();
 		}
@@ -216,7 +217,7 @@ describe('scope.run Promise semantics', () => {
 		expect(seen).toEqual(['before', 'after']);
 	});
 
-	test('caller-owned await / associateError / finish keeps the error snapshot', async () => {
+	test('caller-owned await / observeError / finish keeps the error snapshot', async () => {
 		const execution = createExecutionRecorder({ enabled: true });
 		const scope = execution.createScope({ kind: 'job', name: 'owned' });
 		const error = new Error('owned');
@@ -225,12 +226,12 @@ describe('scope.run Promise semantics', () => {
 				throw error;
 			});
 		} catch (caught) {
-			scope.associateError(caught);
+			scope.observeError(caught);
 			expect(caught).toBe(error);
 		} finally {
 			scope.finish();
 		}
-		expect(execution.getErrorState(error)?.execution.name).toBe('owned');
+		expect(observeState(scope, execution, error)?.execution.name).toBe('owned');
 	});
 
 	test('trace() does not attach .then to a returned Promise', async () => {
@@ -301,12 +302,12 @@ function boom() {
 			scope.run(() => boom());
 		} catch (error) {
 			thrown = error;
-			scope.associateError(error);
+			scope.observeError(error);
 		} finally {
 			scope.finish();
 		}
 		uninstall();
-		const state = execution.getErrorState(thrown);
+		const state = observeState(scope, execution, thrown);
 		const exit = state?.events.find((event) => event.type === 'function_exit');
 		expect(exit?.type === 'function_exit' ? exit.returnValue : undefined).toEqual({
 			__rasputin_type: 'Promise',

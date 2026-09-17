@@ -73,7 +73,7 @@ const publicExecution = (runtime: ExecutionRuntime): RasputinExecution => ({
 		const scope = runtime.createScope(metadata);
 		return {
 			run: scope.run,
-			associateError: scope.associateError,
+			observeError: scope.observeError,
 			finish: scope.finish,
 		};
 	},
@@ -156,11 +156,7 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 			sdkVersion: SDK_VERSION,
 			sdkName: SDK_NAME,
 			installTransportSignalHandlers: options.installTransportSignalHandlers,
-			resolveRuntimeState: (error, context) =>
-				runtime.getErrorState(
-					error,
-					context?.request ? { kind: 'http', request: context.request } : undefined,
-				),
+			resolveObservation: (observation) => runtime.getErrorState(observation),
 		});
 
 		if (enabled) {

@@ -77,7 +77,7 @@ const publicExecution = (runtime: ExecutionRuntime): RasputinExecution => ({
 		const scope = runtime.createScope(metadata);
 		return {
 			run: scope.run,
-			associateError: scope.associateError,
+			observeError: scope.observeError,
 			finish: scope.finish,
 		};
 	},
@@ -168,11 +168,13 @@ const finishExecution = (
 	}
 };
 
-const rememberExecutionError = (scope: ExecutionScope, error: unknown) => {
+const requestScopes = new WeakMap<Request, ExecutionScope>();
+
+const observeExecutionError = (scope: ExecutionScope, error: unknown) => {
 	try {
-		scope.associateError(error);
+		return scope.observeError(error);
 	} catch {
-		// Preserve the application's original error.
+		return undefined;
 	}
 };
 
@@ -182,13 +184,18 @@ const buildPlugin = (
 	recorderEnabled: boolean,
 ) => {
 	const executionBoundary = ((handler: ElysiaRequestHandler, initialRequest: Request) => {
-		const scope = execution.createScope({
-			kind: 'http',
-			request: { method: initialRequest.method },
-		});
-
-		return (request: Request) =>
-			scope.run(() => {
+		return (request: Request) => {
+			const scope = execution.createScope({
+				kind: 'http',
+				request: { method: request.method || initialRequest.method },
+			});
+			try {
+				requestScopes.set(request, scope);
+				requestScopes.set(initialRequest, scope);
+			} catch {
+				// Scope lookup is best-effort; capture without it stays exception-only.
+			}
+			return scope.run(() => {
 				try {
 					const response = handler(request);
 					if (isNativeResponsePromise(response)) {
@@ -198,7 +205,7 @@ const buildPlugin = (
 								finishExecution(scope, { request: { status: value.status } });
 							},
 							(error: unknown) => {
-								rememberExecutionError(scope, error);
+								observeExecutionError(scope, error);
 								finishExecution(scope);
 							},
 						);
@@ -207,11 +214,12 @@ const buildPlugin = (
 					finishExecution(scope, { request: { status: response.status } });
 					return response;
 				} catch (error) {
-					rememberExecutionError(scope, error);
+					observeExecutionError(scope, error);
 					finishExecution(scope);
 					throw error;
 				}
 			});
+		};
 	}) as unknown as HigherOrderFunction;
 
 	const plugin = new Elysia({ name: 'rasputin' }).decorate('rasputin', client);
@@ -226,7 +234,12 @@ const buildPlugin = (
 			status: toStatus(set.status),
 		};
 		try {
-			client.captureException(error, { request: requestContext });
+			const scope = requestScopes.get(request);
+			const observation = scope ? observeExecutionError(scope, error) : undefined;
+			client.captureException(error, {
+				request: requestContext,
+				...(observation ? { observation } : {}),
+			});
 		} catch {
 			// SDK must never throw into the host app.
 		}
@@ -286,11 +299,7 @@ export function RasputinInit(
 			installTransportSignalHandlers,
 			sdkVersion: SDK_VERSION,
 			sdkName: SDK_NAME,
-			resolveRuntimeState: (error, context) =>
-				runtime.getErrorState(
-					error,
-					context?.request ? { kind: 'http', request: context.request } : undefined,
-				),
+			resolveObservation: (observation) => runtime.getErrorState(observation),
 		});
 
 		let uninstallHandlers = () => {};

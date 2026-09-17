@@ -5,6 +5,13 @@
  * recording, transport, and platform process behavior. This file must stay
  * free of framework types so Bun, Deno, and Cloudflare can satisfy it later.
  */
+import type {
+	ErrorObservation,
+	RuntimeExecutionState,
+	RuntimeStateUnavailable,
+} from '@rasputin-ai/core';
+
+export const unusedErrorObservation = (): ErrorObservation => Object.freeze(Object.create(null));
 
 export type ServerRuntimeRequest = {
 	method: string;
@@ -13,7 +20,7 @@ export type ServerRuntimeRequest = {
 
 export type ServerRuntimeScope = {
 	run: <T>(callback: () => T) => T;
-	associateError: (error: unknown) => void;
+	observeError: (error: unknown) => ErrorObservation;
 	finish: (metadata?: { status?: number }) => void;
 };
 
@@ -23,6 +30,8 @@ export type ServerRuntimeCaptureContext = {
 		route?: string;
 		status?: number;
 	};
+	observation?: ErrorObservation;
+	runtimeState?: RuntimeExecutionState | RuntimeStateUnavailable;
 };
 
 export type ServerRuntimeStartContext = {

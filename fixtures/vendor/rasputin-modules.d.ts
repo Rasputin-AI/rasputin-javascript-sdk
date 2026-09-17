@@ -3,7 +3,7 @@ declare module '@rasputin-ai/node' {
 
 	type ExecutionScope = {
 		run: <T>(callback: () => T) => T;
-		associateError: (error: unknown) => void;
+		observeError: (error: unknown) => object;
 		finish: (metadata?: { kind?: string; name?: string }) => void;
 	};
 
@@ -40,7 +40,10 @@ declare module '@rasputin-ai/core' {
 	};
 
 	export type RasputinClient = {
-		captureException: (error: unknown, context?: { runtimeState?: unknown }) => void;
+		captureException: (
+			error: unknown,
+			context?: { runtimeState?: unknown; observation?: object },
+		) => void;
 		flush: (timeoutMs?: number) => Promise<void>;
 		close: () => Promise<void>;
 		verifyConfiguration: () => Promise<unknown>;

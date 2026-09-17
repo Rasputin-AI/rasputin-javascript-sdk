@@ -10,6 +10,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -49,7 +50,7 @@ describe('automatic execution runtime plans', () => {
 		}
 		uninstall();
 
-		expect(execution.getErrorState(thrown)?.events[0]).toMatchObject({
+		expect(errorState(execution, thrown)?.events[0]).toMatchObject({
 			type: 'function_enter',
 			args: [4, 5],
 		});
@@ -78,8 +79,8 @@ describe('automatic execution runtime plans', () => {
 		}
 		uninstallSecond();
 
-		expect(second.getErrorState(thrown)?.events).toHaveLength(2);
-		expect(first.getErrorState(thrown)).toBeUndefined();
+		expect(errorState(second, thrown)?.events).toHaveLength(2);
+		expect(errorState(first, thrown)).toBeUndefined();
 	});
 
 	test('the most recently installed runtime receives captured calls', () => {
@@ -100,8 +101,8 @@ describe('automatic execution runtime plans', () => {
 			thrown = error;
 		}
 
-		expect(second.getErrorState(thrown)?.events[0]).toMatchObject({ args: ['x'] });
-		expect(first.getErrorState(thrown)).toBeUndefined();
+		expect(errorState(second, thrown)?.events[0]).toMatchObject({ args: ['x'] });
+		expect(errorState(first, thrown)).toBeUndefined();
 		uninstallSecond();
 		uninstallFirst();
 	});
@@ -126,8 +127,8 @@ describe('automatic execution runtime plans', () => {
 			thrown = error;
 		}
 
-		expect(first.getErrorState(thrown)?.events[0]).toMatchObject({ args: ['restored'] });
-		expect(second.getErrorState(thrown)).toBeUndefined();
+		expect(errorState(first, thrown)?.events[0]).toMatchObject({ args: ['restored'] });
+		expect(errorState(second, thrown)).toBeUndefined();
 		uninstallFirst();
 	});
 
@@ -221,8 +222,8 @@ describe('automatic execution runtime plans', () => {
 			thrown = error;
 		}
 
-		expect(first.getErrorState(thrown)?.events[0]).toMatchObject({ args: ['rebound'] });
-		expect(second.getErrorState(thrown)).toBeUndefined();
+		expect(errorState(first, thrown)?.events[0]).toMatchObject({ args: ['rebound'] });
+		expect(errorState(second, thrown)).toBeUndefined();
 		uninstallFirst();
 	});
 
@@ -242,7 +243,7 @@ describe('automatic execution runtime plans', () => {
 		}
 		uninstall();
 
-		expect(execution.getErrorState(thrown)?.captureProfile).toEqual({
+		expect(errorState(execution, thrown)?.captureProfile).toEqual({
 			source: 'automatic',
 			functionBoundaries: 'full',
 			functionValues: 'full',
@@ -301,7 +302,7 @@ describe('automatic execution runtime plans', () => {
 		}
 		uninstall();
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.captureProfile).toMatchObject({
 			source: 'automatic',
 			functionValues: 'selective',

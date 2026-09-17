@@ -1,4 +1,9 @@
-export type { CaptureContext, RasputinClient, RasputinOptions } from '@rasputin-ai/core';
+export type {
+	CaptureContext,
+	ErrorObservation,
+	RasputinClient,
+	RasputinOptions,
+} from '@rasputin-ai/core';
 export type {
 	ExecutionFunctionDescriptor,
 	ExecutionKind,

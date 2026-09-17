@@ -13,6 +13,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/index';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -146,7 +147,7 @@ describe('unsupported constructor and sync generator coverage', () => {
 			thrown = error;
 		}
 		uninstall();
-		const names = execution.getErrorState(thrown)?.functions.map((fn) => fn.name) ?? [];
+		const names = errorState(execution, thrown)?.functions.map((fn) => fn.name) ?? [];
 		expect(names).toContain('run');
 		expect(names).toContain('init');
 		expect(names).toContain('nested');

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { EncodedFunctionPlan } from '@rasputin-ai/recorder';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import { errorState, observeState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 describe('runtime store invariant', () => {
@@ -18,8 +19,7 @@ describe('runtime store invariant', () => {
 			handle.suspend(0);
 			handle.end();
 		});
-		scope.associateError(marker);
-		const state = scope.getErrorState(marker);
+		const state = observeState(scope, execution, marker);
 		scope.finish();
 		expect(execution.getStats().attributionDegradations).toBeGreaterThan(0);
 		expect(plan.disabled).toBe(true);
@@ -31,8 +31,7 @@ describe('runtime store invariant', () => {
 			const handle = execution.enterPreparedFunction(plan, []);
 			expect(handle.leave(9)).toBe(9);
 		});
-		later.associateError(laterError);
-		const laterState = later.getErrorState(laterError);
+		const laterState = observeState(later, execution, laterError);
 		later.finish();
 		expect(laterState?.capture?.completeness).toBe('partial');
 		expect(laterState?.capture?.reason).toBe('plan_disabled_after_attribution_invariant');
@@ -53,7 +52,7 @@ describe('runtime store invariant', () => {
 		} catch (error) {
 			expect(error).toBe(untouchedError);
 		}
-		const untouchedState = execution.getErrorState(untouchedError);
+		const untouchedState = errorState(execution, untouchedError);
 		expect(untouchedState?.capture?.reason).not.toBe('plan_disabled_after_attribution_invariant');
 		expect(untouchedState?.captureProfile.functionBoundaries).toBe('full');
 	});

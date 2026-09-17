@@ -5,6 +5,7 @@ import type {
 	CreateClientHooks,
 	RasputinOptions,
 } from '../../src/create-client/create-client-types';
+import { runtimeStateUnavailable } from '../../src/create-client/error-observation';
 import { DEFAULT_API_URL } from '../../src/create-client/resolve-endpoint-urls';
 import { repoRootFrom } from '../../src/repo-root/repo-root-from';
 import { resetRepoRootSetupWarnings } from '../../src/repo-root/warn-repo-root-setup';
@@ -101,24 +102,99 @@ describe('createClient', () => {
 	test('does not materialize runtime state for a suppressed repeat', async () => {
 		const { fetch, received } = recordingFetch();
 		let materializations = 0;
+		const observation = Object.freeze(Object.create(null));
 		const rasputin = client(
 			{},
 			{
 				fetch,
-				resolveRuntimeState: () => {
+				resolveObservation: () => {
 					materializations += 1;
 					return undefined;
 				},
 			},
 		);
 		const err = new TypeError('burst-materialize');
-		for (let i = 0; i < 6; i++) rasputin.captureException(err);
+		for (let i = 0; i < 6; i++) rasputin.captureException(err, { observation });
 		await rasputin.flush(5_000);
 		const ingest = received.find((item) => item.url === INGEST_URL);
 		const body = ingest?.body as { events: unknown[]; summaries: { count: number }[] };
 		expect(body.events).toHaveLength(5);
 		expect(body.summaries).toHaveLength(1);
 		expect(materializations).toBe(5);
+	});
+
+	test('bare captureException does not search for runtime evidence', async () => {
+		const { fetch, received } = recordingFetch();
+		let materializations = 0;
+		const rasputin = client(
+			{},
+			{
+				fetch,
+				resolveObservation: () => {
+					materializations += 1;
+					return {
+						version: 4 as const,
+						captureProfile: {
+							source: 'scope-only' as const,
+							functionBoundaries: 'none' as const,
+							functionValues: 'none' as const,
+							timings: 'none' as const,
+						},
+						executionId: 'should-not-attach',
+						startedAt: '2026-08-25T10:00:00.000Z',
+						durationMs: 1,
+						execution: { kind: 'custom' as const },
+						functions: [],
+						events: [],
+					};
+				},
+			},
+		);
+		rasputin.captureException(new Error('bare'));
+		await rasputin.flush(5_000);
+		const ingest = received.find((item) => item.url === INGEST_URL);
+		const body = ingest?.body as { events: { runtime_state?: unknown }[] };
+		expect(materializations).toBe(0);
+		expect(body.events[0]?.runtime_state).toBeUndefined();
+	});
+
+	test('explicit unavailable runtime state is terminal', async () => {
+		const { fetch, received } = recordingFetch();
+		let materializations = 0;
+		const observation = Object.freeze(Object.create(null));
+		const rasputin = client(
+			{},
+			{
+				fetch,
+				resolveObservation: () => {
+					materializations += 1;
+					return {
+						version: 4 as const,
+						captureProfile: {
+							source: 'scope-only' as const,
+							functionBoundaries: 'none' as const,
+							functionValues: 'none' as const,
+							timings: 'none' as const,
+						},
+						executionId: 'should-not-attach',
+						startedAt: '2026-08-25T10:00:00.000Z',
+						durationMs: 1,
+						execution: { kind: 'custom' as const },
+						functions: [],
+						events: [],
+					};
+				},
+			},
+		);
+		rasputin.captureException(new Error('no-evidence'), {
+			observation,
+			runtimeState: runtimeStateUnavailable,
+		});
+		await rasputin.flush(5_000);
+		const ingest = received.find((item) => item.url === INGEST_URL);
+		const body = ingest?.body as { events: { runtime_state?: unknown }[] };
+		expect(materializations).toBe(0);
+		expect(body.events[0]?.runtime_state).toBeUndefined();
 	});
 
 	test('sends runtime state atomically with its error occurrence', async () => {

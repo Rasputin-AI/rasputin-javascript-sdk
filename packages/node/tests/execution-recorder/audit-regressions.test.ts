@@ -12,6 +12,7 @@ import {
 import { ExecutionJournal, KIND_EXIT } from '../../src/execution-recorder/execution-journal';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
 import { safeSerialize } from '../../src/execution-recorder/safe-serialize';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -141,7 +142,7 @@ describe('audit regressions', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const childThrows = state?.events.filter((event) => event.type === 'function_throw') ?? [];
 		const childThrow = childThrows.find((event) => event.callId !== 1);
 		const enter = state?.events.find(
@@ -195,9 +196,9 @@ async function pending(late) {
 		} catch {
 			// expected
 		}
-		execution.getErrorState(error);
+		errorState(execution, error);
 		expect(execution.getStats().activeEstimatedBytes).toBe(0);
-		expect(execution.getErrorState(error)?.events.length).toBeGreaterThan(0);
+		expect(errorState(execution, error)?.events.length).toBeGreaterThan(0);
 	});
 
 	test('counts dropped terminal events when journal growth is refused', () => {
@@ -239,7 +240,7 @@ function work(obj) {
 			thrown = error;
 		}
 		uninstall();
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(JSON.stringify(state)).not.toContain('hunter2');
 	});
 
@@ -344,7 +345,7 @@ function work(obj) {
 			thrown = error;
 		}
 		const stats = execution.getStats();
-		execution.getErrorState(thrown);
+		errorState(execution, thrown);
 		expect(stats.valuesDroppedByMemoryBudget).toBe(0);
 		expect(stats.activeEstimatedBytes).toBeLessThan(20_000);
 	});
@@ -383,7 +384,7 @@ function work(obj, key, map) {
 			thrown = error;
 		}
 		uninstall();
-		const encoded = JSON.stringify(execution.getErrorState(thrown));
+		const encoded = JSON.stringify(errorState(execution, thrown));
 		expect(encoded).not.toContain('hunter2');
 		expect(encoded).not.toContain('hidden');
 	});
@@ -511,6 +512,6 @@ function work(obj, objectKey, map, mapKey) {
 		uninstall();
 		expect(objectKeys).toBe(1);
 		expect(mapKeys).toBe(1);
-		expect(JSON.stringify(execution.getErrorState(thrown))).not.toContain('hunter2');
+		expect(JSON.stringify(errorState(execution, thrown))).not.toContain('hunter2');
 	});
 });

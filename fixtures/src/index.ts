@@ -30,8 +30,8 @@ const scope = client.execution.createScope({ kind: 'custom', name: 'manual-recor
 try {
 	scope.run(runManualRecorderFixture);
 } catch (error) {
-	scope.associateError(error);
-	client.captureException(error);
+	const observation = scope.observeError(error);
+	client.captureException(error, { observation });
 } finally {
 	scope.finish();
 }

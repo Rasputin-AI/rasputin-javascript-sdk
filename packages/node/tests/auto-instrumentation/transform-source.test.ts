@@ -4,6 +4,7 @@ import { transformSource } from '@rasputin-ai/instrumentation';
 import { definitionFromEncodedPlan } from '@rasputin-ai/recorder';
 import { installAutomaticExecutionRuntime } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/index';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 const fixturePath = (name: string) =>
@@ -46,7 +47,7 @@ const service = { async fail(id) { await load(id); throw new Error('automatic fa
 		}
 		uninstall();
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const ids = Object.fromEntries(
 			(state?.functions ?? []).map((definition) => [definition.name, definition.functionId]),
 		);
@@ -106,7 +107,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		}
 		uninstall();
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const definition = state?.functions.find((candidate) => candidate.name === 'fail');
 		const enter = state?.events.find((event) => event.type === 'function_enter');
 		expect(enter).toMatchObject({
@@ -162,7 +163,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		}
 		uninstall();
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const definition = state?.functions.find((candidate) => candidate.name === 'findMany');
 		expect(state?.events[0]).toMatchObject({
 			type: 'function_enter',
@@ -189,7 +190,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		}
 		uninstall();
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.events.map((event) => event.type)).toEqual(['function_enter', 'function_throw']);
 		expect(state?.functions[0]?.source).toMatchObject({
 			packageName: '@rasputin-ai/core',
@@ -223,7 +224,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		}
 		uninstall();
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const callback = state?.functions.find((definition) => definition.name === 'anonymous');
 		const callbackId = state?.events.find((event) => event.type === 'function_calls_suppressed');
 		expect(callbackId).toMatchObject({

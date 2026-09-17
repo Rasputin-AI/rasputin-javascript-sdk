@@ -11,6 +11,7 @@ import {
 	ExecutionJournalPool,
 } from '../../src/execution-recorder/execution-journal';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import { errorState, observeState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -242,8 +243,7 @@ function counts() { return bodies; }
 			}
 
 			const marker = new Error('marker');
-			scope.associateError(marker);
-			expect(JSON.stringify(scope.getErrorState(marker))).not.toContain('INJECTED:');
+			expect(JSON.stringify(observeState(scope, execution, marker))).not.toContain('INJECTED:');
 			expect(await scope.run(() => api.work(1))).toBe(1);
 		} finally {
 			restore();
@@ -277,7 +277,7 @@ function work(value) {
 				thrown = error;
 			}
 			expect((thrown as Error).message).toBe('later');
-			expect(execution.getErrorState(thrown)?.events.length).toBeGreaterThan(0);
+			expect(errorState(execution, thrown)?.events.length).toBeGreaterThan(0);
 		} finally {
 			ExecutionJournal.prototype.startCall = original;
 			uninstall();

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 type CapturedState = NonNullable<
@@ -45,7 +46,7 @@ describe('repeated-call suppression', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const childId = functionId(state, 'child');
 		const captured = state?.events.filter(
 			(event) => event.type === 'function_enter' && event.functionId === childId,
@@ -91,8 +92,8 @@ describe('repeated-call suppression', () => {
 				);
 			}
 		}
-		const firstSnapshot = execution.getErrorState(thrown);
-		const secondSnapshot = execution.getErrorState(thrown);
+		const firstSnapshot = errorState(execution, thrown);
+		const secondSnapshot = errorState(execution, thrown);
 		expect(
 			firstSnapshot?.events.find((event) => event.type === 'function_calls_suppressed'),
 		).toEqual(secondSnapshot?.events.find((event) => event.type === 'function_calls_suppressed'));
@@ -120,7 +121,7 @@ describe('repeated-call suppression', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const parentACallId = state?.events.find(
 			(event) =>
 				event.type === 'function_enter' && event.functionId === functionId(state, 'parentA'),
@@ -164,7 +165,7 @@ describe('repeated-call suppression', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const childId = functionId(state, 'child');
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
@@ -205,7 +206,7 @@ describe('repeated-call suppression', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const summary = state?.events.find((event) => event.type === 'function_calls_suppressed');
 		expect(summary).toMatchObject({
 			type: 'function_calls_suppressed',
@@ -235,7 +236,7 @@ describe('repeated-call suppression', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.events.length).toBeLessThanOrEqual(8);
 		const dropped = state?.truncated?.eventsDropped ?? 0;
 		expect(dropped).toBeGreaterThan(0);
@@ -260,7 +261,7 @@ describe('repeated-call suppression', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const childId = functionId(state, 'child');
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
@@ -314,7 +315,7 @@ describe('repeated-call suppression', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const summaries = state?.events.filter((event) => event.type === 'function_calls_suppressed');
 		const parentIds = new Set(summaries?.map((event) => event.parentCallId));
 		expect(parentIds.size).toBeGreaterThanOrEqual(3);

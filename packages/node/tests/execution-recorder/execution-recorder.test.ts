@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import { errorState, observeState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 type CapturedState = NonNullable<
@@ -53,7 +54,7 @@ describe('execution recorder', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.execution).toEqual({ kind: 'job', name: 'checkout' });
 		expect(state?.recorder?.inlineWallTimeMs).toBeGreaterThan(0);
 		expect(Number.isFinite(state?.recorder?.inlineWallTimeMs)).toBeTrue();
@@ -82,7 +83,7 @@ describe('execution recorder', () => {
 			try {
 				await runScoped(execution, { kind: 'job', name: id }, () => fail(id));
 			} catch (error) {
-				return execution.getErrorState(error);
+				return errorState(execution, error);
 			}
 		};
 		const states = await Promise.all([invoke('slow'), invoke('fast')]);
@@ -110,7 +111,7 @@ describe('execution recorder', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.events).toHaveLength(2);
 		expect(state?.events[0]).toMatchObject({
 			type: 'function_enter',
@@ -140,7 +141,7 @@ describe('execution recorder', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.events).toHaveLength(50);
 		expect(state?.events.filter((event) => event.type === 'function_enter')).toHaveLength(25);
 		expect(state?.events.filter((event) => event.type === 'function_throw')).toHaveLength(25);
@@ -178,7 +179,7 @@ describe('execution recorder', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const failId = functionId(state, 'fail');
 		expect(state?.events.length).toBeLessThanOrEqual(10);
 		expect(
@@ -204,7 +205,7 @@ describe('execution recorder', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const transformItemId = functionId(state, 'transformItem');
 		const capturedCalls = state?.events.filter(
 			(event) => event.type === 'function_enter' && event.functionId === transformItemId,
@@ -241,7 +242,7 @@ describe('execution recorder', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const processItemId = functionId(state, 'processItem');
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{ suppressedCallCount: 2 },
@@ -280,7 +281,7 @@ describe('execution recorder', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const enters = state?.events.filter((event) => event.type === 'function_enter');
 		expect(enters?.map((event) => event.functionId)).toEqual([
 			functionId(state, 'handler'),
@@ -333,7 +334,7 @@ describe('execution recorder', () => {
 			thrown = error;
 		}
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.capture).toMatchObject({
 			completeness: 'partial',
 			reason: 'process_memory_budget',
@@ -369,7 +370,7 @@ describe('execution recorder', () => {
 			thrown = error;
 		}
 
-		const state = second.getErrorState(thrown);
+		const state = observeState(second, execution, thrown);
 		expect(state?.events).toEqual([]);
 		expect(state?.capture).toEqual({
 			completeness: 'partial',

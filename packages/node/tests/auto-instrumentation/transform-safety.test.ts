@@ -9,6 +9,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/index';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -234,7 +235,7 @@ function work() {
 		}
 		uninstall();
 		expect(loaded.getKeys()).toBe(1);
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const lookup = state?.events.find(
 			(event) =>
 				event.type === 'function_enter' &&

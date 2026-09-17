@@ -4,6 +4,7 @@
  * work, and future serverless invocations without coupling the recorder to one framework lifecycle.
  */
 import type {
+	ErrorObservation,
 	RuntimeExecutionEvent,
 	RuntimeExecutionKind,
 	RuntimeExecutionMetadata,
@@ -71,7 +72,7 @@ export type ExecutionRecorderOptions = {
 	 */
 	maxExecutionHoldMs?: number;
 	/**
-	 * How many finished error recordings to keep for later `getErrorState` lookups.
+	 * How many finished error recordings to keep for later observation lookups.
 	 * Older finished recordings are evicted and report `unavailable` /
 	 * `retained_state_evicted`. Default: 32.
 	 */
@@ -164,17 +165,17 @@ export type ExecutionRecorderStats = {
 export type ExecutionScope = {
 	/** Run `callback` under this recording's async context and return exactly what it returned. */
 	run: <T>(callback: () => T) => T;
-	/** Bind `error` to this recording without materializing the snapshot. */
-	associateError: (error: unknown) => void;
+	/**
+	 * Observe this failure as belonging to this execution. Ownership is fixed
+	 * here; later capture only materializes this handle.
+	 */
+	observeError: (error: unknown) => ErrorObservation;
 	/** Mark the recording finished. The caller owns async completion. */
 	finish: (metadata?: Partial<ExecutionMetadata>) => void;
 };
 
 export type ExecutionRuntimeScope = ExecutionScope & {
-	getErrorState: (
-		error: unknown,
-		metadata?: Partial<ExecutionMetadata>,
-	) => ExecutionState | undefined;
+	getErrorState: (observation: ErrorObservation) => ExecutionState | undefined;
 };
 
 export type PreparedCallHandle = {
@@ -194,7 +195,7 @@ export type PreparedCallHandle = {
 };
 
 export type RasputinExecution = {
-	/** Start a recording you will drive yourself with `run` / `associateError` / `finish`. */
+	/** Start a recording you will drive yourself with `run` / `observeError` / `finish`. */
 	createScope: (metadata: ExecutionMetadata) => ExecutionScope;
 	/**
 	 * Wrap a function yourself when automatic instrumentation is not available.
@@ -214,10 +215,7 @@ export type ExecutionRuntime = {
 	createScope: (metadata: ExecutionMetadata) => ExecutionRuntimeScope;
 	trace: RasputinExecution['trace'];
 	getStats: RasputinExecution['getStats'];
-	getErrorState: (
-		error: unknown,
-		metadata?: Partial<ExecutionMetadata>,
-	) => ExecutionState | undefined;
+	getErrorState: (observation: ErrorObservation) => ExecutionState | undefined;
 	runFunction: <T>(
 		definition: RuntimeFunctionDefinition | string,
 		args: ArrayLike<unknown>,

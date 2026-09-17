@@ -84,8 +84,8 @@ const scope = client.execution.createScope({
 try {
 	await scope.run(() => verifyStandardDecorators());
 } catch (error) {
-	scope.associateError(error);
-	client.captureException(error);
+	const observation = scope.observeError(error);
+	client.captureException(error, { observation });
 } finally {
 	scope.finish();
 }

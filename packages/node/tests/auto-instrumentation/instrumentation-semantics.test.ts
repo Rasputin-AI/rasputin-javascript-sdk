@@ -8,6 +8,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/index';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -191,7 +192,7 @@ function boom() {
 			expect(error.message).toBe('same-error');
 			expect(error.name).toBe('BoomError');
 			expect(error.stack).toContain('boom');
-			expect(execution.getErrorState(thrown)?.events.at(-1)).toMatchObject({
+			expect(errorState(execution, thrown)?.events.at(-1)).toMatchObject({
 				type: 'function_throw',
 			});
 		} finally {

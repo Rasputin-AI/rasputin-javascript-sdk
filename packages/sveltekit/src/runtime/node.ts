@@ -12,6 +12,7 @@ import type { RasputinNodeOptions } from '@rasputin-ai/node';
 import {
 	createExecutionRecorder,
 	type ExecutionRuntime,
+	inertErrorObservation,
 	installAutomaticExecutionRuntime,
 	installGlobalHandlers,
 	scheduleInstrumentationManifestUpload,
@@ -37,7 +38,7 @@ export type NodeServerRuntimeHooks = {
 
 const inertScope = (): ServerRuntimeScope => ({
 	run: (callback) => callback(),
-	associateError: () => {},
+	observeError: () => inertErrorObservation(),
 	finish: () => {},
 });
 
@@ -55,7 +56,7 @@ const publicScope = (
 		});
 		return {
 			run: scope.run,
-			associateError: scope.associateError,
+			observeError: scope.observeError,
 			finish: (metadata) => {
 				scope.finish(
 					metadata?.status === undefined ? undefined : { request: { status: metadata.status } },
@@ -147,11 +148,7 @@ const createBoundRuntime = (
 				hooks.installTransportSignalHandlers ?? options.installTransportSignalHandlers,
 			sdkVersion: SDK_VERSION,
 			sdkName: SDK_NAME,
-			resolveRuntimeState: (error, context) =>
-				runtime.getErrorState(
-					error,
-					context?.request ? { kind: 'http', request: context.request } : undefined,
-				),
+			resolveObservation: (observation) => runtime.getErrorState(observation),
 		},
 	);
 	let uninstallHandlers = () => {};

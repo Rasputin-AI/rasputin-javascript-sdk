@@ -29,8 +29,8 @@ const scope = client.execution.createScope({ kind: 'job', name: 'automatic-check
 try {
 	await scope.run(checkout);
 } catch (error) {
-	scope.associateError(error);
-	client.captureException(error);
+	const observation = scope.observeError(error);
+	client.captureException(error, { observation });
 } finally {
 	scope.finish();
 }

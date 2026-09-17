@@ -7,6 +7,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/index';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -80,7 +81,7 @@ async function parent() {
 			thrown = error;
 		}
 		uninstall();
-		const enters = parentage(execution.getErrorState(thrown));
+		const enters = parentage(errorState(execution, thrown));
 		const parentEnter = enters.find((event) => event.name === 'parent');
 		expect(parentEnter).toBeDefined();
 		const ofParent = enters.filter((event) => event.parent === parentEnter?.callId);
@@ -121,7 +122,7 @@ async function parent() {
 			thrown = error;
 		}
 		uninstall();
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const enters = parentage(state);
 		expect(enters.some((event) => event.name === 'excludedAsync')).toBe(false);
 		expect(enters.filter((event) => event.name === 'important').map((event) => event.arg)).toEqual([
@@ -154,7 +155,7 @@ async function parent() {
 			try {
 				await runScoped(execution, { kind: 'custom', name: label }, () => parent());
 			} catch (error) {
-				return execution.getErrorState(error);
+				return errorState(execution, error);
 			}
 			return undefined;
 		};
@@ -230,7 +231,7 @@ async function parentFinally() {
 			} catch (error) {
 				thrown = error;
 			}
-			const enters = parentage(execution.getErrorState(thrown));
+			const enters = parentage(errorState(execution, thrown));
 			const parentEnter = enters.find((event) => event.name?.startsWith('parent'));
 			expect(
 				enters
@@ -270,7 +271,7 @@ async function walk(n) {
 			thrown = error;
 		}
 		uninstall();
-		const enters = parentage(execution.getErrorState(thrown));
+		const enters = parentage(errorState(execution, thrown));
 		const walks = enters.filter((event) => event.name === 'walk');
 		expect(walks.map((event) => event.arg)).toEqual([2, 1, 0]);
 		expect(walks[1]?.parent).toBe(walks[0]?.callId);
@@ -312,7 +313,7 @@ async function parent() {
 			thrown = error;
 		}
 		uninstall();
-		const enters = parentage(execution.getErrorState(thrown));
+		const enters = parentage(errorState(execution, thrown));
 		const parentEnter = enters.find((event) => event.name === 'parent');
 		expect(
 			enters.filter((event) => event.name === 'sibling').map((event) => [event.arg, event.parent]),

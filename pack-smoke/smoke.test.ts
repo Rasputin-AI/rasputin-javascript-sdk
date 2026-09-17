@@ -193,8 +193,8 @@ const scope = client.execution.createScope({ kind: 'custom', name: 'pack-smoke' 
 try {
   await scope.run(() => processOrder('order-1'));
 } catch (error) {
-  scope.associateError(error);
-  client.captureException(error);
+  const observation = scope.observeError(error);
+  client.captureException(error, { observation });
 } finally {
   scope.finish();
 }
@@ -251,8 +251,8 @@ await client.flush(5_000);
       throw new Error(\`COMMONJS_INSTRUMENTATION_PROBE:\${invoice.id}\`);
     });
   } catch (error) {
-    scope.associateError(error);
-    client.captureException(error);
+    const observation = scope.observeError(error);
+    client.captureException(error, { observation });
   } finally {
     scope.finish();
   }

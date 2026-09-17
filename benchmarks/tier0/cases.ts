@@ -236,14 +236,14 @@ type Recorder = {
 const runScoped = (execution: unknown, metadata: unknown, callback: () => unknown) => {
 	const scope = method(execution, 'createScope')(metadata);
 	const run = method(scope, 'run');
-	const associateError = method(scope, 'associateError');
+	const observeError = method(scope, 'observeError');
 	const finish = method(scope, 'finish');
 	try {
 		const result = run(callback);
 		finish();
 		return result;
 	} catch (error) {
-		associateError(error);
+		observeError(error);
 		finish();
 		throw error;
 	}
@@ -481,11 +481,15 @@ const errorSnapshotCase = (
 		const depth = options.depth ?? 0;
 		const throwing = depth > 0 ? () => module.deep!(depth) : () => module.throwNow!(1);
 		const snapshot = () => {
+			const scope = method(recorder.execution, 'createScope')(custom);
 			try {
-				runScoped(recorder.execution, custom, throwing);
+				method(scope, 'run')(throwing);
 			} catch (error) {
-				return recorder.getErrorState(error);
+				const observation = method(scope, 'observeError')(error);
+				method(scope, 'finish')();
+				return recorder.getErrorState(observation);
 			}
+			method(scope, 'finish')();
 			throw new Error('error workload did not throw');
 		};
 		const probe = snapshot();

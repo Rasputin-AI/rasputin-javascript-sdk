@@ -1,5 +1,9 @@
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit';
-import type { ServerRuntime, ServerRuntimeScope } from '../shared/server-runtime';
+import {
+	type ServerRuntime,
+	type ServerRuntimeScope,
+	unusedErrorObservation,
+} from '../shared/server-runtime';
 import { isExpectedFrameworkError } from './expected-error';
 import { rememberRequestScope, requestScopeFor } from './request-scopes';
 
@@ -25,7 +29,7 @@ export type RasputinSvelteKitServerHooksOptions = {
 
 const inertScope = (): ServerRuntimeScope => ({
 	run: (callback) => callback(),
-	associateError: () => {},
+	observeError: () => unusedErrorObservation(),
 	finish: () => {},
 });
 
@@ -37,12 +41,12 @@ const finishScope = (scope: ServerRuntimeScope, status?: number) => {
 	}
 };
 
-const rememberUnexpected = (scope: ServerRuntimeScope, error: unknown) => {
-	if (isExpectedFrameworkError(error)) return;
+const observeUnexpected = (scope: ServerRuntimeScope, error: unknown) => {
+	if (isExpectedFrameworkError(error)) return undefined;
 	try {
-		scope.associateError(error);
+		return scope.observeError(error);
 	} catch {
-		// Preserve the application's original error.
+		return undefined;
 	}
 };
 
@@ -90,7 +94,7 @@ export const rasputinServerHooks = (
 					finishScope(scope, result.status);
 					return result;
 				} catch (error) {
-					rememberUnexpected(scope, error);
+					observeUnexpected(scope, error);
 					finishScope(scope);
 					throw error;
 				}
@@ -100,19 +104,14 @@ export const rasputinServerHooks = (
 			try {
 				if (!isExpectedFrameworkError(input.error)) {
 					const scope = requestScopeFor(input.event);
-					if (scope) {
-						try {
-							scope.associateError(input.error);
-						} catch {
-							// Binding must not fail the error hook.
-						}
-					}
+					const observation = scope ? observeUnexpected(scope, input.error) : undefined;
 					options.server.captureException(input.error, {
 						request: {
 							method: input.event.request.method,
 							...(input.event.route.id ? { route: input.event.route.id } : {}),
 							status: input.status,
 						},
+						...(observation ? { observation } : {}),
 					});
 				}
 			} catch {

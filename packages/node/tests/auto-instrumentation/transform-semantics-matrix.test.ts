@@ -7,6 +7,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/index';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -127,7 +128,7 @@ function fail() {
 		uninstall();
 		expect(thrown).toBeInstanceOf(Error);
 		expect((thrown as Error).message).toBe('finally-wins');
-		const events = execution.getErrorState(thrown)?.events ?? [];
+		const events = errorState(execution, thrown)?.events ?? [];
 		expect(events.some((event) => event.type === 'function_throw')).toBe(true);
 		expect(events.some((event) => event.type === 'function_exit')).toBe(false);
 	});
@@ -543,7 +544,7 @@ export function lateReturn(left: number, right: number) {
 			thrown = error;
 		}
 		uninstall();
-		const enters = (execution.getErrorState(thrown)?.events ?? []).filter(
+		const enters = (errorState(execution, thrown)?.events ?? []).filter(
 			(event) => event.type === 'function_enter',
 		);
 		const inner = enters.at(-1);

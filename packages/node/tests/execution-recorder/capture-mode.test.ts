@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import { resetInstrumentationManifestRegistry } from '../../src/auto-instrumentation/instrumentation-manifest-registry';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -26,7 +27,7 @@ const thrownState = (run: (execution: ReturnType<typeof createExecutionRecorder>
 	} catch (error) {
 		thrown = error;
 	}
-	return execution.getErrorState(thrown);
+	return errorState(execution, thrown);
 };
 
 describe('runtime captureProfile', () => {

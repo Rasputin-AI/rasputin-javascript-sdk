@@ -2,6 +2,7 @@ import type {
 	ExecutionMetadata,
 	ExecutionScope,
 } from '../src/execution-recorder/execution-recorder-types';
+import { registerScopedObservation } from './error-state';
 
 type ScopedExecution = {
 	createScope: (metadata: ExecutionMetadata) => ExecutionScope;
@@ -13,6 +14,14 @@ export const runScoped = <T>(
 	callback: () => T,
 ): T => {
 	const scope = execution.createScope(metadata);
+	const remember = (error: unknown) => {
+		try {
+			const observation = scope.observeError(error);
+			registerScopedObservation(execution, error, observation);
+		} catch {
+			// Observation is recorder bookkeeping.
+		}
+	};
 	try {
 		const result = scope.run(callback);
 		if (result instanceof Promise) {
@@ -22,7 +31,7 @@ export const runScoped = <T>(
 					return value;
 				},
 				(error: unknown) => {
-					scope.associateError(error);
+					remember(error);
 					scope.finish();
 					throw error;
 				},
@@ -31,7 +40,7 @@ export const runScoped = <T>(
 		scope.finish();
 		return result;
 	} catch (error) {
-		scope.associateError(error);
+		remember(error);
 		scope.finish();
 		throw error;
 	}

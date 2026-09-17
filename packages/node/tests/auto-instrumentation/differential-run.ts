@@ -213,10 +213,10 @@ export const runDifferentialProgram = async (
 		if (JSON.stringify(recorded) !== JSON.stringify(plain)) {
 			return `${program.id}: recording ${JSON.stringify(recorded)} !== plain ${JSON.stringify(plain)}`;
 		}
-		scope.associateError(marker);
+		const observation = scope.observeError(marker);
 		const expectTrace = expectedTrace(program);
 		if (!expectTrace) return `${program.id}: missing expected trace`;
-		const mismatch = tracesMatch(recordedTrace(scope.getErrorState(marker)), expectTrace);
+		const mismatch = tracesMatch(recordedTrace(scope.getErrorState(observation)), expectTrace);
 		scope.finish();
 		if (mismatch) return `${program.id}: ${mismatch}`;
 		return checkStackOracle(program, transformed.code);

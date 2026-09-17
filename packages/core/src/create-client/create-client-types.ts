@@ -1,6 +1,7 @@
 import type { RequestContext } from '../create-ingest-event/create-ingest-event-types';
 import type { RuntimeExecutionState } from '../create-ingest-event/runtime-execution-state-types';
 import type { TransportFetch, TransportStats } from '../transport/transport-types';
+import type { ErrorObservation, RuntimeStateUnavailable } from './error-observation';
 
 type RasputinBaseOptions = {
 	/**
@@ -112,19 +113,31 @@ export type RasputinOptions = RasputinBaseOptions;
 
 /**
  * Extra context for a captured error.
- * Framework plugins (Elysia, etc.) fill `request` automatically for route failures.
+ * Framework plugins (Elysia, SvelteKit, etc.) fill `request` automatically for route failures.
+ *
+ * Runtime evidence is attached only from an explicit `runtimeState`, an
+ * `observation` minted at a trusted boundary, or `runtimeStateUnavailable`.
+ * Bare `captureException(error)` reports the exception and does not attach
+ * ambient execution state.
  */
 export type CaptureContext = {
 	/**
 	 * HTTP details for API errors. Pass manually in `try/catch` when you handle
 	 * a request yourself; omit for background jobs and scripts.
+	 * These are event labels. They never select or relabel a live recording.
 	 */
 	request?: RequestContext;
 	/**
-	 * Call history and captured values from the failing request or job.
-	 * Integrations attach this automatically. Pass it only if you captured it yourself.
+	 * Call history already materialized for this capture, or
+	 * `runtimeStateUnavailable` when an upstream layer decided there is no
+	 * trustworthy execution evidence. That decision is terminal.
 	 */
-	runtimeState?: RuntimeExecutionState;
+	runtimeState?: RuntimeExecutionState | RuntimeStateUnavailable;
+	/**
+	 * Opaque handle from a trusted observation (`scope.observeError` or an
+	 * instrumented throw). Retrieval materializes only that occurrence.
+	 */
+	observation?: ErrorObservation;
 };
 
 export type RasputinClientStats = {
@@ -146,8 +159,13 @@ export type RasputinClient = {
 	 * Safe to call from `try/catch` or anywhere you handle failures manually.
 	 * Never throws. Duplicate bursts are deduplicated server-side.
 	 *
+	 * Bare `captureException(error)` reports the exception only. It does not
+	 * attach the current async-local execution. Pass `observation` from
+	 * `scope.observeError(error)` when the failure was observed in a known
+	 * request, job, or other execution.
+	 *
 	 * @param error — `Error`, rejected value, or any thrown value
-	 * @param context — optional HTTP context (`method`, route pattern, status)
+	 * @param context — optional HTTP labels and/or a trusted observation
 	 */
 	captureException: (error: unknown, context?: CaptureContext) => void;
 
@@ -185,8 +203,5 @@ export type CreateClientHooks = {
 	installTransportSignalHandlers?: boolean;
 	sdkVersion?: string;
 	sdkName?: string;
-	resolveRuntimeState?: (
-		error: unknown,
-		context?: CaptureContext,
-	) => RuntimeExecutionState | undefined;
+	resolveObservation?: (observation: ErrorObservation) => RuntimeExecutionState | undefined;
 };

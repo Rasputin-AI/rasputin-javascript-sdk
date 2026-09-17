@@ -9,6 +9,7 @@ import { instrumentCompiledDirectory } from '../../src/auto-instrumentation/inst
 import { resetInstrumentationManifestRegistry } from '../../src/auto-instrumentation/instrumentation-manifest-registry';
 import { installAutomaticExecutionRuntime } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/index';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -69,7 +70,7 @@ describe('build-time compiled ESM instrumentation', () => {
 		}
 		uninstall();
 
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.functions[0]).toMatchObject({
 			name: 'fail',
 			source: expect.objectContaining({

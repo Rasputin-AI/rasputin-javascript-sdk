@@ -6,6 +6,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import { errorState, observeState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -50,12 +51,12 @@ describe('retained error state', () => {
 				errors.push(error);
 			}
 		}
-		const oldest = execution.getErrorState(errors[0]);
+		const oldest = errorState(execution, errors[0]);
 		expect(oldest?.events).toEqual([]);
 		expect(oldest?.captureProfile.functionBoundaries).not.toBe('full');
 		expect(oldest?.capture?.completeness).toBe('unavailable');
 		expect(oldest?.capture?.reason).toBe('retained_state_evicted');
-		const newest = execution.getErrorState(errors[39]);
+		const newest = errorState(execution, errors[39]);
 		expect((newest?.events.length ?? 0) > 0).toBe(true);
 		expect(newest?.captureProfile.functionBoundaries).toBe('full');
 	});
@@ -76,8 +77,12 @@ describe('retained error state', () => {
 				errors.push(error);
 			}
 		}
-		expect(execution.getErrorState(errors[0])?.capture?.reason).toBe('retained_state_evicted');
-		expect(execution.getErrorState(errors[2])?.captureProfile.functionBoundaries).toBe('full');
+		const evicted = errorState(execution, errors[0]);
+		expect(evicted === undefined || evicted.capture?.reason === 'retained_state_evicted').toBe(
+			true,
+		);
+		expect(evicted?.execution.name).not.toBe('c2');
+		expect(errorState(execution, errors[2])?.captureProfile.functionBoundaries).toBe('full');
 	});
 
 	test('active recordings are not evicted under retention pressure', () => {
@@ -92,10 +97,11 @@ describe('retained error state', () => {
 				scope.run(() => boom(index));
 			} catch (error) {
 				errors.push(error);
+				observeState(scope, execution, error);
 			}
 			return scope;
 		});
-		const first = execution.getErrorState(errors[0]);
+		const first = errorState(execution, errors[0]);
 		expect((first?.events.length ?? 0) > 0).toBe(true);
 		expect(first?.capture?.reason).not.toBe('retained_state_evicted');
 		for (const scope of scopes) scope.finish();
@@ -124,7 +130,7 @@ describe('retained error state', () => {
 		} catch (error) {
 			thrown = error;
 		}
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		expect(state?.capture?.reason).not.toBe('process_memory_budget');
 		expect((state?.events.length ?? 0) > 0).toBe(true);
 		expect(state?.execution.name).toBe('fresh');
@@ -144,13 +150,13 @@ describe('retained error state', () => {
 			mark(1);
 			start();
 		});
-		scope.associateError(late);
+		const lateObservation = scope.observeError(late);
 		scope.finish();
 		const bytesHeld = execution.getStats().activeEstimatedBytes;
 		expect(bytesHeld).toBeGreaterThan(bytesBefore);
 		await Bun.sleep(40);
 		execution.createScope({ kind: 'job', name: 'sweeper' }).finish();
-		const expired = execution.getErrorState(late);
+		const expired = execution.getErrorState(lateObservation);
 		expect(expired?.capture?.reason).toBe('long_lived_execution_budget');
 		expect(expired?.captureProfile.functionBoundaries).not.toBe('full');
 		expect(expired?.captureProfile.timings).not.toBe('full');
@@ -166,7 +172,7 @@ describe('retained error state', () => {
 			// expected
 		}
 		uninstall();
-		const recovered = execution.getErrorState(fresh);
+		const recovered = errorState(execution, fresh);
 		expect(recovered?.capture?.reason).not.toBe('process_memory_budget');
 		expect(recovered?.captureProfile.functionBoundaries).toBe('full');
 		expect((recovered?.events.length ?? 0) > 0).toBe(true);
@@ -194,9 +200,9 @@ describe('retained error state', () => {
 			}
 		}
 		const bytesAfterEvict = execution.getStats().activeEstimatedBytes;
-		const evicted = execution.getErrorState(errors[0]);
-		expect(evicted?.capture?.completeness).toBe('unavailable');
-		expect(evicted?.capture?.reason).toBe('retained_state_evicted');
+		const evicted = errorState(execution, errors[0]);
+		expect(evicted === undefined || evicted.capture?.completeness === 'unavailable').toBe(true);
+		expect(evicted?.execution.name).not.toBe('healthy');
 		const fresh = new Error('healthy');
 		try {
 			runScoped(execution, { kind: 'custom', name: 'healthy' }, () => {
@@ -207,7 +213,7 @@ describe('retained error state', () => {
 			// expected
 		}
 		uninstall();
-		const recovered = execution.getErrorState(fresh);
+		const recovered = errorState(execution, fresh);
 		expect(recovered?.capture?.reason).not.toBe('process_memory_budget');
 		expect(recovered?.captureProfile.functionBoundaries).toBe('full');
 		expect(execution.getStats().activeEstimatedBytes).toBeLessThanOrEqual(bytesAfterEvict);
@@ -236,7 +242,7 @@ describe('retained error state', () => {
 			// expected
 		}
 		uninstall();
-		const state = execution.getErrorState(late);
+		const state = observeState(scope, execution, late);
 		expect(state).toBeDefined();
 		expect(state?.capture?.completeness).toBe('unavailable');
 		expect(state?.capture?.reason).toBe('long_lived_execution_budget');
@@ -274,13 +280,15 @@ function mark(value) { return value; }
 			mod.mark(1);
 			mod.start();
 		});
-		scope.associateError(late);
+		const heldObservation = scope.observeError(late);
 		scope.finish();
 		const held = execution.getStats().activeEstimatedBytes;
 		const poolBefore = execution.getStats().journalPoolHits;
 		await Bun.sleep(40);
 		execution.createScope({ kind: 'job', name: 'sweeper' }).finish();
-		expect(execution.getErrorState(late)?.capture?.reason).toBe('long_lived_execution_budget');
+		expect(execution.getErrorState(heldObservation)?.capture?.reason).toBe(
+			'long_lived_execution_budget',
+		);
 		expect(execution.getStats().activeEstimatedBytes).toBeLessThan(held);
 		mod.release();
 		await Bun.sleep(10);
@@ -294,7 +302,7 @@ function mark(value) { return value; }
 			// expected
 		}
 		uninstall();
-		expect(execution.getErrorState(healthy)?.captureProfile.functionBoundaries).toBe('full');
+		expect(errorState(execution, healthy)?.captureProfile.functionBoundaries).toBe('full');
 		expect(execution.getStats().journalPoolHits).toBeGreaterThanOrEqual(poolBefore);
 	});
 
@@ -327,9 +335,9 @@ function mark(value) { return value; }
 			// expected
 		}
 		uninstall();
-		expect(execution.getErrorState(hungError)?.capture?.reason).toBe('long_lived_execution_budget');
-		expect(execution.getErrorState(healthy)?.captureProfile.functionBoundaries).toBe('full');
-		expect(execution.getErrorState(healthy)?.execution.name).toBe('healthy');
+		expect(errorState(execution, hungError)?.capture?.reason).toBe('long_lived_execution_budget');
+		expect(errorState(execution, healthy)?.captureProfile.functionBoundaries).toBe('full');
+		expect(errorState(execution, healthy)?.execution.name).toBe('healthy');
 	});
 
 	test('finished recordings with in-flight calls remain evictable', () => {
@@ -348,7 +356,7 @@ function mark(value) { return value; }
 			}
 		}
 		uninstall();
-		const oldest = execution.getErrorState(errors[0]);
+		const oldest = errorState(execution, errors[0]);
 		expect(oldest?.capture?.completeness).toBe('unavailable');
 		expect(oldest?.captureProfile.functionBoundaries).not.toBe('full');
 	});

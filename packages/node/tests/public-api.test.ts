@@ -6,7 +6,7 @@ type Assert<T extends true> = T;
 type PublicExecutionKeys = keyof RasputinExecution;
 type ExpectedExecutionKeys = 'createScope' | 'trace' | 'getStats';
 type PublicScopeKeys = keyof ExecutionScope;
-type ExpectedScopeKeys = 'run' | 'associateError' | 'finish';
+type ExpectedScopeKeys = 'run' | 'observeError' | 'finish';
 
 type _ExecutionSurface = Assert<
 	PublicExecutionKeys extends ExpectedExecutionKeys
@@ -41,7 +41,7 @@ describe('public @rasputin-ai/node API', () => {
 		});
 		expect(Object.keys(client.execution).sort()).toEqual(['createScope', 'getStats', 'trace']);
 		const scope = client.execution.createScope({ kind: 'custom' });
-		expect(Object.keys(scope).sort()).toEqual(['associateError', 'finish', 'run']);
+		expect(Object.keys(scope).sort()).toEqual(['finish', 'observeError', 'run']);
 		await client.close();
 	});
 });

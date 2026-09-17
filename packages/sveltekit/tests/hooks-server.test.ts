@@ -3,7 +3,7 @@ import type { Handle, HandleServerError, RequestEvent } from '@sveltejs/kit';
 import { error, isHttpError, isRedirect, redirect } from '@sveltejs/kit';
 import { node } from '../src/runtime/node';
 import { rasputinServerHooks } from '../src/server/hooks';
-import type { ServerRuntime } from '../src/shared/server-runtime';
+import { type ServerRuntime, unusedErrorObservation } from '../src/shared/server-runtime';
 
 const LOCAL_API = 'http://127.0.0.1:1';
 
@@ -91,8 +91,9 @@ describe('rasputinServerHooks', () => {
 			start: () => {},
 			createRequestScope: () => ({
 				run: (callback) => callback(),
-				associateError: (error) => {
+				observeError: (error) => {
 					captured.push(error);
+					return unusedErrorObservation();
 				},
 				finish: () => {},
 			}),
@@ -151,6 +152,36 @@ describe('rasputinServerHooks', () => {
 		expect(captured).toEqual([]);
 	});
 
+	test('handleError finds the request scope when SvelteKit spreads a traced event', async () => {
+		const associated: unknown[] = [];
+		const event = fakeEvent('/traced');
+		const server: ServerRuntime = {
+			start: () => {},
+			createRequestScope: () => ({
+				run: (callback) => callback(),
+				observeError: (error) => {
+					associated.push(error);
+					return unusedErrorObservation();
+				},
+				finish: () => {},
+			}),
+			captureException: () => {},
+			flush: async () => {},
+			close: async () => {},
+		};
+		const hooks = hooksWith({ server });
+		await hooks.handle({ event, resolve: resolveOk as never });
+		const tracedEvent = { ...event, tracing: { enabled: false } } as RequestEvent;
+		const boom = new Error('traced-boom');
+		await hooks.handleError({
+			error: boom,
+			event: tracedEvent,
+			status: 500,
+			message: 'Internal Error',
+		});
+		expect(associated).toEqual([boom]);
+	});
+
 	test('unexpected handleError captures once against the request event', async () => {
 		const captured: Captured[] = [];
 		const boom = new TypeError('load failed');
@@ -159,7 +190,7 @@ describe('rasputinServerHooks', () => {
 			start: () => {},
 			createRequestScope: () => ({
 				run: (callback) => callback(),
-				associateError: () => {},
+				observeError: () => unusedErrorObservation(),
 				finish: () => {},
 			}),
 			captureException: (error, context) => {
@@ -197,8 +228,9 @@ describe('rasputinServerHooks', () => {
 				scopes.set(route, { route });
 				return {
 					run: (callback) => callback(),
-					associateError: (error) => {
+					observeError: (error) => {
 						associated.push({ route, error });
+						return unusedErrorObservation();
 					},
 					finish: () => {},
 				};
@@ -232,6 +264,45 @@ describe('rasputinServerHooks', () => {
 		]);
 	});
 
+	test('a cloned handleError event does not pick another scope for a reused Request', async () => {
+		const associated: Array<{ route: string; error: unknown }> = [];
+		const captured: unknown[] = [];
+		const request = new Request('http://localhost/shared');
+		const left = { request, route: { id: '/left' } } as RequestEvent;
+		const right = { request, route: { id: '/right' } } as RequestEvent;
+		const server: ServerRuntime = {
+			start: () => {},
+			createRequestScope: (requestContext) => {
+				const route = requestContext.route ?? '';
+				return {
+					run: (callback) => callback(),
+					observeError: (error) => {
+						associated.push({ route, error });
+						return unusedErrorObservation();
+					},
+					finish: () => {},
+				};
+			},
+			captureException: (error) => {
+				captured.push(error);
+			},
+			flush: async () => {},
+			close: async () => {},
+		};
+		const hooks = hooksWith({ server });
+		await hooks.handle({ event: left, resolve: resolveOk as never });
+		await hooks.handle({ event: right, resolve: resolveOk as never });
+		const boom = new Error('cloned-left');
+		await hooks.handleError({
+			error: boom,
+			event: { ...left, tracing: { enabled: false } } as RequestEvent,
+			status: 500,
+			message: 'Internal Error',
+		});
+		expect(associated).toEqual([]);
+		expect(captured).toEqual([boom]);
+	});
+
 	test('does not clone or consume a streaming response', async () => {
 		const encoder = new TextEncoder();
 		const stream = new ReadableStream({
@@ -261,7 +332,7 @@ describe('rasputinServerHooks', () => {
 			},
 			createRequestScope: () => ({
 				run: (callback) => callback(),
-				associateError: () => {},
+				observeError: () => unusedErrorObservation(),
 				finish: () => {},
 			}),
 			captureException: () => {},
@@ -305,8 +376,9 @@ describe('rasputinServerHooks', () => {
 		start: () => {},
 		createRequestScope: () => ({
 			run: (callback) => callback(),
-			associateError: () => {
-				log.push('associate');
+			observeError: () => {
+				log.push('observe');
+				return unusedErrorObservation();
 			},
 			finish: (metadata) => {
 				log.push(`finish:${metadata?.status ?? 'none'}`);
@@ -402,7 +474,7 @@ describe('rasputinServerHooks', () => {
 		} catch (error) {
 			expect(error).toBe(boom);
 		}
-		expect(log).toEqual(['then', 'associate', 'finish:none']);
+		expect(log).toEqual(['then', 'observe', 'finish:none']);
 	});
 
 	test('await calls an observable then() once', async () => {

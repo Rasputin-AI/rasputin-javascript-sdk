@@ -275,8 +275,8 @@ describe('RasputinInit (Elysia)', () => {
 					throw new Error('job failed');
 				});
 			} catch (error) {
-				scope.associateError(error);
-				client.captureException(error);
+				const observation = scope.observeError(error);
+				client.captureException(error, { observation });
 				throw error;
 			} finally {
 				scope.finish();

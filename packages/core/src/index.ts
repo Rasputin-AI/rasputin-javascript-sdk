@@ -6,6 +6,8 @@ export type {
 	RasputinClientStats,
 	RasputinOptions,
 } from './create-client/create-client-types';
+export type { ErrorObservation, RuntimeStateUnavailable } from './create-client/error-observation';
+export { runtimeStateUnavailable } from './create-client/error-observation';
 export { isClientEnabled } from './create-client/is-client-enabled';
 export { isLocalDsnPublicKey, parseDsn } from './create-client/parse-dsn';
 export { resolveEndpointUrls } from './create-client/resolve-endpoint-urls';

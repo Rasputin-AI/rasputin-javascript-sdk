@@ -89,7 +89,7 @@ describe('node server runtime', () => {
 		} catch (error) {
 			expect(error).toBe(boom);
 		} finally {
-			scope.associateError(boom);
+			scope.observeError(boom);
 			scope.finish({ status: 500 });
 		}
 	});
@@ -99,11 +99,10 @@ describe('node server runtime', () => {
 		const runtime = start(true, fetch);
 		const error = new TypeError('reported');
 		const scope = runtime.createRequestScope({ method: 'GET', route: '/orders' });
-		scope.run(() => {
-			scope.associateError(error);
-		});
+		const observation = scope.run(() => scope.observeError(error));
 		scope.finish({ status: 500 });
 		runtime.captureException(error, {
+			observation,
 			request: { method: 'GET', route: '/orders', status: 500 },
 		});
 		await runtime.flush(5_000);
@@ -130,7 +129,7 @@ describe('node server runtime', () => {
 		runtimes.push(runtime);
 		const scope = runtime.createRequestScope({ method: 'GET' });
 		expect(scope.run(() => 9)).toBe(9);
-		scope.associateError(new Error('unused'));
+		scope.observeError(new Error('unused'));
 		scope.finish({ status: 200 });
 		runtime.captureException(new Error('unused'));
 		await runtime.flush();

@@ -7,6 +7,7 @@ import {
 	resetAutomaticExecutionRuntime,
 } from '../../src/execution-recorder/automatic-runtime';
 import { createExecutionRecorder } from '../../src/execution-recorder/index';
+import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 afterEach(() => {
@@ -69,7 +70,7 @@ const captureThrow = (source: string, fileName: string, exports: string) => {
 		thrown = error;
 	}
 	uninstall();
-	return execution.getErrorState(thrown);
+	return errorState(execution, thrown);
 };
 
 describe('default-parameter parentage honesty', () => {
@@ -206,7 +207,7 @@ function run(){ return outer() }
 			thrown = error;
 		}
 		uninstall();
-		const state = execution.getErrorState(thrown);
+		const state = errorState(execution, thrown);
 		const tree = enters(state);
 		expect(tree.map((event) => event.name)).toEqual(['run', 'boom']);
 		expect(tree.some((event) => event.name === 'outer')).toBe(false);
