@@ -1,5 +1,12 @@
 # @rasputin-ai/browser
 
+## 0.7.0
+
+### Patch Changes
+
+- 6981aa9: Record functions that only return a literal so replay includes helpers that were previously skipped as overhead.
+- 6981aa9: Skip SvelteKit client recapture of serialized server failures, read nested object `.message` fields instead of `[object Object]`, and let `node()` turn capture on after an inert first start.
+
 ## 0.6.2
 
 ## 0.6.1
