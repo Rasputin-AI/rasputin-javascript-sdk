@@ -1,5 +1,11 @@
 # @rasputin-ai/core
 
+## 0.7.1
+
+### Patch Changes
+
+- c56e6df: Gzip browser-artifact and instrumentation-manifest uploads above 10KB. Drop source-map `sourcesContent` from uploaded browser artifacts so remapping still works without shipping original file text. The Rasputin API must accept `Content-Encoding: gzip` on `/browserArtifacts` and `/instrumentationManifest` before this SDK version is used in production builds.
+
 ## 0.7.0
 
 ### Minor Changes
