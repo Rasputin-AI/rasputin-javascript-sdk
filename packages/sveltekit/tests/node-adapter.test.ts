@@ -126,6 +126,28 @@ describe('node server runtime', () => {
 		expect(received).toEqual([]);
 	});
 
+	test('a live start after an inert start begins reporting', async () => {
+		const { fetch, received } = recordingFetch();
+		const runtime = node(validOptions, {
+			fetch,
+			announceDeploy: false,
+			installTransportSignalHandlers: false,
+			installGlobalHandlers: false,
+		});
+		runtimes.push(runtime);
+		runtime.start({ capture: false });
+		runtime.captureException(new Error('during prerender'));
+		await runtime.flush(1_000);
+		expect(received).toEqual([]);
+		runtime.start({ capture: true });
+		runtime.captureException(new Error('after boot'));
+		await runtime.flush(5_000);
+		const ingest = received.find((item) => item.url.endsWith('/ingest'));
+		expect(ingest).toBeDefined();
+		const body = ingest?.body as { events: Array<{ message: string }> };
+		expect(body.events[0]?.message).toBe('after boot');
+	});
+
 	test('methods stay inert before start and never throw', async () => {
 		const runtime = node(validOptions, {
 			announceDeploy: false,

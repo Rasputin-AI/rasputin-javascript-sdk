@@ -190,12 +190,15 @@ export function node(
 	hooks: NodeServerRuntimeHooks = {},
 ): ServerRuntime {
 	let started: ReturnType<typeof createBoundRuntime> | undefined;
+	let startedLive = false;
 	const ensureStarted = (capture: boolean) => {
-		if (started) return started;
+		if (started && (startedLive || !capture)) return started;
 		try {
 			started = createBoundRuntime(options, hooks, capture);
+			startedLive = capture;
 		} catch {
 			started = createBoundRuntime({ ...options, enabled: false }, hooks, false);
+			startedLive = false;
 		}
 		return started;
 	};

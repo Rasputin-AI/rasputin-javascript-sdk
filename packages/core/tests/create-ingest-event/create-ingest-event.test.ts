@@ -169,6 +169,52 @@ describe('createIngestEvent', () => {
 		expect(event.message).toBe('bare string');
 	});
 
+	test('plain objects use .message instead of String(error)', () => {
+		const event = createIngestEvent({
+			error: { name: 'TypeError', message: 'Internal Error' },
+			frames: [],
+			resolution: 'none',
+			environment: 'production',
+			release: 'abcdef0',
+			origin: 'client',
+		});
+		expect(event.type).toBe('TypeError');
+		expect(event.message).toBe('Internal Error');
+	});
+
+	test('objects without .message still stringify', () => {
+		const event = createIngestEvent({
+			error: { type: 'error', status: 500 },
+			frames: [],
+			resolution: 'none',
+			environment: 'production',
+			release: 'abcdef0',
+			origin: 'client',
+		});
+		expect(event.message).toBe('[object Object]');
+	});
+
+	test('nested Kit error nodes and HttpError bodies expose .message', () => {
+		const node = createIngestEvent({
+			error: { type: 'error', error: { message: 'Internal Error' }, status: 500 },
+			frames: [],
+			resolution: 'none',
+			environment: 'production',
+			release: 'abcdef0',
+			origin: 'client',
+		});
+		expect(node.message).toBe('Internal Error');
+		const httpBody = createIngestEvent({
+			error: { status: 500, body: { message: 'Not Found' } },
+			frames: [],
+			resolution: 'none',
+			environment: 'production',
+			release: 'abcdef0',
+			origin: 'client',
+		});
+		expect(httpBody.message).toBe('Not Found');
+	});
+
 	test('omits empty request and includes error.code when present', () => {
 		const error = Object.assign(new Error('fail'), { code: 'ENOENT' });
 		const event = createIngestEvent({

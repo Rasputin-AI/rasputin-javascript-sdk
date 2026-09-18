@@ -11,6 +11,8 @@ export default defineConfig({
 		rasputin({
 			release: 'abcdef0',
 			environment: 'fixture',
+			projectApiKey: process.env.RASPUTIN_PROJECT_API_KEY,
+			apiUrl: process.env.RASPUTIN_API_URL,
 		}),
 		sveltekit(),
 	],

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RasputinBrowserClient } from '@rasputin-ai/browser';
-import type { HandleClientError, NavigationEvent } from '@sveltejs/kit';
+import { error, type HandleClientError, isHttpError, type NavigationEvent } from '@sveltejs/kit';
 import { rasputinClientHooks } from '../src/client/hooks';
 import type { RasputinSvelteKitClientOptions } from '../src/client/options';
 
@@ -105,6 +105,48 @@ describe('rasputinClientHooks', () => {
 		expect(inits).toBe(1);
 	});
 
+	test('handleError skips HttpError and plain objects from Kit', async () => {
+		const captured: unknown[] = [];
+		const hooks = rasputinClientHooks(
+			{
+				dsn: 'http://rdn_test@localhost/proj_test',
+				environment: 'test',
+				release: 'abcdef0',
+			},
+			{
+				createClient: () =>
+					stubClient((error) => {
+						captured.push(error);
+					}),
+			},
+		);
+		hooks.init();
+		try {
+			error(500, 'nope');
+		} catch (thrown) {
+			expect(isHttpError(thrown)).toBe(true);
+			await hooks.handleError({
+				error: thrown,
+				event: fakeEvent,
+				status: 500,
+				message: 'Internal Error',
+			});
+		}
+		await hooks.handleError({
+			error: { type: 'error', error: { message: 'Internal Error' }, status: 500 },
+			event: fakeEvent,
+			status: 500,
+			message: 'Internal Error',
+		});
+		await hooks.handleError({
+			error: { nested: true },
+			event: fakeEvent,
+			status: 500,
+			message: 'Internal Error',
+		});
+		expect(captured).toEqual([]);
+	});
+
 	test('handleError captures once then runs the user hook with the same input', async () => {
 		const captured: unknown[] = [];
 		const boom = new TypeError('client boom');
@@ -169,13 +211,33 @@ describe('rasputinClientHooks', () => {
 		expect(ran).toBe(1);
 	});
 
-	test('does not install browser global handlers unless asked', () => {
+	test('installs browser global handlers by default', () => {
 		let seen: RasputinSvelteKitClientOptions | undefined;
 		const hooks = rasputinClientHooks(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
 				environment: 'test',
 				release: 'abcdef0',
+			},
+			{
+				createClient: (options) => {
+					seen = options;
+					return stubClient();
+				},
+			},
+		);
+		hooks.init();
+		expect(seen?.installGlobalHandlers).toBe(true);
+	});
+
+	test('leaves browser global handlers off when asked', () => {
+		let seen: RasputinSvelteKitClientOptions | undefined;
+		const hooks = rasputinClientHooks(
+			{
+				dsn: 'http://rdn_test@localhost/proj_test',
+				environment: 'test',
+				release: 'abcdef0',
+				installGlobalHandlers: false,
 			},
 			{
 				createClient: (options) => {

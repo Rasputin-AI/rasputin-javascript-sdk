@@ -302,9 +302,6 @@ const classifyBody = (
 			useSyntheticLocation: decided.useSyntheticLocation,
 		};
 	}
-	if (isLiteralOnlyBody(node.body)) {
-		return { captureClass: 'skip', captureReason: 'literal-only return' };
-	}
 	if (isIdentityFunction(node)) {
 		return { captureClass: 'structure', captureReason: 'identity wrapper' };
 	}

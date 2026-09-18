@@ -64,6 +64,8 @@ export const instrumentClientModule = (
 			moduleIndex: identity.moduleIndex,
 			planIndex: identity.planIndex,
 		})),
+		instrumented.delta,
+		instrumented.sites,
 	);
 	let nextCode = instrumented.code;
 	if (includeRuntimeNames && instrumented.identities.length > 0) {
@@ -112,6 +114,7 @@ export const instrumentServerModule = (
 			moduleIndex: state.nextModuleIndex,
 			planIndex,
 		})),
+		transformed.delta,
 	);
 	state.nextModuleIndex += 1;
 	if (transformed.delta.functions.some((fn) => fn.skipReason === 'verification_failed')) {

@@ -1,6 +1,11 @@
 import { type RasputinBrowserClient, RasputinInit } from '@rasputin-ai/browser';
-import type { ClientInit, HandleClientError } from '@sveltejs/kit';
+import { type ClientInit, type HandleClientError, isHttpError } from '@sveltejs/kit';
 import type { RasputinSvelteKitClientOptions } from './options';
+
+const shouldCaptureClientError = (error: unknown): boolean => {
+	if (isHttpError(error)) return false;
+	return error instanceof Error || typeof error === 'string';
+};
 
 export type RasputinSvelteKitClientHooks = {
 	init: ClientInit;
@@ -40,7 +45,8 @@ export function rasputinClientHooks(
 			try {
 				client = createClient({
 					...clientOptions,
-					installGlobalHandlers: clientOptions.installGlobalHandlers ?? false,
+					// Event-handler throws never reach Kit handleError.
+					installGlobalHandlers: clientOptions.installGlobalHandlers ?? true,
 				});
 			} catch {
 				client = undefined;
@@ -49,7 +55,10 @@ export function rasputinClientHooks(
 		},
 		handleError: (input) => {
 			try {
-				client?.captureException(input.error);
+				// Kit serializes server failures as POJOs. Recapturing them is [object Object].
+				if (shouldCaptureClientError(input.error)) {
+					client?.captureException(input.error);
+				}
 			} catch {
 				// SDK must never throw into the host app.
 			}

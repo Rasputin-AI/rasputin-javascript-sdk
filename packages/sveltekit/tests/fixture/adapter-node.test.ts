@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -30,7 +30,22 @@ const mock = createServer((req, res) => {
 		} catch {
 			body = raw.toString('utf8');
 		}
-		ingest.push({ path: req.url ?? '', body });
+		const path = req.url ?? '';
+		ingest.push({ path, body });
+		if (path.includes('instrumentationManifest')) {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(
+				JSON.stringify({
+					payload: { verification: { status: 'unavailable', verified: 0, unresolved: [] } },
+				}),
+			);
+			return;
+		}
+		if (path.includes('browserArtifacts')) {
+			res.writeHead(201, { 'content-type': 'application/json' });
+			res.end(JSON.stringify({ ok: true, duplicate: false }));
+			return;
+		}
 		res.writeHead(200, { 'content-type': 'application/json' });
 		res.end('{"ok":true}');
 	});
@@ -52,26 +67,31 @@ const env = {
 	NODE_ENV: 'production',
 };
 
+const artifactsDir = join(fixtureDir, '.rasputin');
+rmSync(artifactsDir, { recursive: true, force: true });
+
 const buildStarted = performance.now();
-const built = Bun.spawnSync(['bunx', '--bun', 'vite', 'build'], {
+const built = Bun.spawn(['bunx', '--bun', 'vite', 'build'], {
 	cwd: fixtureDir,
 	env,
 	stderr: 'pipe',
 	stdout: 'pipe',
 });
+const buildExitCode = await built.exited;
 const buildMs = performance.now() - buildStarted;
-if (built.exitCode !== 0) {
-	throw new Error(`fixture build failed:\n${built.stderr.toString()}\n${built.stdout.toString()}`);
+const buildStderr = await new Response(built.stderr).text();
+const buildStdout = await new Response(built.stdout).text();
+if (buildExitCode !== 0) {
+	throw new Error(`fixture build failed:\n${buildStderr}\n${buildStdout}`);
 }
 const ingestAfterBuild = ingest.length;
 
 const clientDir = join(fixtureDir, 'build', 'client');
 const serverDir = join(fixtureDir, 'build', 'server');
-const artifactsDir = join(fixtureDir, '.rasputin');
 const clientFiles = readTreeText(clientDir);
 const serverFiles = readTreeText(serverDir);
-const artifactFiles = readTreeText(artifactsDir);
 const htmlFiles = clientFiles.filter((file) => file.path.endsWith('.html'));
+const buildUploads = ingest.slice(0, ingestAfterBuild);
 
 const appPort = 4179;
 const app = Bun.spawn(['node', 'build/index.js'], {
@@ -117,16 +137,33 @@ afterAll(async () => {
 
 describe('adapter-node fixture', () => {
 	test('serves client/server routes, keeps secrets out of client output, and isolates requests', async () => {
-		expect(ingestAfterBuild).toBe(0);
 		expect(existsSync(clientDir)).toBe(true);
 		expect(existsSync(serverDir)).toBe(true);
-		expect(existsSync(join(artifactsDir, 'artifacts.json'))).toBe(true);
-		expect(existsSync(join(artifactsDir, 'server', 'instrumentation-manifest.json'))).toBe(true);
 		const clientHits = forbiddenHits([...clientFiles, ...htmlFiles], forbidden);
 		expect(clientHits).toEqual([]);
+		expect(existsSync(join(artifactsDir, 'artifacts.json'))).toBe(false);
+		expect(existsSync(join(artifactsDir, 'server', 'instrumentation-manifest.json'))).toBe(false);
+		const browserUploads = buildUploads.filter((item) => item.path.includes('browserArtifacts'));
+		const manifestUploads = buildUploads.filter((item) =>
+			item.path.includes('instrumentationManifest'),
+		);
+		expect(browserUploads).toHaveLength(1);
+		expect(manifestUploads).toHaveLength(1);
+		expect(buildUploads.some((item) => item.path.includes('/ingest'))).toBe(false);
+		expect(buildUploads.some((item) => item.path.includes('/deploy'))).toBe(false);
+		expect(JSON.stringify(browserUploads[0]?.body)).not.toContain(secretKey);
+		expect(JSON.stringify(manifestUploads[0]?.body)).not.toContain(secretKey);
 		expect(
-			forbiddenHits(artifactFiles, [secretKey, privateSecret, 'PRIVATE_FIXTURE_SECRET']),
-		).toEqual([]);
+			JSON.stringify((browserUploads[0]?.body as { artifact?: unknown }).artifact),
+		).not.toContain('projectApiKey');
+		expect(forbiddenHits(serverFiles, [secretKey])).toEqual([]);
+		const clientArtifact = (browserUploads[0]?.body as { artifact?: { buildId?: string } })
+			.artifact;
+		expect(clientArtifact?.buildId).toMatch(/^b_/);
+		expect(
+			(manifestUploads[0]?.body as { manifest?: { schema_version?: number } }).manifest
+				?.schema_version,
+		).toBe(3);
 		const virtualIdentity = clientFiles.filter((file) =>
 			file.text.includes('__RASPUTIN_BUILD_ID__'),
 		);

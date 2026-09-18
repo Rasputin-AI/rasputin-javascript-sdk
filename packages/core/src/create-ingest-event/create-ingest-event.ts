@@ -10,6 +10,31 @@ import { truncateIngestMessage } from './truncate-ingest-message';
 
 export const MAX_STACK_FRAMES = 50;
 
+const messageFromObject = (error: object): string => {
+	if ('message' in error && typeof error.message === 'string' && error.message) {
+		return error.message;
+	}
+	if (
+		'error' in error &&
+		error.error !== null &&
+		typeof error.error === 'object' &&
+		'message' in error.error &&
+		typeof error.error.message === 'string'
+	) {
+		return error.error.message;
+	}
+	if (
+		'body' in error &&
+		error.body !== null &&
+		typeof error.body === 'object' &&
+		'message' in error.body &&
+		typeof error.body.message === 'string'
+	) {
+		return error.body.message;
+	}
+	return '';
+};
+
 const errorFields = (error: unknown): { type: string; message: string; code?: string | null } => {
 	if (error instanceof Error) {
 		const code =
@@ -25,6 +50,15 @@ const errorFields = (error: unknown): { type: string; message: string; code?: st
 
 	if (typeof error === 'string') {
 		return { type: 'string', message: error };
+	}
+
+	if (error !== null && typeof error === 'object') {
+		const message = messageFromObject(error);
+		if (message) {
+			const type =
+				'name' in error && typeof error.name === 'string' && error.name ? error.name : 'Error';
+			return { type, message };
+		}
 	}
 
 	return { type: 'Error', message: String(error) };

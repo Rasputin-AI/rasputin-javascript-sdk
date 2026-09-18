@@ -5,7 +5,6 @@
  * the deployment runtime.
  */
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { svelteClientPolicy } from '../compiler/client-policy';
 import { decideSvelteSsrFunction, recognizeSvelteSsrModule } from '../compiler/ssr-policy';
@@ -17,10 +16,15 @@ import {
 	isCompiledSveltePath,
 	isServerOnlyPath,
 } from './module-kind';
-import { persistClientArtifacts, persistServerManifest } from './persist-artifacts';
 import { isRasputinSdkPath, normalizeModulePath } from './rasputin-sdk-path';
 import { createTargetState, forgetModule, type TargetState } from './target-state';
 import { instrumentClientModule, instrumentServerModule } from './transform-module';
+import {
+	snapshotClientBuildArtifact,
+	snapshotServerInstrumentationManifest,
+	uploadClientBuildArtifact,
+	uploadServerBuildManifest,
+} from './upload-build-artifacts';
 import {
 	BUILD_IDENTITIES_MARKER,
 	BUILD_STATS_MARKER,
@@ -32,9 +36,11 @@ import {
 
 export type RasputinSvelteKitViteOptions = {
 	enabled?: boolean;
-	artifactsDir?: string;
 	onlyIfPathIncludes?: string[];
 	release: string;
+	/** Secret project API key used to upload build artifacts. Never injected into the browser. */
+	projectApiKey?: string;
+	apiUrl?: string;
 	environment?: string;
 	buildId?: string;
 	serverBuildId?: string;
@@ -65,12 +71,6 @@ const incomingMapOf = (pluginThis: unknown): unknown => {
 	}
 };
 
-const isArtifactsPath = (filePath: string, directory: string) => {
-	const file = filePath.replaceAll('\\', '/');
-	const root = directory.replaceAll('\\', '/');
-	return file === root || file.startsWith(`${root}/`);
-};
-
 export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 	if (options.enabled === false) return [];
 	const release = options.release.trim();
@@ -91,7 +91,6 @@ export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 		return undefined;
 	};
 
-	let artifactsDir = options.artifactsDir;
 	let command: 'build' | 'serve' | 'unknown' = 'unknown';
 	let configSsr: boolean | undefined;
 	let includeRuntimeNames = options.includeRuntimeNames ?? true;
@@ -114,15 +113,11 @@ export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 			return { build: { sourcemap: 'hidden' } };
 		},
 		configResolved(config) {
-			artifactsDir = options.artifactsDir ?? resolve(config.root, '.rasputin');
 			command =
 				config.command === 'serve' || config.command === 'build' ? config.command : 'unknown';
 			configSsr = typeof config.build?.ssr === 'boolean' ? config.build.ssr : undefined;
 			includeRuntimeNames =
 				options.includeRuntimeNames ?? (config.command !== 'build' || config.mode !== 'production');
-		},
-		configureServer(vite) {
-			if (artifactsDir) vite.watcher?.unwatch?.(artifactsDir);
 		},
 		resolveId(id) {
 			if (isVirtualIdentityId(id)) return RESOLVED_VIRTUAL_IDENTITY_ID;
@@ -170,16 +165,22 @@ export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 				return undefined;
 			}
 		},
-		generateBundle(_output, bundle) {
+		async generateBundle(_output, bundle) {
 			const target = identify(this);
 			if (target === 'unknown') return;
 			if (target === 'ssr') {
-				if (command !== 'serve' && artifactsDir) {
-					try {
-						persistServerManifest(artifactsDir, server, release);
-					} catch {
-						// Artifact I/O must not fail the application build.
-					}
+				if (command !== 'build') return;
+				try {
+					await uploadServerBuildManifest({
+						manifest: snapshotServerInstrumentationManifest(server),
+						release,
+						projectApiKey: options.projectApiKey,
+						apiUrl: options.apiUrl,
+					});
+				} catch {
+					console.warn(
+						'[rasputin] instrumentation manifest upload failed; the build still succeeded',
+					);
 				}
 				return;
 			}
@@ -207,20 +208,23 @@ export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 				item.code = `${item.code.replace(/\n?$/, '\n')}//# debugId=${debugId}\n`;
 				if (!keepPublicMaps) {
 					item.code = item.code.replace(/\n\/\/# sourceMappingURL=[^\n]+/g, '\n');
-					item.map = null;
 				}
 				debugImages.push({ debugId, fileName: item.fileName, map: item.map ?? null });
+				if (!keepPublicMaps) item.map = null;
 			}
-			if (command !== 'serve' && artifactsDir) {
-				try {
-					persistClientArtifacts(artifactsDir, client, release, debugImages);
-				} catch {
-					// Artifact I/O must not fail the application build.
-				}
+			if (command !== 'build') return;
+			try {
+				await uploadClientBuildArtifact({
+					artifacts: snapshotClientBuildArtifact(client, debugImages),
+					release,
+					projectApiKey: options.projectApiKey,
+					apiUrl: options.apiUrl,
+				});
+			} catch {
+				console.warn('[rasputin] artifact upload failed; the build still succeeded');
 			}
 		},
 		handleHotUpdate(ctx) {
-			if (artifactsDir && isArtifactsPath(ctx.file, artifactsDir)) return [];
 			const filePath = normalizeModulePath(ctx.file);
 			if (filePath) {
 				forgetModule(client, filePath);

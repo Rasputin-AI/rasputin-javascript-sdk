@@ -22,6 +22,12 @@ const typedObjectEntries = (value) =>
 const hold = (value) => value;
 const always = () => true;
 const empty = () => {};
+const dummyFunctionNumberTwo = () => {
+  return 10000
+};
+const dummyFunctionNumberThree = () => {
+  return 18
+};
 export const presentReplayValue = (value) => {
   if (!isRecord(value)) return { status: 'known' };
   const entries = typedObjectEntries(value);
@@ -47,12 +53,20 @@ export const presentReplayValue = (value) => {
 			captureReason: 'identity wrapper',
 		});
 		expect(classified.always).toEqual({
-			captureClass: 'skip',
-			captureReason: 'literal-only return',
+			captureClass: 'full',
+			captureReason: 'application function',
 		});
 		expect(classified.empty).toEqual({
-			captureClass: 'skip',
-			captureReason: 'literal-only return',
+			captureClass: 'full',
+			captureReason: 'application function',
+		});
+		expect(classified.dummyFunctionNumberTwo).toEqual({
+			captureClass: 'full',
+			captureReason: 'application function',
+		});
+		expect(classified.dummyFunctionNumberThree).toEqual({
+			captureClass: 'full',
+			captureReason: 'application function',
 		});
 		expect(classified.presentReplayValue).toEqual({
 			captureClass: 'full',
