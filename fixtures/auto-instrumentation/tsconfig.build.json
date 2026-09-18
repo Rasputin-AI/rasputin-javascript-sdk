@@ -10,7 +10,7 @@
 		// Same physical Elysia as @rasputin-ai/elysia.
 		// A second copy makes .use(plugin) fail to typecheck.
 		"paths": {
-			"elysia": ["../../elysia/node_modules/elysia"]
+			"elysia": ["../../packages/elysia/node_modules/elysia"]
 		},
 		"rootDir": "./src",
 		"sourceMap": true,

@@ -127,6 +127,12 @@ export function start() {
 		const instrumented = instrumentSvelteClient(compiledModule, 'probe.svelte.ts');
 		expect(instrumented.code).toContain('__rasputinR(');
 		expect(instrumented.code).toContain('__rasputinReg(');
+		expect(
+			instrumented.classifications.some((item) => item.captureClass === 'reactive-sparse'),
+		).toBe(true);
+		expect(instrumented.sites.some((site) => site.sourceText === 'cart.total')).toBe(true);
+		expect(instrumented.sites.some((site) => site.sourceText === 'discount.amount')).toBe(true);
+		expect(instrumented.code).not.toMatch(/__rasputinP\(\$\.(?:proxy|derived|user_effect)/);
 		const hook = rasputin(required)[1]?.transform;
 		expect(hook && typeof hook === 'object' && hook.order === 'post').toBe(true);
 		const result = callPluginHook(

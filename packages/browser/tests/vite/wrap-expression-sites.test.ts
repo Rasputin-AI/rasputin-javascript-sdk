@@ -33,21 +33,9 @@ const failOnStaleProject = (heldProject) => {
 		expect(wrapped.code.match(/input\.email/g)?.length).toBe(1);
 	});
 
-	test('wraps reactive-sparse arrow-body reads without wrapping ordinary arrows', () => {
+	test('does not wrap ordinary arrow-body property reads', () => {
 		const source = `const total = () => cart.total + discount.amount;\n`;
-		const ordinary = wrapExpressionSites(source, 'derived.ts');
-		expect(ordinary.sites).toEqual([]);
-		const classifications = classifyFunctions(
-			`import * as $ from 'svelte/internal/client';\nconst total = $.derived(() => cart.total + discount.amount);\n`,
-			'Cart.svelte',
-		);
-		const wrapped = wrapExpressionSites(
-			`import * as $ from 'svelte/internal/client';\nconst total = $.derived(() => cart.total + discount.amount);\n`,
-			'Cart.svelte',
-			{ classifications },
-		);
-		expect(wrapped.sites.some((site) => site.sourceText === 'cart.total')).toBe(true);
-		expect(wrapped.sites.some((site) => site.sourceText === 'discount.amount')).toBe(true);
+		expect(wrapExpressionSites(source, 'derived.ts').sites).toEqual([]);
 	});
 
 	test('does not wrap assignment-pattern targets or computed keys', () => {
