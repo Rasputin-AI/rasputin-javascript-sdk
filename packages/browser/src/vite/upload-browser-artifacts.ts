@@ -1,3 +1,4 @@
+import { encodeJsonRequestBody } from '@rasputin-ai/core';
 import { contentHash, type LocalArtifacts } from './artifacts';
 
 const DEFAULT_API_URL = 'https://api.rasputinai.dev';
@@ -17,19 +18,22 @@ export const uploadBrowserArtifacts = async (input: {
 		'',
 	);
 	try {
+		const { body, gzip } = encodeJsonRequestBody({
+			buildId: input.artifacts.buildId,
+			release: input.release,
+			contentHash: contentHash(input.artifacts),
+			artifact: input.artifacts,
+			...(input.replace === true ? { replace: true } : {}),
+		});
+
 		const response = await fetch(`${apiUrl}/browserArtifacts`, {
 			method: 'POST',
 			headers: {
 				authorization: `Bearer ${key}`,
 				'content-type': 'application/json',
+				...(gzip ? { 'content-encoding': 'gzip' } : {}),
 			},
-			body: JSON.stringify({
-				buildId: input.artifacts.buildId,
-				release: input.release,
-				contentHash: contentHash(input.artifacts),
-				artifact: input.artifacts,
-				...(input.replace === true ? { replace: true } : {}),
-			}),
+			body,
 		});
 		if (response.status === 409) return 'conflict';
 		if (response.status === 200 || response.status === 201) {

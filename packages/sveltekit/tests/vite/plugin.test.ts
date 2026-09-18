@@ -205,7 +205,13 @@ describe('rasputin sveltekit vite coordinator', () => {
 			})[0];
 			if (!plugin) throw new Error('missing plugin');
 			callPluginHook(plugin.configResolved, productionConfig);
-			const map = { version: 3, file: 'app.js', sources: ['src/app.ts'], mappings: 'AAAA' };
+			const map = {
+				version: 3,
+				file: 'app.js',
+				sources: ['src/app.ts'],
+				sourcesContent: ['export const x = 1\n'],
+				mappings: 'AAAA',
+			};
 			const bundle = {
 				'app.js': {
 					type: 'chunk',
@@ -229,7 +235,12 @@ describe('rasputin sveltekit vite coordinator', () => {
 			expect(artifact.debugImages?.[0]).toEqual({
 				debugId: expect.any(String),
 				fileName: '_app/immutable/chunks/Cr209Vc3.js',
-				map,
+				map: {
+					version: 3,
+					file: 'app.js',
+					sources: ['src/app.ts'],
+					mappings: 'AAAA',
+				},
 			});
 		} finally {
 			recorded.restore();

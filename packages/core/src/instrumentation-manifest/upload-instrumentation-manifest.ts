@@ -1,3 +1,4 @@
+import { encodeJsonRequestBody } from '../transport/encode-json-request-body';
 import { defaultIngestFetch } from '../transport/node-http-fetch';
 import type { TransportFetch } from '../transport/transport-types';
 import type {
@@ -26,21 +27,23 @@ export const uploadInstrumentationManifest = async (
 	const fetchFn = options.fetch ?? defaultIngestFetch();
 
 	try {
+		const encoded = encodeJsonRequestBody({ release, manifest: options.manifest });
 		const response = await fetchFn(options.url, {
 			method: 'POST',
 			headers: {
 				Authorization: `Bearer ${options.projectApiKey}`,
 				'Content-Type': 'application/json',
 				Accept: 'application/json',
+				...(encoded.gzip ? { 'Content-Encoding': 'gzip' } : {}),
 			},
-			body: JSON.stringify({ release, manifest: options.manifest }),
+			body: encoded.body,
 			...(options.signal ? { signal: options.signal } : {}),
 		});
 		if (!response.ok) return { ok: false };
-		const body = (await response.json()) as {
+		const payload = (await response.json()) as {
 			payload?: { verification?: SourceVerification };
 		};
-		const verification = body.payload?.verification;
+		const verification = payload.payload?.verification;
 		return verification ? { ok: true, verification } : { ok: false };
 	} catch {
 		return { ok: false };

@@ -2,9 +2,9 @@
  * Posts one ingest batch with gzip, retries, and abort. Isolated from the queue so tests can cover
  * HTTP failure kinds without standing up the full transport lifecycle.
  */
-import { gzipSync } from 'node:zlib';
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
+import { encodeJsonRequestBody } from './encode-json-request-body';
 import type { TransportFetch } from './transport-types';
 
 type SendBatchOptions = {
@@ -147,24 +147,13 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 	};
 
 	const requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
-	const json = JSON.stringify(payload);
-	const jsonBytes = Buffer.byteLength(json, 'utf8');
-
+	const { body, gzip } = encodeJsonRequestBody(payload, options.gzipThresholdBytes);
 	const headers: Record<string, string> = {
 		Authorization: `Bearer ${options.projectApiKey}`,
 		'Content-Type': 'application/json',
 		Accept: 'application/json',
 	};
-
-	let body: string | Uint8Array<ArrayBuffer> = json;
-	if (jsonBytes >= options.gzipThresholdBytes) {
-		const compressed = gzipSync(json);
-		// Fresh ArrayBuffer-backed view — satisfies fetch's BodyInit (not ArrayBufferLike from Buffer).
-		const bytes = new Uint8Array(compressed.byteLength);
-		bytes.set(compressed);
-		body = bytes;
-		headers['Content-Encoding'] = 'gzip';
-	}
+	if (gzip) headers['Content-Encoding'] = 'gzip';
 
 	for (let attempt = 0; attempt <= options.maxRetries; attempt++) {
 		if (options.signal?.aborted) return result('failed', 'aborted');

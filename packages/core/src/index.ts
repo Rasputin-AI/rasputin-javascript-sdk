@@ -101,6 +101,7 @@ export type {
 	SuppressionDecideResult,
 } from './suppression/suppression-types';
 export { createTransport } from './transport/create-transport';
+export { encodeJsonRequestBody } from './transport/encode-json-request-body';
 export type {
 	CreateTransportOptions,
 	Transport,

@@ -189,7 +189,13 @@ describe('rasputin vite plugin', () => {
 				type: 'chunk' as const,
 				fileName: 'assets/app.js',
 				code: 'function x(){}',
-				map: { version: 3, file: 'app.js', sources: ['src/app.ts'], mappings: 'AAAA' },
+				map: {
+					version: 3,
+					file: 'app.js',
+					sources: ['src/app.ts'],
+					sourcesContent: ['export const x = 1\n'],
+					mappings: 'AAAA',
+				},
 			},
 			'assets/app.js.map': {
 				type: 'asset' as const,

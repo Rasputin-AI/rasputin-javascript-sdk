@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+	encodeJsonRequestBody,
 	INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
 	type InstrumentationManifestContent,
 	resolveEndpointUrls,
@@ -76,6 +77,16 @@ const captureClassOf = (value: string | undefined): CaptureClass =>
 
 const nullableCount = (value: number | null | undefined): number | null =>
 	typeof value === 'number' && value > 0 ? value : null;
+
+// Remapping only needs mappings, sources, and names. sourcesContent is the
+// original files and is what made a production upload OOM the API.
+const omitSourceMapSourcesContent = (map: unknown): unknown => {
+	if (!map || typeof map !== 'object' || Array.isArray(map)) return map;
+	if (!('sourcesContent' in map)) return map;
+	const next = { ...map };
+	Reflect.deleteProperty(next, 'sourcesContent');
+	return next;
+};
 
 const packageNameOf = (plan: readonly unknown[]): string | null => {
 	const value = plan[2];
@@ -187,7 +198,10 @@ export const snapshotClientBuildArtifact = (
 		destructures,
 		expressionSites,
 		classification,
-		debugImages,
+		debugImages: debugImages.map((image) => ({
+			...image,
+			map: omitSourceMapSourcesContent(image.map),
+		})),
 		verificationFailed: [...state.verificationFailed],
 	};
 };
@@ -308,18 +322,21 @@ export const uploadClientBuildArtifact = async (input: {
 		'',
 	);
 	try {
+		const { body, gzip } = encodeJsonRequestBody({
+			buildId: input.artifacts.buildId,
+			release: input.release,
+			contentHash: contentHash(input.artifacts),
+			artifact: input.artifacts,
+		});
+
 		const response = await fetch(`${apiUrl}/browserArtifacts`, {
 			method: 'POST',
 			headers: {
 				authorization: `Bearer ${key}`,
 				'content-type': 'application/json',
+				...(gzip ? { 'content-encoding': 'gzip' } : {}),
 			},
-			body: JSON.stringify({
-				buildId: input.artifacts.buildId,
-				release: input.release,
-				contentHash: contentHash(input.artifacts),
-				artifact: input.artifacts,
-			}),
+			body,
 		});
 		if (response.status === 409) return 'conflict';
 		if (response.status === 200 || response.status === 201) {

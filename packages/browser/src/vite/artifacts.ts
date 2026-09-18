@@ -121,6 +121,16 @@ export const contentDebugId = (source: string): string => {
 export const contentHash = (value: unknown): string =>
 	createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+// Remapping only needs mappings, sources, and names. sourcesContent is the
+// original files and is what made a production upload OOM the API.
+export const omitSourceMapSourcesContent = (map: unknown): unknown => {
+	if (!map || typeof map !== 'object' || Array.isArray(map)) return map;
+	if (!('sourcesContent' in map)) return map;
+	const next = { ...map };
+	Reflect.deleteProperty(next, 'sourcesContent');
+	return next;
+};
+
 export const summarizeClassification = (
 	functions: ManifestFunction[],
 	expressionSites: ExpressionSite[],

@@ -29,6 +29,7 @@ import {
 	contentDebugId,
 	type LocalArtifacts,
 	type ManifestFunction,
+	omitSourceMapSourcesContent,
 	type ProvenanceBuildStats,
 	summarizeClassification,
 	writeLocalArtifacts,
@@ -322,7 +323,10 @@ export const rasputin = (options: RasputinViteOptions): Plugin[] => {
 			destructures: [...destructures.values()],
 			expressionSites: sites,
 			classification: summarizeClassification(manifestFunctions, sites),
-			debugImages,
+			debugImages: debugImages.map((image) => ({
+				...image,
+				map: omitSourceMapSourcesContent(image.map),
+			})),
 			verificationFailed: [...verificationFailed],
 			provenance: { ...provenanceStats },
 		};

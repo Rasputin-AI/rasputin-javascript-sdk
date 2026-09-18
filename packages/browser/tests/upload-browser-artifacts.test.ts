@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { gunzipSync } from 'node:zlib';
 import type { LocalArtifacts } from '../src/vite/artifacts.ts';
 import { uploadBrowserArtifacts } from '../src/vite/upload-browser-artifacts.ts';
 
@@ -97,6 +98,45 @@ describe('uploadBrowserArtifacts', () => {
 					release: RELEASE,
 					replace: true,
 				}),
+			]);
+		} finally {
+			globalThis.fetch = previousFetch;
+		}
+	});
+
+	test('gzips artifacts above the JSON threshold', async () => {
+		const calls: Array<{ encoding: string | null; body: unknown }> = [];
+		const previousFetch = globalThis.fetch;
+		globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+			const encoding = new Headers(init?.headers).get('content-encoding');
+			const raw = init?.body;
+			const bytes = raw instanceof Uint8Array ? raw : Buffer.from(String(raw ?? ''));
+			calls.push({
+				encoding,
+				body: JSON.parse(
+					encoding === 'gzip' ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8'),
+				),
+			});
+			return Response.json({ ok: true }, { status: 201 });
+		}) as typeof fetch;
+		try {
+			const large: LocalArtifacts = {
+				...artifacts,
+				verificationFailed: [`pad-${'x'.repeat(12_000)}`],
+			};
+			expect(
+				await uploadBrowserArtifacts({
+					artifacts: large,
+					release: RELEASE,
+					projectApiKey: 'rp_secret',
+					apiUrl: 'https://api.rasputinai.dev',
+				}),
+			).toBe('uploaded');
+			expect(calls).toEqual([
+				{
+					encoding: 'gzip',
+					body: expect.objectContaining({ buildId: 'b_test_compile', release: RELEASE }),
+				},
 			]);
 		} finally {
 			globalThis.fetch = previousFetch;

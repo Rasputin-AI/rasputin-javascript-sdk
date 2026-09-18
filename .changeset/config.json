@@ -3,7 +3,13 @@
 	"changelog": "@changesets/cli/changelog",
 	"commit": false,
 	"fixed": [
-		["@rasputin-ai/core", "@rasputin-ai/node", "@rasputin-ai/elysia", "@rasputin-ai/browser"]
+		[
+			"@rasputin-ai/core",
+			"@rasputin-ai/node",
+			"@rasputin-ai/elysia",
+			"@rasputin-ai/browser",
+			"@rasputin-ai/sveltekit"
+		]
 	],
 	"access": "public",
 	"baseBranch": "main",
