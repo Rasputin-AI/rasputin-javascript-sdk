@@ -51,7 +51,7 @@ let packDir = '';
 let packedSveltekit: string[] = [];
 
 beforeAll(async () => {
-	await $`bun ${join(sdkRoot, 'scripts/build-package.ts')} ${sveltekitDir}`;
+	await $`bun ${join(sdkRoot, 'scripts/build-packages.ts')}`;
 	packDir = mkdtempSync(join(tmpdir(), 'rasputin-sveltekit-pack-'));
 	workDir = mkdtempSync(join(tmpdir(), 'rasputin-sveltekit-smoke-'));
 	jsOnlyDir = mkdtempSync(join(tmpdir(), 'rasputin-sveltekit-js-only-'));

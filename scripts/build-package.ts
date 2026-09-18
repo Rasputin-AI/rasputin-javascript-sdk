@@ -31,6 +31,10 @@ if (
 		join(sdkRoot, 'packages/instrumentation'),
 	);
 }
+if (pkg.name === '@rasputin-ai/sveltekit') {
+	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'packages/node'));
+	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'packages/browser'));
+}
 rmSync(join(packageDir, 'dist'), { recursive: true, force: true });
 await $`bun ${typescriptBin} -p ${join(packageDir, 'tsconfig.build.json')}`;
 
