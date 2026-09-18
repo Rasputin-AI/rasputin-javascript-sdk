@@ -1,5 +1,18 @@
 # @rasputin-ai/elysia
 
+## 0.7.0
+
+### Minor Changes
+
+- d1d6a88: Attach runtime evidence only from an opaque failure observation minted at a trusted boundary. Bare `captureException(error)` still reports the exception, but no longer attaches ambient ALS execution state. `scope.associateError` is replaced by `scope.observeError`. Successful executions discard evidence permanently, caught instrumented throws no longer consume the retained-error budget, and SvelteKit Request fallback stays unique-or-fail-closed.
+
+### Patch Changes
+
+- Updated dependencies [d1d6a88]
+- Updated dependencies [6981aa9]
+  - @rasputin-ai/core@0.7.0
+  - @rasputin-ai/node@0.7.0
+
 ## 0.6.2
 
 ### Patch Changes
