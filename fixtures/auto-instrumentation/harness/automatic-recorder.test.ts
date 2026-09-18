@@ -119,12 +119,11 @@ const scenarios: Scenario[] = [
 	},
 ];
 
-const decodeIngest = async (request: Request): Promise<IngestBody> => {
-	if (request.headers.get('content-encoding') !== 'gzip') {
-		return (await request.json()) as IngestBody;
-	}
-	const compressed = new Uint8Array(await request.arrayBuffer());
-	return JSON.parse(Bun.gunzipSync(compressed).toString()) as IngestBody;
+const decodeJson = async <T>(request: Request): Promise<T> => {
+	const raw = new Uint8Array(await request.arrayBuffer());
+	const gzipped = raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b;
+	const bytes = gzipped ? Bun.gunzipSync(raw) : raw;
+	return JSON.parse(new TextDecoder().decode(bytes)) as T;
 };
 
 type NpmPackResult = { filename: string };
@@ -277,7 +276,7 @@ beforeAll(async () => {
 		async fetch(request) {
 			const url = new URL(request.url);
 			if (url.pathname === '/ingest') {
-				const body = await decodeIngest(request);
+				const body = await decodeJson<IngestBody>(request);
 				received.push(body);
 				return Response.json({ ok: true, received: body.events.length, results: [] });
 			}
@@ -286,7 +285,7 @@ beforeAll(async () => {
 				return Response.json({ ok: true });
 			}
 			if (url.pathname === '/instrumentationManifest') {
-				manifests.push((await request.json()) as ManifestUpload);
+				manifests.push(await decodeJson<ManifestUpload>(request));
 				return Response.json({ ok: true });
 			}
 			return new Response('not found', { status: 404 });

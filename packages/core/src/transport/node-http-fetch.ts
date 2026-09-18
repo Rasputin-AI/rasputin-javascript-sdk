@@ -16,8 +16,16 @@ const writeBody = (req: http.ClientRequest, body: RequestInit['body']) => {
 		req.end();
 		return;
 	}
-	if (typeof body === 'string' || body instanceof Uint8Array) {
+	if (typeof body === 'string') {
 		req.end(body);
+		return;
+	}
+	if (ArrayBuffer.isView(body)) {
+		req.end(Buffer.from(body.buffer, body.byteOffset, body.byteLength));
+		return;
+	}
+	if (body instanceof ArrayBuffer) {
+		req.end(Buffer.from(body));
 		return;
 	}
 	req.end();
