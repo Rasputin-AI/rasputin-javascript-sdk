@@ -1,64 +1,23 @@
 import { describe, expect, test } from 'bun:test';
+import { RASPUTIN_REDACTED } from '@rasputin-ai/core';
 import { safeSerialize } from '../../src/execution-recorder/safe-serialize';
 
 const SENSITIVE_KEYS = [
 	'password',
 	'passwd',
-	'accessToken',
-	'access_token',
-	'refreshToken',
-	'sessionToken',
-	'apiKey',
-	'api_key',
-	'x-api-key',
-	'authorization',
-	'cookie',
-	'set-cookie',
-	'clientSecret',
-	'credential',
-	'privateKey',
-	'AWS_SECRET_ACCESS_KEY',
-	'DB_PASSWORD_HASH',
-	'password2',
 	'pwd',
 	'passphrase',
-	'jwt',
-	'bearer',
-	'otp',
-	'totp',
-	'pin',
-	'mfaCode',
-	'sessionId',
-	'sid',
-	'DATABASE_URL',
-	'databaseUrl',
-	'connectionString',
-	'dsn',
-	'mongoUri',
-	'redisUrl',
-	'privkey',
-	'pem',
-	'signingKey',
-	'encryptionKey',
-	'cvv',
-	'cardNumber',
-	'ssn',
+	'password2',
+	'cookie',
 	'cookies',
+	'set-cookie',
 	'signedCookies',
+	'secret',
 	'secrets',
-	'MONGODB_URI',
-	'mongoUrl',
-	'redisUri',
-	'POSTGRES_URL',
-	'DATABASE_URI',
-	'masterKey',
-	'serviceRoleKey',
-	'STRIPE_KEY',
-	'cvc',
-	'securityCode',
-	'twoFactorCode',
-	'rawHeaders',
+	'clientSecret',
+	'authorization',
 	'proxy-authorization',
+	'bearer',
 ];
 
 describe('redaction corpus', () => {
@@ -70,7 +29,7 @@ describe('redaction corpus', () => {
 		}
 		let passwordReads = 0;
 		const exploding = {};
-		Object.defineProperty(exploding, 'accessToken', {
+		Object.defineProperty(exploding, 'password', {
 			enumerable: true,
 			get() {
 				passwordReads += 1;
@@ -78,30 +37,33 @@ describe('redaction corpus', () => {
 			},
 		});
 		const serialized = safeSerialize({
-			nested: { refreshToken: 'secret-refresh', ok: true },
+			nested: { password: 'secret-password', refreshToken: 'secret-refresh', ok: true },
 			map: new Map([
-				['x-api-key', 'secret-header'],
+				['cookie', 'secret-header'],
+				['x-api-key', 'visible-header'],
 				['user', 'ada'],
 			]),
 			instance: new Credentials(),
 			exploding,
 		}) as {
-			nested: { refreshToken: string; ok: boolean };
+			nested: { password: string; refreshToken: string; ok: boolean };
 			map: { entries: unknown[] };
 			instance: { password: string; apiKey: string; id: number };
-			exploding: { accessToken: string };
+			exploding: { password: string };
 		};
 
-		expect(serialized.nested.refreshToken).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.nested.password).toBe(RASPUTIN_REDACTED);
+		expect(serialized.nested.refreshToken).toBe('secret-refresh');
 		expect(serialized.nested.ok).toBe(true);
-		expect(serialized.map.entries).toContainEqual(['x-api-key', '[RASPUTIN_REDACTED]']);
+		expect(serialized.map.entries).toContainEqual(['cookie', RASPUTIN_REDACTED]);
+		expect(serialized.map.entries).toContainEqual(['x-api-key', 'visible-header']);
 		expect(serialized.map.entries).toContainEqual(['user', 'ada']);
-		expect(serialized.instance.password).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.instance.apiKey).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.instance.password).toBe(RASPUTIN_REDACTED);
+		expect(serialized.instance.apiKey).toBe('secret-api-key');
 		expect(serialized.instance.id).toBe(7);
-		expect(serialized.exploding.accessToken).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.exploding.password).toBe(RASPUTIN_REDACTED);
 		expect(passwordReads).toBe(0);
-		expect(JSON.stringify(serialized)).not.toContain('secret-');
+		expect(JSON.stringify(serialized)).not.toContain('secret-password');
 		expect(JSON.stringify(serialized)).not.toContain('must-not-read');
 	});
 
@@ -132,12 +94,12 @@ describe('redaction corpus', () => {
 			note: string;
 		};
 		expect(serialized.url).toBe(
-			'postgres://[RASPUTIN_REDACTED]@db.internal:5432/app?sslmode=require',
+			`postgres://${RASPUTIN_REDACTED}@db.internal:5432/app?sslmode=require`,
 		);
-		expect(serialized.href).toBe('https://[RASPUTIN_REDACTED]@example.com/path?q=ok');
-		expect(serialized.uri).toBe('redis://[RASPUTIN_REDACTED]@cache.internal:6379/0');
-		expect(serialized.connectionUri).toBe('postgres://[RASPUTIN_REDACTED]@db.internal/app');
-		expect(serialized.connectionUrl).toBe('https://[RASPUTIN_REDACTED]@api.example.com/v1');
+		expect(serialized.href).toBe(`https://${RASPUTIN_REDACTED}@example.com/path?q=ok`);
+		expect(serialized.uri).toBe(`redis://${RASPUTIN_REDACTED}@cache.internal:6379/0`);
+		expect(serialized.connectionUri).toBe(`postgres://${RASPUTIN_REDACTED}@db.internal/app`);
+		expect(serialized.connectionUrl).toBe(`https://${RASPUTIN_REDACTED}@api.example.com/v1`);
 		expect(serialized.comment).toContain('hunter2');
 		expect(serialized.note).toContain('hunter2');
 		expect(serialized.url).not.toContain('hunter2');
@@ -153,13 +115,14 @@ describe('redaction corpus', () => {
 			connectionUri: 'postgres://app:hunter2@db.internal/app?password=SECRET_DB',
 		}) as { url: string; connectionUri: string };
 		expect(serialized.url).toBe(
-			'https://[RASPUTIN_REDACTED]@example.com/login?token=[RASPUTIN_REDACTED]&q=hello',
+			`https://${RASPUTIN_REDACTED}@example.com/login?token=SECRET_TOKEN&q=hello`,
 		);
 		expect(serialized.connectionUri).toBe(
-			'postgres://[RASPUTIN_REDACTED]@db.internal/app?password=[RASPUTIN_REDACTED]',
+			`postgres://${RASPUTIN_REDACTED}@db.internal/app?password=${RASPUTIN_REDACTED}`,
 		);
 		expect(JSON.stringify(serialized)).not.toContain('hunter2');
-		expect(JSON.stringify(serialized)).not.toContain('SECRET_');
+		expect(JSON.stringify(serialized)).not.toContain('SECRET_DB');
+		expect(JSON.stringify(serialized)).toContain('SECRET_TOKEN');
 	});
 
 	test('does not invent userinfo redaction on ordinary URLs or non-URL fields', () => {
@@ -191,13 +154,15 @@ describe('redaction corpus', () => {
 			REDIS_URL: 'redis://x',
 			password2: 'pw',
 			TOKEN2: 'tok',
-		}) as Record<string, string>;
-		expect(serialized.session_id).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.card_number).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.mongoUri).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.REDIS_URL).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.password2).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.TOKEN2).toBe('[RASPUTIN_REDACTED]');
+			isTokenExpired: false,
+		}) as Record<string, unknown>;
+		expect(serialized.session_id).toBe('sess');
+		expect(serialized.card_number).toBe('4111');
+		expect(serialized.mongoUri).toBe('mongodb://x');
+		expect(serialized.REDIS_URL).toBe('redis://x');
+		expect(serialized.password2).toBe(RASPUTIN_REDACTED);
+		expect(serialized.TOKEN2).toBe('tok');
+		expect(serialized.isTokenExpired).toBe(false);
 	});
 
 	test('custom redactKeys fold like the default policy', () => {
@@ -205,8 +170,8 @@ describe('redaction corpus', () => {
 			{ customerEmail: 'a@b.c', customerEmail2: 'c@d.e', displayName: 'Ada' },
 			{ redactKeys: ['customerEmail'] },
 		) as Record<string, string>;
-		expect(serialized.customerEmail).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.customerEmail2).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.customerEmail).toBe(RASPUTIN_REDACTED);
+		expect(serialized.customerEmail2).toBe(RASPUTIN_REDACTED);
 		expect(serialized.displayName).toBe('Ada');
 	});
 
@@ -222,11 +187,11 @@ describe('redaction corpus', () => {
 			],
 			rawHeaders: ['authorization', 'Bearer SECRET-BEARER-TOKEN'],
 		}) as { pairs: unknown[]; rawHeaders: unknown };
-		expect(serialized.rawHeaders).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.rawHeaders).toEqual(['authorization', RASPUTIN_REDACTED]);
 		expect(serialized.pairs[0]).toBe('authorization');
-		expect(serialized.pairs[1]).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.pairs[1]).toBe(RASPUTIN_REDACTED);
 		expect(serialized.pairs[2]).toBe('cookie');
-		expect(serialized.pairs[3]).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.pairs[3]).toBe(RASPUTIN_REDACTED);
 		expect(serialized.pairs[5]).toBe('visible');
 	});
 
@@ -240,23 +205,23 @@ describe('redaction corpus', () => {
 			],
 		}) as { headers: Array<{ name?: string; key?: string; value: string }> };
 		expect(serialized.headers[0]?.name).toBe('authorization');
-		expect(serialized.headers[0]?.value).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.headers[0]?.value).toBe(RASPUTIN_REDACTED);
 		expect(serialized.headers[1]?.value).toBe('visible-trace');
 		expect(serialized.headers[2]?.key).toBe('cookie');
-		expect(serialized.headers[2]?.value).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.headers[2]?.value).toBe(RASPUTIN_REDACTED);
 		expect(serialized.headers[3]?.value).toBe('ada');
 		expect(JSON.stringify(serialized)).not.toContain('SECRET_');
 	});
 
 	test('scrubs sensitive query keys only on URL-like fields', () => {
 		const serialized = safeSerialize({
-			url: 'https://example.com/login?token=SECRET_TOKEN&q=hello',
+			url: 'https://example.com/login?password=SECRET_PASSWORD&token=SECRET_TOKEN&q=hello',
 			originalUrl: '/auth?api_key=SECRET_KEY&sessionId=SECRET_SID',
-			search: 'token=SECRET_SEARCH',
+			search: 'password=SECRET_SEARCH',
 			query: 'api_key=SECRET_QUERY&q=hello',
-			note: 'see /docs?token=guide for help',
+			note: 'see /docs?password=guide for help',
 			href: 'https://example.com/search?q=sessionId',
-			comment: 'token=SECRET_TEXT',
+			comment: 'password=SECRET_TEXT',
 		}) as {
 			url: string;
 			originalUrl: string;
@@ -266,20 +231,19 @@ describe('redaction corpus', () => {
 			href: string;
 			comment: string;
 		};
-		expect(serialized.url).toContain('token=[RASPUTIN_REDACTED]');
+		expect(serialized.url).toContain(`password=${RASPUTIN_REDACTED}`);
+		expect(serialized.url).toContain('token=SECRET_TOKEN');
 		expect(serialized.url).toContain('q=hello');
-		expect(serialized.originalUrl).toContain('api_key=[RASPUTIN_REDACTED]');
-		expect(serialized.originalUrl).toContain('sessionId=[RASPUTIN_REDACTED]');
-		expect(serialized.search).toBe('token=[RASPUTIN_REDACTED]');
-		expect(serialized.query).toContain('api_key=[RASPUTIN_REDACTED]');
+		expect(serialized.originalUrl).toContain('api_key=SECRET_KEY');
+		expect(serialized.originalUrl).toContain('sessionId=SECRET_SID');
+		expect(serialized.search).toBe(`password=${RASPUTIN_REDACTED}`);
+		expect(serialized.query).toContain('api_key=SECRET_QUERY');
 		expect(serialized.query).toContain('q=hello');
-		expect(serialized.note).toContain('token=guide');
+		expect(serialized.note).toContain('password=guide');
 		expect(serialized.href).toContain('q=sessionId');
-		expect(serialized.comment).toBe('token=SECRET_TEXT');
-		expect(JSON.stringify(serialized)).not.toContain('SECRET_TOKEN');
-		expect(JSON.stringify(serialized)).not.toContain('SECRET_KEY');
+		expect(serialized.comment).toBe('password=SECRET_TEXT');
+		expect(JSON.stringify(serialized)).not.toContain('SECRET_PASSWORD');
 		expect(JSON.stringify(serialized)).not.toContain('SECRET_SEARCH');
-		expect(JSON.stringify(serialized)).not.toContain('SECRET_QUERY');
 	});
 
 	test('does not treat a generic header pair name as a secret', () => {
@@ -298,18 +262,20 @@ describe('redaction corpus', () => {
 		};
 		expect(serialized.header).toBe('visible-header-field');
 		expect(serialized.pairs[0]?.value).toBe('ordinary-value');
-		expect(serialized.pairs[1]?.value).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.pairs[2]?.value).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.pairs[3]?.value).toBe('[RASPUTIN_REDACTED]');
-		expect(serialized.pairs[4]?.value).toBe('[RASPUTIN_REDACTED]');
-		expect(JSON.stringify(serialized)).not.toContain('SECRET_');
+		expect(serialized.pairs[1]?.value).toBe(RASPUTIN_REDACTED);
+		expect(serialized.pairs[2]?.value).toBe(RASPUTIN_REDACTED);
+		expect(serialized.pairs[3]?.value).toBe('SECRET_KEY');
+		expect(serialized.pairs[4]?.value).toBe(RASPUTIN_REDACTED);
+		expect(JSON.stringify(serialized)).not.toContain('SECRET_AUTH');
+		expect(JSON.stringify(serialized)).not.toContain('SECRET_PROXY');
+		expect(JSON.stringify(serialized)).not.toContain('SECRET_COOKIE');
 	});
 
 	test('covers the conservative default key set', () => {
 		const value = Object.fromEntries(SENSITIVE_KEYS.map((key) => [key, `leak-${key}`]));
 		const serialized = safeSerialize(value, { maxObjectKeys: 80 }) as Record<string, string>;
 		for (const key of SENSITIVE_KEYS) {
-			expect(serialized[key]).toBe('[RASPUTIN_REDACTED]');
+			expect(serialized[key]).toBe(RASPUTIN_REDACTED);
 		}
 	});
 });

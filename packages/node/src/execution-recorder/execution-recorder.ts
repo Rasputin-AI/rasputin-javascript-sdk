@@ -6,6 +6,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
+	createEnvSecretMatcher,
 	type ErrorObservation,
 	type RuntimeCaptureProfile,
 	type RuntimeFunctionDefinition,
@@ -342,7 +343,11 @@ export const createExecutionRecorder = (
 		maxActiveMemoryBytes,
 		options.maxSerializedValueBytes ?? 16 * 1024,
 	);
-	const serializer = createSafeSerializer(options);
+	const envSecretMatcher = createEnvSecretMatcher();
+	const serializer = createSafeSerializer({
+		...options,
+		...(envSecretMatcher.needleCount > 0 ? { redactSecretValues: envSecretMatcher.redact } : {}),
+	});
 	const excludesSource = createSourceExclusionMatcher(options.excludeSources);
 	const journalPool = new ExecutionJournalPool(maxEventsPerExecution);
 	const runtimeStateSizeBudget = {

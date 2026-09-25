@@ -85,9 +85,9 @@ function explode(input) {
 		expect(observed).not.toContain('hunter2');
 		expect(observed).not.toContain('Bearer abc');
 		expect(observed).not.toContain('sid=1');
-		expect(observed).not.toContain('tok');
-		expect(observed).not.toContain('key');
-		expect(observed).not.toContain('postgres://hidden');
+		expect(observed).toContain('tok');
+		expect(observed).toContain('key');
+		expect(observed).toContain('postgres://hidden');
 		expect(getBrowserRuntimeState().stats.expressionObservations).toBeGreaterThan(0);
 	});
 });

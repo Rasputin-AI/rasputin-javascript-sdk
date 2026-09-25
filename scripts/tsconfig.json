@@ -6,6 +6,7 @@
 	"include": [
 		"./*.ts",
 		"tests/check-lockstep-versions.test.ts",
+		"tests/next-beta-version.test.ts",
 		"tests/unclean-publish-tree.test.ts",
 		"tests/verify-pack-exports.test.ts",
 		"tests/verify-tag-version.test.ts"

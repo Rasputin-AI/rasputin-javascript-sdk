@@ -11,4 +11,5 @@ export type RasputinSvelteKitClientOptions = {
 	apiUrl?: string;
 	logSuccess?: boolean;
 	installGlobalHandlers?: boolean;
+	scrubPII?: boolean;
 };

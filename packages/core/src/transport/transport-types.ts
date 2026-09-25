@@ -113,6 +113,8 @@ export type CreateTransportOptions = {
 	prepareSummary?: PrepareSummaryFrames;
 	sdkVersion?: string;
 	sdkName?: string;
+	/** When false, ingest skips PII redaction. Secrets are still redacted. Default true. */
+	scrubPii?: boolean;
 	/** Drain pending work (burst summaries) immediately before a flush or timer tick. */
 	beforeFlush?: () => void;
 	/** Hard cap on queued JSON bytes. Default 8 MiB. */

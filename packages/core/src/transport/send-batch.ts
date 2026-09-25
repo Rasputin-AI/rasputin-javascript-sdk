@@ -15,6 +15,7 @@ type SendBatchOptions = {
 	idempotencyKey?: string;
 	sdkVersion?: string;
 	sdkName?: string;
+	scrubPii?: boolean;
 	gzipThresholdBytes: number;
 	maxRetries: number;
 	fetch: TransportFetch;
@@ -109,6 +110,7 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 		summaries?: IngestSummary[];
 		sdk_version?: string;
 		sdk_name?: string;
+		scrub_pii?: boolean;
 		idempotency_key?: string;
 	};
 	if (summaries.length > 0) {
@@ -118,6 +120,7 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 	}
 	if (options.sdkVersion) payload.sdk_version = options.sdkVersion;
 	if (options.sdkName) payload.sdk_name = options.sdkName;
+	payload.scrub_pii = options.scrubPii !== false;
 	if (options.idempotencyKey) payload.idempotency_key = options.idempotencyKey;
 	let attempts = 0;
 	let networkErrors = 0;

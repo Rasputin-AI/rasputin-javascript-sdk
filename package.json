@@ -27,6 +27,7 @@
 		"changeset": "changeset",
 		"version-packages": "changeset version && bun scripts/post-changeset-version.ts",
 		"release": "bun scripts/release-sdk.ts",
+		"publish:beta": "bun scripts/publish-beta.ts",
 		"format": "biome check --write .",
 		"version:patch": "bun scripts/bump-sdk-version.ts patch",
 		"version:minor": "bun scripts/bump-sdk-version.ts minor",

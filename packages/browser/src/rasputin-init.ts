@@ -5,8 +5,6 @@
  * timers. Repeated init is refcounted so two calls cannot install conflicting
  * runtimes.
  */
-const DEFAULT_API_URL = 'https://api.rasputinai.dev';
-
 import { createSuppression, isLocalDsnPublicKey, parseDsn } from '@rasputin-ai/core';
 import { framesFromError } from './browser-frames';
 import { createBrowserIngestEvent } from './browser-ingest-event';
@@ -41,6 +39,7 @@ type Slot = {
 };
 
 const SLOT = Symbol.for('rasputin.browser.client.v1');
+const DEFAULT_API_URL = 'https://api.rasputinai.dev';
 
 const emptyTransport = (): RasputinBrowserTransportStats => ({
 	queued: 0,
@@ -243,6 +242,7 @@ export const RasputinInit = (options: RasputinBrowserOptions): RasputinBrowserCl
 			publicKey: parsed.publicKey,
 			sdkName: SDK_NAME,
 			sdkVersion: SDK_VERSION,
+			scrubPii: internal.scrubPII !== false,
 			enabled: ingestEnabled,
 			fetch: internal.fetch,
 			beforeFlush: () => enqueuePendingSummaries(),

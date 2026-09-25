@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Buffer } from 'node:buffer';
+import { RASPUTIN_REDACTED } from '@rasputin-ai/core';
 
 import {
 	createSafeSerializer,
@@ -26,7 +27,7 @@ describe('safeSerialize', () => {
 			circular,
 		}) as Record<string, unknown>;
 
-		expect(serialized.password).toBe('[RASPUTIN_REDACTED]');
+		expect(serialized.password).toBe(RASPUTIN_REDACTED);
 		expect(serialized.count).toEqual({ __rasputin_type: 'bigint', value: '12' });
 		expect(serialized.missing).toEqual({ __rasputin_type: 'undefined' });
 		expect(serialized.circular).toEqual({ self: { __rasputin_type: 'circular' } });
@@ -137,8 +138,8 @@ describe('safeSerialize', () => {
 				{ redactKeys: ['apiKey'] },
 			),
 		).toEqual({
-			authorization: '[RASPUTIN_REDACTED]',
-			nested: { apiKey: '[RASPUTIN_REDACTED]' },
+			authorization: RASPUTIN_REDACTED,
+			nested: { apiKey: RASPUTIN_REDACTED },
 		});
 	});
 
@@ -152,7 +153,7 @@ describe('safeSerialize', () => {
 		expect(result.value).toEqual({
 			id: 42,
 			nested: [true, 'value'],
-			password: '[RASPUTIN_REDACTED]',
+			password: RASPUTIN_REDACTED,
 		});
 		expect(result.visitedNodes).toBe(5);
 		expect(result.bytes).toBeGreaterThan(0);
@@ -496,10 +497,10 @@ describe('safeSerialize', () => {
 				{ redactKeys: ['customToken'] },
 			),
 		).toEqual({
-			APIKEY: '[RASPUTIN_REDACTED]',
-			Password: '[RASPUTIN_REDACTED]',
-			customToken: '[RASPUTIN_REDACTED]',
-			CustomToken: '[RASPUTIN_REDACTED]',
+			APIKEY: 'x',
+			Password: RASPUTIN_REDACTED,
+			customToken: RASPUTIN_REDACTED,
+			CustomToken: RASPUTIN_REDACTED,
 			id: 1,
 		});
 	});

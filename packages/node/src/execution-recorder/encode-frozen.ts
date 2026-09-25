@@ -4,7 +4,8 @@
  */
 import { Buffer } from 'node:buffer';
 
-import { FROZEN, type FrozenAtom, isFrozenAtom, REDACTED } from './value-freeze';
+import { RASPUTIN_REDACTED } from '@rasputin-ai/core';
+import { FROZEN, type FrozenAtom, isFrozenAtom } from './value-freeze';
 
 const typeMarker = (type: string, value?: unknown) => ({
 	__rasputin_type: type,
@@ -285,7 +286,7 @@ const encodeAtom = (frozen: FrozenAtom): unknown => {
 };
 
 export const encodeFrozen = (value: unknown): unknown => {
-	if (value === REDACTED) return REDACTED;
+	if (value === RASPUTIN_REDACTED) return RASPUTIN_REDACTED;
 	if (isFrozenAtom(value)) return encodeAtom(value);
 	if (Array.isArray(value)) {
 		const items = new Array(value.length);

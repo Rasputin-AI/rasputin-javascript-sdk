@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { RASPUTIN_REDACTED } from '@rasputin-ai/core';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
 import { errorState, observeState } from '../error-state';
 import { runScoped } from '../run-scoped';
@@ -577,8 +578,8 @@ describe('execution recorder semantics', () => {
 			value: 'abc',
 		});
 		expect(args?.[4]).toEqual({
-			password: '[RASPUTIN_REDACTED]',
-			customSecret: '[RASPUTIN_REDACTED]',
+			password: RASPUTIN_REDACTED,
+			customSecret: RASPUTIN_REDACTED,
 		});
 	});
 

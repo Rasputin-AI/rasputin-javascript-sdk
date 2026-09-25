@@ -51,6 +51,7 @@ type CapturedRequest = {
 	summaries: IngestSummary[];
 	sdk_version?: string;
 	sdk_name?: string;
+	scrub_pii?: boolean;
 	idempotency_key?: string;
 };
 
@@ -64,6 +65,7 @@ const decodeBody = async (init?: RequestInit) => {
 			summaries: [] as IngestSummary[],
 			sdk_version: undefined as string | undefined,
 			sdk_name: undefined as string | undefined,
+			scrub_pii: undefined as boolean | undefined,
 			idempotency_key: undefined as string | undefined,
 		};
 
@@ -82,6 +84,7 @@ const decodeBody = async (init?: RequestInit) => {
 		summaries?: IngestSummary[];
 		sdk_version?: string;
 		sdk_name?: string;
+		scrub_pii?: boolean;
 		idempotency_key?: string;
 	};
 	return {
@@ -90,6 +93,7 @@ const decodeBody = async (init?: RequestInit) => {
 		summaries: parsed.summaries ?? [],
 		sdk_version: parsed.sdk_version,
 		sdk_name: parsed.sdk_name,
+		scrub_pii: parsed.scrub_pii,
 		idempotency_key: parsed.idempotency_key,
 	};
 };
@@ -126,7 +130,7 @@ const recordingFetch = (
 	const received: CapturedRequest[] = [];
 	const fetch: TransportFetch = async (input, init) => {
 		const url = String(input);
-		const { encoding, events, summaries, sdk_version, sdk_name, idempotency_key } =
+		const { encoding, events, summaries, sdk_version, sdk_name, scrub_pii, idempotency_key } =
 			await decodeBody(init);
 		const captured: CapturedRequest = {
 			url,
@@ -136,6 +140,7 @@ const recordingFetch = (
 			summaries,
 			sdk_version,
 			sdk_name,
+			scrub_pii,
 			idempotency_key,
 		};
 		received.push(captured);
@@ -292,7 +297,21 @@ describe('createTransport', () => {
 		expect(received[0]).toMatchObject({
 			sdk_version: '0.1.0',
 			sdk_name: '@rasputin-ai/core',
+			scrub_pii: true,
 		});
+	});
+
+	test('POSTs scrub_pii false when opted out', async () => {
+		const { fetch, received } = recordingFetch();
+		const client = transport({
+			batchSize: 1,
+			fetch,
+			scrubPii: false,
+		});
+		client.enqueue(sampleEvent('keep-pii'));
+		await client.flush(5_000);
+
+		expect(received[0]).toMatchObject({ scrub_pii: false });
 	});
 
 	test('POSTs summaries alongside events', async () => {

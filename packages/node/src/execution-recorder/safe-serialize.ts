@@ -4,8 +4,7 @@
  */
 
 import { encodeFrozen, encodeFrozenWithBytes } from './encode-frozen';
-import type { ExecutionRecorderOptions } from './execution-recorder-types';
-import { createValueFreezer, type FrozenSnapshot } from './value-freeze';
+import { createValueFreezer, type FrozenSnapshot, type ValueFreezeOptions } from './value-freeze';
 
 export { jsonLiteralUtf8Bytes } from './encode-frozen';
 
@@ -23,15 +22,16 @@ export type SafeSerializer = {
 	serializeWithBytes: (value: unknown) => SafeSerializedValue;
 };
 
-const usesCustomLimits = (options: ExecutionRecorderOptions) =>
+const usesCustomLimits = (options: ValueFreezeOptions) =>
 	options.maxDepth !== undefined ||
 	options.maxObjectKeys !== undefined ||
 	options.maxArrayElements !== undefined ||
 	options.maxStringLength !== undefined ||
 	options.maxSerializedValueBytes !== undefined ||
-	(options.redactKeys !== undefined && options.redactKeys.length > 0);
+	(options.redactKeys !== undefined && options.redactKeys.length > 0) ||
+	options.redactSecretValues !== undefined;
 
-export const createSafeSerializer = (options: ExecutionRecorderOptions = {}): SafeSerializer => {
+export const createSafeSerializer = (options: ValueFreezeOptions = {}): SafeSerializer => {
 	const freezer = createValueFreezer(options);
 	const serializeWithBytes = (value: unknown): SafeSerializedValue => {
 		const frozen = freezer.freeze(value);
@@ -53,12 +53,12 @@ const defaultSerializer = createSafeSerializer();
 
 const safeSerializeWithBytes = (
 	value: unknown,
-	options: ExecutionRecorderOptions = {},
+	options: ValueFreezeOptions = {},
 ): SafeSerializedValue =>
 	(usesCustomLimits(options)
 		? createSafeSerializer(options)
 		: defaultSerializer
 	).serializeWithBytes(value);
 
-export const safeSerialize = (value: unknown, options: ExecutionRecorderOptions = {}): unknown =>
+export const safeSerialize = (value: unknown, options: ValueFreezeOptions = {}): unknown =>
 	safeSerializeWithBytes(value, options).value;

@@ -34,6 +34,7 @@ export type {
 	RuntimeThrowLocation,
 } from './create-ingest-event/runtime-execution-state-types';
 export { hashInstrumentationManifest } from './derivation/hash-instrumentation-manifest';
+export { RASPUTIN_REDACTED } from './derivation/rasputin-redacted';
 export {
 	isRasputinTaggedValue,
 	RASPUTIN_WIRE_TAG,
@@ -45,6 +46,10 @@ export {
 	rasputinUnavailable,
 	rasputinUnknown,
 } from './derivation/rasputin-wire-tag';
+export {
+	createEnvSecretMatcher,
+	MAX_ENV_SECRET_NEEDLE_LENGTH,
+} from './derivation/redact-env-secret-values';
 export {
 	defaultSensitivePropertyNames,
 	propertyNameIsSensitive,

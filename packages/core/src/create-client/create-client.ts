@@ -6,6 +6,7 @@ import {
 	withResolvedFrames,
 } from '../create-ingest-event/create-ingest-event';
 import { finalizeResolution } from '../create-ingest-event/finalize-resolution';
+import { createEnvSecretMatcher } from '../derivation/redact-env-secret-values';
 import { normalizeFrames } from '../normalize-frames/normalize-frames';
 import { foldSyntheticFrames } from '../parse-stack/fold-synthetic-frames';
 import { parseStack } from '../parse-stack/parse-stack';
@@ -71,6 +72,7 @@ export const createClient = (
 		if (!activation.enabled) return noopClient();
 
 		const { ingestToken, projectApiKey, apiUrl, release } = activation;
+		const redactEnvSecrets = createEnvSecretMatcher().redact;
 		const environment = options.environment;
 		const { ingestUrl, deployUrl } = resolveEndpointUrls(apiUrl);
 		const repoRoot = resolveRepoRoot(options);
@@ -127,6 +129,7 @@ export const createClient = (
 			installSignalHandlers: hooks.installTransportSignalHandlers,
 			sdkVersion: hooks.sdkVersion ?? SDK_VERSION,
 			sdkName: hooks.sdkName ?? SDK_NAME,
+			scrubPii: options.scrubPII !== false,
 			beforeFlush: () => enqueuePendingSummaries(),
 			prepareEvent: async ({ event, rawFrames }) => {
 				const prepared = await resolveStack(rawFrames);
@@ -165,6 +168,7 @@ export const createClient = (
 					resolution: 'none',
 					request: context?.request,
 				});
+				event.message = redactEnvSecrets(event.message);
 
 				const decision = suppression.decide({
 					errorType: event.type,

@@ -89,6 +89,15 @@ type RasputinBaseOptions = {
 	 * Stack traces then show project-relative paths.
 	 */
 	moduleUrl?: string;
+
+	/**
+	 * When `true`, the ingest API also redacts PII such as names, emails, and
+	 * phone numbers from stored runtime state. Authentication secrets are always
+	 * redacted. Set to `false` to keep personal data in captured values.
+	 *
+	 * @default true
+	 */
+	scrubPII?: boolean;
 };
 
 /**

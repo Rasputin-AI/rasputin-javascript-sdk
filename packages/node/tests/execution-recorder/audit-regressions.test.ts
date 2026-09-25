@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { RASPUTIN_REDACTED } from '@rasputin-ai/core';
 import { transformSource } from '@rasputin-ai/instrumentation';
 import {
 	recordInstrumentationManifestDelta,
@@ -72,7 +73,7 @@ describe('audit regressions', () => {
 			negZero: unknown;
 		};
 		expect(JSON.stringify(serialized)).not.toContain('hunter2');
-		expect(serialized.map.entries[0]).toEqual(['password', '[RASPUTIN_REDACTED]']);
+		expect(serialized.map.entries[0]).toEqual(['password', RASPUTIN_REDACTED]);
 		expect(JSON.stringify(serialized.nan)).toBe('{"__rasputin_type":"NaN"}');
 		expect(JSON.stringify(serialized.inf)).toBe('{"__rasputin_type":"Infinity"}');
 		expect(JSON.stringify(serialized.negZero)).toBe('{"__rasputin_type":"-0"}');

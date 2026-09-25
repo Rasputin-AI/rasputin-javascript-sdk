@@ -18,7 +18,11 @@ import type { PreparedFunctionPlan } from './function-plan';
 /** A file glob (`src/logger/**`) or a regular expression matched against a function id. */
 export type ExecutionSourceExclusion = string | RegExp;
 
-/** Limits and redaction for the runtime recorder. Defaults work for most apps. */
+/**
+ * Limits and redaction for the runtime recorder. Defaults work for most apps.
+ * At startup the recorder also hides values copied from likely-secret
+ * environment variables, including URL-encoded forms and connection-URL passwords.
+ */
 export type ExecutionRecorderOptions = {
 	/** Turn runtime recording off. RasputinInit leaves this on unless you set `false`. */
 	enabled?: boolean;

@@ -7,6 +7,7 @@ import type {
 } from '../../src/create-client/create-client-types';
 import { runtimeStateUnavailable } from '../../src/create-client/error-observation';
 import { DEFAULT_API_URL } from '../../src/create-client/resolve-endpoint-urls';
+import { RASPUTIN_REDACTED } from '../../src/derivation/rasputin-redacted';
 import { repoRootFrom } from '../../src/repo-root/repo-root-from';
 import { resetRepoRootSetupWarnings } from '../../src/repo-root/warn-repo-root-setup';
 import type { TransportFetch } from '../../src/transport/transport-types';
@@ -48,6 +49,7 @@ describe('createClient', () => {
 		apiUrl?: string;
 		repoRoot?: string;
 		moduleUrl?: string;
+		scrubPII?: boolean;
 	};
 
 	const clientOptions = (overrides: ClientOverrides = {}): RasputinOptions => {
@@ -58,6 +60,7 @@ describe('createClient', () => {
 			release: overrides.release ?? 'abcdef0',
 			...('apiUrl' in overrides ? { apiUrl: overrides.apiUrl } : { apiUrl: LOCAL_API }),
 			...('enabled' in overrides ? { enabled: overrides.enabled } : {}),
+			...('scrubPII' in overrides ? { scrubPII: overrides.scrubPII } : {}),
 		};
 
 		if (overrides.repoRoot) {
@@ -83,6 +86,28 @@ describe('createClient', () => {
 		clients.push(created);
 		return created;
 	};
+
+	test('redacts process.env secrets inside the ingest message', async () => {
+		const secret = 'rp_env_secret_value_a8f3c1e2';
+		const previous = process.env.API_SECRET;
+		process.env.API_SECRET = secret;
+		try {
+			const { fetch, received } = recordingFetch();
+			const rasputin = client({}, { fetch });
+			const error = new TypeError(`connect failed: ${secret}`);
+			rasputin.captureException(error);
+			await rasputin.flush(5_000);
+
+			const ingest = received.find((item) => item.url === INGEST_URL);
+			const body = ingest?.body as { events: { message: string }[] };
+			expect(error.message).toContain(secret);
+			expect(body.events[0]?.message).not.toContain(secret);
+			expect(body.events[0]?.message).toContain(RASPUTIN_REDACTED);
+		} finally {
+			if (previous === undefined) delete process.env.API_SECRET;
+			else process.env.API_SECRET = previous;
+		}
+	});
 
 	test('captureException enqueues an event that flush POSTs to ingest', async () => {
 		const { fetch, received } = recordingFetch();
@@ -244,6 +269,20 @@ describe('createClient', () => {
 		expect(body.summaries).toHaveLength(1);
 		expect(body.summaries[0]?.count).toBe(1);
 		expect(body.summaries[0]?.stack_frames).toEqual(body.events[0]?.stack_frames);
+	});
+
+	test('POSTs scrub_pii true by default and false when opted out', async () => {
+		const enabled = recordingFetch();
+		const enabledClient = client({}, { fetch: enabled.fetch });
+		enabledClient.captureException(new Error('pii on'));
+		await enabledClient.flush(5_000);
+		expect(enabled.received[0]?.body).toMatchObject({ scrub_pii: true });
+
+		const disabled = recordingFetch();
+		const disabledClient = client({ scrubPII: false }, { fetch: disabled.fetch });
+		disabledClient.captureException(new Error('pii off'));
+		await disabledClient.flush(5_000);
+		expect(disabled.received[0]?.body).toMatchObject({ scrub_pii: false });
 	});
 
 	test('does not send when release is missing or not a git SHA', async () => {

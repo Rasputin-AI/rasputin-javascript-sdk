@@ -5,11 +5,13 @@
 import { Buffer } from 'node:buffer';
 import { types } from 'node:util';
 
-import { RASPUTIN_WIRE_TAG } from '@rasputin-ai/core';
+import {
+	MAX_ENV_SECRET_NEEDLE_LENGTH,
+	RASPUTIN_REDACTED,
+	RASPUTIN_WIRE_TAG,
+} from '@rasputin-ai/core';
 import type { ExecutionRecorderOptions } from './execution-recorder-types';
 import { compileRedactKeys, keyIsRedacted } from './redact-keys';
-
-export const REDACTED = '[RASPUTIN_REDACTED]';
 
 const defaults = {
 	maxDepth: 3,
@@ -435,7 +437,7 @@ const redactSensitiveQuery = (text: string, redactKeys: ReadonlySet<string>): st
 		}
 		if (!keyIsRedacted(decoded, redactKeys) && !keyIsRedacted(rawKey, redactKeys)) return part;
 		changed = true;
-		return `${rawKey}=${REDACTED}`;
+		return `${rawKey}=${RASPUTIN_REDACTED}`;
 	});
 	if (!changed) return text;
 	return `${prefix}${next.join('&')}${suffix}`;
@@ -453,7 +455,7 @@ const redactUrlUserinfo = (text: string): string => {
 	const authority = rest.slice(0, authorityEnd);
 	const userinfoEnd = authority.lastIndexOf('@');
 	if (userinfoEnd < 0) return text;
-	return `${text.slice(0, schemeEnd + 3)}${REDACTED}@${authority.slice(userinfoEnd + 1)}${rest.slice(authorityEnd)}`;
+	return `${text.slice(0, schemeEnd + 3)}${RASPUTIN_REDACTED}@${authority.slice(userinfoEnd + 1)}${rest.slice(authorityEnd)}`;
 };
 
 const redactUrlLikeString = (text: string, redactKeys: ReadonlySet<string>): string =>
@@ -480,9 +482,14 @@ const keepOverflowChild = (child: unknown, overflowedOnChild: boolean): boolean 
 
 const BYTE_LIMIT = 'max_serialized_value_bytes';
 
-export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
+export type ValueFreezeOptions = ExecutionRecorderOptions & {
+	redactSecretValues?: (text: string) => string;
+};
+
+export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 	const limits = compileFreezeLimits(options);
 	const redactKeys = compileRedactKeys(options.redactKeys);
+	const redactSecretValues = options.redactSecretValues;
 	const sharedPath = new Set<object>();
 	let freezing = false;
 
@@ -518,11 +525,16 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 			return value;
 		}
 		if (typeof value === 'string') {
-			if (value.length <= limits.maxStringLength) {
-				add(metrics, stringEstimate(value));
-				return value;
+			let text = value;
+			if (redactSecretValues) {
+				const cap = limits.maxStringLength + MAX_ENV_SECRET_NEEDLE_LENGTH;
+				text = redactSecretValues(value.length > cap ? value.slice(0, cap) : value);
 			}
-			const sliced = value.slice(0, limits.maxStringLength);
+			if (text.length <= limits.maxStringLength) {
+				add(metrics, stringEstimate(text));
+				return text;
+			}
+			const sliced = text.slice(0, limits.maxStringLength);
 			add(metrics, NODE + stringEstimate(sliced) + 48);
 			return atom('truncated', {
 				reason: 'max_string_length',
@@ -624,9 +636,9 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 					const key = freezeInner(mapKey, depth + 1, path, metrics);
 					if (!keepOverflowChild(key, metrics.oversize)) break;
 					if (typeof mapKey === 'string' && keyIsRedacted(mapKey, redactKeys)) {
-						add(metrics, stringEstimate(REDACTED));
+						add(metrics, stringEstimate(RASPUTIN_REDACTED));
 						if (metrics.oversize) break;
-						entries.push([key, REDACTED]);
+						entries.push([key, RASPUTIN_REDACTED]);
 					} else {
 						const mapValue = freezeInner(
 							Map.prototype.get.call(value, mapKey),
@@ -707,9 +719,9 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 						continue;
 					}
 					if (redactNext) {
-						add(metrics, stringEstimate(REDACTED));
+						add(metrics, stringEstimate(RASPUTIN_REDACTED));
 						if (metrics.oversize) break;
-						items.push(REDACTED);
+						items.push(RASPUTIN_REDACTED);
 						redactNext = false;
 					} else {
 						const frozen = freezeInner(descriptor.value, depth + 1, path, metrics);
@@ -851,9 +863,9 @@ export const createValueFreezer = (options: ExecutionRecorderOptions = {}) => {
 				add(metrics, stringEstimate(key));
 				if (metrics.oversize) break;
 				if (keyIsRedacted(key, redactKeys) || (key === 'value' && pairIsSensitive)) {
-					add(metrics, stringEstimate(REDACTED));
+					add(metrics, stringEstimate(RASPUTIN_REDACTED));
 					if (metrics.oversize) break;
-					assignFrozenField(fields, key, REDACTED);
+					assignFrozenField(fields, key, RASPUTIN_REDACTED);
 					kept++;
 					continue;
 				}

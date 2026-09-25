@@ -234,12 +234,12 @@ function run() {
 			entries: expect.arrayContaining([
 				{ key: 'id', value: { kind: 'primitive', value: 'rec_1' } },
 				{ key: 'password', value: { kind: 'redacted' } },
-				{ key: 'token', value: { kind: 'redacted' } },
+				{ key: 'token', value: { kind: 'primitive', value: 'tok' } },
 			]),
 		});
 	});
 
-	test('verified JSON expands names and emails while tokens stay redacted', () => {
+	test('verified JSON expands names, emails, and tokens while passwords stay redacted', () => {
 		startRuntime();
 		const thrown = throwFrom(
 			`
@@ -265,7 +265,7 @@ function run() {
 				{ key: 'name', value: { kind: 'primitive', value: 'Ada' } },
 				{ key: 'email', value: { kind: 'primitive', value: 'ada@example.com' } },
 				{ key: 'wallet_address', value: { kind: 'primitive', value: '0xabc' } },
-				{ key: 'token', value: { kind: 'redacted' } },
+				{ key: 'token', value: { kind: 'primitive', value: 'tok' } },
 			]),
 		});
 	});

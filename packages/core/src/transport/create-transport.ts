@@ -238,6 +238,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 					idempotencyKey,
 					sdkVersion: options.sdkVersion,
 					sdkName: options.sdkName,
+					scrubPii: options.scrubPii,
 					gzipThresholdBytes,
 					maxRetries: shuttingDown ? 0 : maxRetries,
 					requestTimeoutMs,

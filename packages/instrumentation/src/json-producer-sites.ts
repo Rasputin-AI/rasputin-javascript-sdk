@@ -21,6 +21,36 @@ const JSON_PRODUCER_GUARD =
 	'globalThis.__rasputinA??=function(v){return v};' +
 	'globalThis.__rasputinP??=function(p){return p};';
 
+const NON_PROVENANCE_ROOTS = new Set([
+	'String',
+	'Number',
+	'Boolean',
+	'Object',
+	'Array',
+	'Error',
+	'TypeError',
+	'RangeError',
+	'SyntaxError',
+	'URIError',
+	'EvalError',
+	'ReferenceError',
+	'Symbol',
+	'BigInt',
+	'Math',
+	'JSON',
+	'Date',
+	'Promise',
+	'console',
+	'parseInt',
+	'parseFloat',
+	'isNaN',
+	'isFinite',
+	'encodeURIComponent',
+	'decodeURIComponent',
+	'encodeURI',
+	'decodeURI',
+]);
+
 const isSimpleReceiver = (expression: ts.Expression): boolean => {
 	const receiver = peel(expression);
 	return ts.isIdentifier(receiver) || receiver.kind === ts.SyntaxKind.ThisKeyword;
@@ -144,36 +174,6 @@ const isReturnedOrBoundCall = (node: ts.CallExpression): boolean => {
 	}
 	return false;
 };
-
-const NON_PROVENANCE_ROOTS = new Set([
-	'String',
-	'Number',
-	'Boolean',
-	'Object',
-	'Array',
-	'Error',
-	'TypeError',
-	'RangeError',
-	'SyntaxError',
-	'URIError',
-	'EvalError',
-	'ReferenceError',
-	'Symbol',
-	'BigInt',
-	'Math',
-	'JSON',
-	'Date',
-	'Promise',
-	'console',
-	'parseInt',
-	'parseFloat',
-	'isNaN',
-	'isFinite',
-	'encodeURIComponent',
-	'decodeURIComponent',
-	'encodeURI',
-	'decodeURI',
-]);
 
 const callCanCarryProvenance = (node: ts.CallExpression): boolean => {
 	const name = methodName(node);
