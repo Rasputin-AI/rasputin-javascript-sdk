@@ -100,7 +100,7 @@ export type CreateTransportOptions = {
 	flushIntervalMs?: number;
 	gzipThresholdBytes?: number;
 	maxRetries?: number;
-	/** Per-attempt HTTP timeout. Default 20s so classify can finish. */
+	/** How long a background flush may run. Default 20s so classify can finish. */
 	requestTimeoutMs?: number;
 	fetch?: TransportFetch;
 	/**

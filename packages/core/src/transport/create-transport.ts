@@ -41,7 +41,6 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	const maxRetries = options.maxRetries ?? DEFAULTS.maxRetries;
 	const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_INGEST_REQUEST_TIMEOUT_MS;
 	const fetchFn = options.fetch ?? defaultIngestFetch();
-	const backgroundFetch = options.fetch ?? defaultIngestFetch({ unrefSockets: true });
 	const queue = createQueue(
 		options.maxQueueSize ?? DEFAULTS.maxQueueSize,
 		options.maxQueueBytes ?? DEFAULTS.maxQueueBytes,
@@ -70,6 +69,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	let flushAbort: AbortController | undefined;
 	let flushAbortTimer: ReturnType<typeof setTimeout> | undefined;
 	let flushDeadlineMs = 0;
+	let flushHoldsProcess = false;
 	let inFlightBytes = 0;
 	let retryBytes = 0;
 
@@ -85,19 +85,30 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 		queue.setReservedBytes(inFlightBytes + retryBytes);
 	};
 
+	// One abort + one timer per flush. Ref the timer only when flush/close/shutdown
+	// is waiting; background ticks must not pin the process. Connect timeout lives
+	// in defaultIngestFetch (TCP), not here.
 	const setFlushDeadline = (timeoutMs: number, holdProcess = false) => {
 		const nextDeadline = timeoutMs > 0 ? Date.now() + timeoutMs : Number.POSITIVE_INFINITY;
-		if (flushAbort && nextDeadline >= flushDeadlineMs) return;
-		flushDeadlineMs = nextDeadline;
-		if (!flushAbort) flushAbort = new AbortController();
-		if (flushAbortTimer) clearTimeout(flushAbortTimer);
-		if (Number.isFinite(nextDeadline)) {
-			flushAbortTimer = setTimeout(
-				() => flushAbort?.abort(),
-				Math.max(0, nextDeadline - Date.now()),
-			);
-			if (!holdProcess) flushAbortTimer.unref?.();
+		if (holdProcess) flushHoldsProcess = true;
+		const shouldReplace = !flushAbort || nextDeadline < flushDeadlineMs;
+		if (!shouldReplace && !holdProcess) return;
+		if (shouldReplace) {
+			flushDeadlineMs = nextDeadline;
+			if (!flushAbort) flushAbort = new AbortController();
 		}
+		if (flushAbortTimer) clearTimeout(flushAbortTimer);
+		if (!Number.isFinite(flushDeadlineMs)) {
+			flushAbortTimer = undefined;
+			return;
+		}
+		// Re-arm even when the deadline does not move: shutdown/awaited flush
+		// must not inherit an unref'd timer from a background tick.
+		flushAbortTimer = setTimeout(
+			() => flushAbort?.abort(),
+			Math.max(0, flushDeadlineMs - Date.now()),
+		);
+		if (!flushHoldsProcess) flushAbortTimer.unref?.();
 	};
 
 	const clearFlushDeadline = () => {
@@ -105,6 +116,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 		flushAbortTimer = undefined;
 		flushAbort = undefined;
 		flushDeadlineMs = 0;
+		flushHoldsProcess = false;
 	};
 
 	const schedule = () => {
@@ -149,11 +161,8 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	const whenAborted = (signal: AbortSignal) =>
 		new Promise<never>((_, reject) => {
 			const abort = () => reject(signal.reason ?? new Error('aborted'));
-			if (signal.aborted) {
-				abort();
-				return;
-			}
 			signal.addEventListener('abort', abort, { once: true });
+			if (signal.aborted) abort();
 		});
 
 	const performFlush = async (): Promise<void> => {
@@ -210,7 +219,9 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 						events.push(item.event);
 					}
 				}
+
 				const retainOrDrop = (nextReplays: number, createdAt: number) => {
+					inFlightBytes = 0;
 					if (
 						nextReplays >= DEFAULTS.maxBatchReplays ||
 						Date.now() - createdAt >= DEFAULTS.maxRetryBatchAgeMs
@@ -220,9 +231,8 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 						retryBytes = 0;
 					} else {
 						retryBatch = { items: batch, idempotencyKey, createdAt, replays: nextReplays };
-						retryBytes = inFlightBytes;
+						retryBytes = estimateItemsBytes(batch);
 					}
-					inFlightBytes = 0;
 					syncReservedBytes();
 				};
 
@@ -242,8 +252,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 					scrubPii: options.scrubPii,
 					gzipThresholdBytes,
 					maxRetries: shuttingDown ? 0 : maxRetries,
-					requestTimeoutMs,
-					fetch: shuttingDown ? fetchFn : backgroundFetch,
+					fetch: fetchFn,
 					signal: controller.signal,
 				});
 				sendAttempts += result.attempts;
@@ -394,21 +403,9 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 		unregisterSignals();
 		shuttingDown = true;
 		// Flush before closed=true — otherwise flush no-ops and drops the queue.
-		await new Promise<void>((resolve, reject) => {
-			const timer = setTimeout(resolve, DEFAULTS.shutdownFlushMs + 250);
-			void flush(DEFAULTS.shutdownFlushMs).then(
-				() => {
-					clearTimeout(timer);
-					resolve();
-				},
-				(error) => {
-					clearTimeout(timer);
-					reject(error);
-				},
-			);
-		});
-		dropRemainingOnExit();
+		await flush(DEFAULTS.shutdownFlushMs).catch(() => {});
 		closed = true;
+		dropRemainingOnExit();
 		queue.clear();
 		retryBatch = null;
 	};

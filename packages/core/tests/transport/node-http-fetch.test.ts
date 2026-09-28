@@ -41,4 +41,60 @@ describe('defaultIngestFetch', () => {
 			server.stop();
 		}
 	});
+
+	test('an already-aborted signal rejects without opening a socket', async () => {
+		const controller = new AbortController();
+		controller.abort();
+		const started = Date.now();
+		await expect(
+			defaultIngestFetch()('http://10.255.255.1:81/', {
+				method: 'POST',
+				body: '{}',
+				signal: controller.signal,
+			}),
+		).rejects.toMatchObject({ name: 'AbortError' });
+		expect(Date.now() - started).toBeLessThan(1_000);
+	});
+
+	test('abort rejects a connecting request without waiting for TCP timeout', async () => {
+		const controller = new AbortController();
+		const pending = defaultIngestFetch()('http://10.255.255.1:81/', {
+			method: 'POST',
+			body: '{}',
+			signal: controller.signal,
+		});
+		await Bun.sleep(20);
+		const started = Date.now();
+		controller.abort();
+		await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+		expect(Date.now() - started).toBeLessThan(1_000);
+	});
+
+	test('unreachable host aborts at connect timeout', async () => {
+		const started = Date.now();
+		await expect(
+			defaultIngestFetch()('http://10.255.255.1:81/', { method: 'POST', body: '{}' }),
+		).rejects.toMatchObject({ name: 'ConnectTimeoutError' });
+		expect(Date.now() - started).toBeLessThan(4_000);
+	});
+
+	test('a slow response after TCP connect is not killed by the connect timer', async () => {
+		const server = Bun.serve({
+			hostname: '127.0.0.1',
+			port: 0,
+			async fetch() {
+				await Bun.sleep(2_500);
+				return Response.json({ ok: true });
+			},
+		});
+		try {
+			const response = await defaultIngestFetch()(`http://127.0.0.1:${server.port}/`, {
+				method: 'POST',
+				body: '{}',
+			});
+			expect(response.ok).toBe(true);
+		} finally {
+			server.stop();
+		}
+	}, 10_000);
 });
