@@ -1,0 +1,1 @@
+export const DEFAULT_INGEST_REQUEST_TIMEOUT_MS = 20_000; // 20 seconds

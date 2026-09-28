@@ -17,6 +17,7 @@ export type QueuedEvent =
 			/** Generated frames for flush-time source-map resolution. */
 			rawFrames: RawFrame[];
 			encodedBytes?: number;
+			burstKey?: string;
 	  }
 	| {
 			kind: 'summary';
@@ -25,6 +26,7 @@ export type QueuedEvent =
 			/** Same capture-time frames as the exemplar — remapped at send. */
 			rawFrames: RawFrame[];
 			encodedBytes?: number;
+			burstKey?: string;
 	  };
 
 export type TransportFetch = (
@@ -98,7 +100,7 @@ export type CreateTransportOptions = {
 	flushIntervalMs?: number;
 	gzipThresholdBytes?: number;
 	maxRetries?: number;
-	/** Per-attempt HTTP timeout. Default 2s so a dead ingest host cannot hold the process open. */
+	/** Per-attempt HTTP timeout. Default 20s so classify can finish. */
 	requestTimeoutMs?: number;
 	fetch?: TransportFetch;
 	/**
@@ -119,6 +121,12 @@ export type CreateTransportOptions = {
 	beforeFlush?: () => void;
 	/** Hard cap on queued JSON bytes. Default 8 MiB. */
 	maxQueueBytes?: number;
+	onGroupingRefs?: (input: {
+		eventBurstKeys: (string | undefined)[];
+		summaryBurstKeys: (string | undefined)[];
+		eventGroupingRefs: (string | null)[];
+		summaryGroupingRefs: (string | null)[];
+	}) => void;
 };
 
 export type Transport = {
@@ -127,8 +135,9 @@ export type Transport = {
 		priority?: 'first' | 'repeat',
 		rawFrames?: RawFrame[],
 		encodedBytes?: number,
+		burstKey?: string,
 	) => void;
-	enqueueSummary: (summary: IngestSummary, rawFrames?: RawFrame[]) => void;
+	enqueueSummary: (summary: IngestSummary, rawFrames?: RawFrame[], burstKey?: string) => void;
 	flush: (timeoutMs?: number) => Promise<void>;
 	close: () => Promise<void>;
 	/** Number of events waiting in the bounded queue or a failed batch awaiting replay. */

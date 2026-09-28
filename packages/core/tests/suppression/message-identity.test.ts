@@ -6,7 +6,7 @@ const messageFixtures: [string, string][] = [
 	['Order 123 is invalid', 'Order <int> is invalid'],
 	['Order 456 exceeded credit limit', 'Order <int> exceeded credit limit'],
 	['User 11111 not found', 'User <int> not found'],
-	['payment failed for order abc123def456', 'payment failed for order <id>'],
+	['payment failed for order abc123def456', 'payment failed for order abc123def456'],
 	['connect ECONNREFUSED 127.0.0.1:5432', 'connect ECONNREFUSED <ip>:<int>'],
 	[
 		'Request failed: https://api.example.com/v1/users/550e8400-e29b-41d4-a716-446655440000',

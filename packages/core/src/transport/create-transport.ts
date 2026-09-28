@@ -5,6 +5,7 @@
  */
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
+import { DEFAULT_INGEST_REQUEST_TIMEOUT_MS } from './default-ingest-request-timeout';
 import { defaultIngestFetch } from './node-http-fetch';
 import { registerProcessShutdownHooks } from './process-shutdown-hooks';
 import { type SendBatchFailureKind, sendBatch } from './send-batch';
@@ -38,7 +39,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	const flushIntervalMs = options.flushIntervalMs ?? DEFAULTS.flushIntervalMs;
 	const gzipThresholdBytes = options.gzipThresholdBytes ?? DEFAULTS.gzipThresholdBytes;
 	const maxRetries = options.maxRetries ?? DEFAULTS.maxRetries;
-	const requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
+	const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_INGEST_REQUEST_TIMEOUT_MS;
 	const fetchFn = options.fetch ?? defaultIngestFetch();
 	const backgroundFetch = options.fetch ?? defaultIngestFetch({ unrefSockets: true });
 	const queue = createQueue(
@@ -251,8 +252,21 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 				rateLimitedResponses += result.rateLimitedResponses;
 				serverErrorResponses += result.serverErrorResponses;
 				if (result.aborted) flushTimeouts++;
-				if (result.outcome === 'ok') batchesSucceeded++;
-				else {
+				if (result.outcome === 'ok') {
+					batchesSucceeded++;
+					const eventBurstKeys: (string | undefined)[] = [];
+					const summaryBurstKeys: (string | undefined)[] = [];
+					for (const item of batch) {
+						if (item.kind === 'event') eventBurstKeys.push(item.burstKey);
+						else summaryBurstKeys.push(item.burstKey);
+					}
+					options.onGroupingRefs?.({
+						eventBurstKeys,
+						summaryBurstKeys,
+						eventGroupingRefs: result.eventGroupingRefs,
+						summaryGroupingRefs: result.summaryGroupingRefs,
+					});
+				} else {
 					lastFailureKind = result.failureKind;
 					lastFailureStatusCode = result.statusCode;
 					if (result.outcome === 'dropped') batchesDropped++;
@@ -319,16 +333,17 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 		priority = 'first',
 		rawFrames = [],
 		encodedBytes,
+		burstKey,
 	) => {
 		if (!enabled || closed) return;
-		queue.enqueue({ kind: 'event', event, priority, rawFrames, encodedBytes });
+		queue.enqueue({ kind: 'event', event, priority, rawFrames, encodedBytes, burstKey });
 		schedule();
 		if (queue.size() >= batchSize) kickBackgroundFlush();
 	};
 
-	const enqueueSummary: Transport['enqueueSummary'] = (summary, rawFrames = []) => {
+	const enqueueSummary: Transport['enqueueSummary'] = (summary, rawFrames = [], burstKey) => {
 		if (!enabled || closed) return;
-		queue.enqueue({ kind: 'summary', summary, priority: 'summary', rawFrames });
+		queue.enqueue({ kind: 'summary', summary, priority: 'summary', rawFrames, burstKey });
 		schedule();
 		if (queue.size() >= batchSize) kickBackgroundFlush();
 	};

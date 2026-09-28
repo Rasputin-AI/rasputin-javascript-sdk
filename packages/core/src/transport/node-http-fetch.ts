@@ -98,10 +98,11 @@ const createNodeHttpFetch =
 					socket.unref();
 				});
 			}
-			req.setTimeout(5_000, abort);
+			req.setTimeout(60_000, abort);
 			req.on('error', reject);
 			writeBody(req, init?.body ?? null);
 		});
 
-export const defaultIngestFetch = (options?: { unrefSockets?: boolean }): TransportFetch =>
-	createNodeHttpFetch(options?.unrefSockets === true);
+export const defaultIngestFetch = (options?: { unrefSockets?: boolean }): TransportFetch => {
+	return createNodeHttpFetch(options?.unrefSockets === true);
+};
