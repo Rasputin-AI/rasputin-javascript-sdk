@@ -1,6 +1,6 @@
 /**
- * Posts one ingest batch with gzip, retries, and abort. Isolated from the queue so tests can cover
- * HTTP failure kinds without standing up the full transport lifecycle.
+ * Posts one ingest batch with gzip and retries. The caller owns abort: this
+ * module does not arm its own timer.
  */
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
@@ -19,8 +19,7 @@ type SendBatchOptions = {
 	gzipThresholdBytes: number;
 	maxRetries: number;
 	fetch: TransportFetch;
-	signal?: AbortSignal;
-	requestTimeoutMs?: number;
+	signal: AbortSignal;
 };
 
 export type SendBatchFailureKind =
@@ -40,25 +39,25 @@ export type SendBatchResult = {
 	aborted: boolean;
 	failureKind: SendBatchFailureKind | null;
 	statusCode: number | null;
+	eventGroupingRefs: (string | null)[];
+	summaryGroupingRefs: (string | null)[];
 };
 
-const sleep = (ms: number, signal?: AbortSignal) =>
+const sleep = (ms: number, signal: AbortSignal) =>
 	new Promise<void>((resolve) => {
-		if (ms <= 0 || signal?.aborted) {
+		if (ms <= 0) {
 			resolve();
 			return;
 		}
 
 		const timer = setTimeout(resolve, ms);
 		timer.unref?.();
-		signal?.addEventListener(
-			'abort',
-			() => {
-				clearTimeout(timer);
-				resolve();
-			},
-			{ once: true },
-		);
+		const onAbort = () => {
+			clearTimeout(timer);
+			resolve();
+		};
+		signal.addEventListener('abort', onAbort, { once: true });
+		if (signal.aborted) onAbort();
 	});
 
 const backoffMs = (attempt: number) => {
@@ -68,18 +67,20 @@ const backoffMs = (attempt: number) => {
 
 const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
 
+// Tests inject a fetch that ignores AbortSignal; settle even if the request hangs.
 const fetchUntilAborted = (
 	fetchFn: TransportFetch,
 	url: string,
 	init: RequestInit & { signal: AbortSignal },
 ): Promise<Response> =>
 	new Promise((resolve, reject) => {
+		const onAbort = () => reject(abortError());
+		init.signal.addEventListener('abort', onAbort, { once: true });
 		if (init.signal.aborted) {
+			init.signal.removeEventListener('abort', onAbort);
 			reject(abortError());
 			return;
 		}
-		const onAbort = () => reject(abortError());
-		init.signal.addEventListener('abort', onAbort, { once: true });
 		void fetchFn(url, init).then(
 			(value) => {
 				init.signal.removeEventListener('abort', onAbort);
@@ -101,9 +102,46 @@ const retryAfterMs = (response: Response): number | null => {
 	return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null;
 };
 
+const asRefList = (value: unknown): (string | null)[] => {
+	if (!Array.isArray(value)) return [];
+	return value.map((entry) => (typeof entry === 'string' ? entry : null));
+};
+
+const readGroupingRefs = async (
+	response: Response,
+): Promise<{
+	eventGroupingRefs: (string | null)[];
+	summaryGroupingRefs: (string | null)[];
+}> => {
+	try {
+		const body: unknown = await response.json();
+		const payload =
+			typeof body === 'object' &&
+			body !== null &&
+			'payload' in body &&
+			typeof body.payload === 'object' &&
+			body.payload !== null
+				? body.payload
+				: body;
+
+		if (typeof payload !== 'object' || payload === null) {
+			return { eventGroupingRefs: [], summaryGroupingRefs: [] };
+		}
+
+		const record = payload as Record<string, unknown>;
+		return {
+			eventGroupingRefs: asRefList(record.event_grouping_refs),
+			summaryGroupingRefs: asRefList(record.summary_grouping_refs),
+		};
+	} catch {
+		return { eventGroupingRefs: [], summaryGroupingRefs: [] };
+	}
+};
+
 /** POST `{ events, summaries? }` with Bearer auth, optional gzip, retries on 429/5xx/network. */
 export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchResult> => {
 	const summaries = options.summaries ?? [];
+	const { signal } = options;
 
 	let payload: {
 		events: IngestEvent[];
@@ -130,6 +168,8 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 		outcome: SendBatchResult['outcome'],
 		failureKind: SendBatchFailureKind | null = null,
 		statusCode: number | null = null,
+		eventGroupingRefs: (string | null)[] = [],
+		summaryGroupingRefs: (string | null)[] = [],
 	): SendBatchResult => ({
 		outcome,
 		attempts,
@@ -140,16 +180,10 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 		aborted: failureKind === 'aborted',
 		failureKind,
 		statusCode,
+		eventGroupingRefs,
+		summaryGroupingRefs,
 	});
 
-	const abortAfter = (ms: number): { signal: AbortSignal; cancel: () => void } => {
-		const controller = new AbortController();
-		const timer = setTimeout(() => controller.abort(), ms);
-		timer.unref?.();
-		return { signal: controller.signal, cancel: () => clearTimeout(timer) };
-	};
-
-	const requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
 	const { body, gzip } = encodeJsonRequestBody(payload, options.gzipThresholdBytes);
 	const headers: Record<string, string> = {
 		Authorization: `Bearer ${options.projectApiKey}`,
@@ -159,13 +193,9 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 	if (gzip) headers['Content-Encoding'] = 'gzip';
 
 	for (let attempt = 0; attempt <= options.maxRetries; attempt++) {
-		if (options.signal?.aborted) return result('failed', 'aborted');
+		if (signal.aborted) return result('failed', 'aborted');
 
 		attempts++;
-		const timeout = abortAfter(requestTimeoutMs);
-		const signal = options.signal
-			? AbortSignal.any([options.signal, timeout.signal])
-			: timeout.signal;
 		try {
 			const response = await fetchUntilAborted(options.fetch, options.ingestUrl, {
 				method: 'POST',
@@ -174,14 +204,23 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 				signal,
 			});
 
-			if (response.ok) return result('ok');
+			if (response.ok) {
+				const refs = await readGroupingRefs(response);
+				return result(
+					'ok',
+					null,
+					response.status,
+					refs.eventGroupingRefs,
+					refs.summaryGroupingRefs,
+				);
+			}
 
 			if (response.status === 429) {
 				rateLimitedResponses++;
 				if (attempt === options.maxRetries)
 					return result('failed', 'rate_limited', response.status);
 				const wait = retryAfterMs(response) ?? backoffMs(attempt);
-				await sleep(wait, options.signal);
+				await sleep(wait, signal);
 				continue;
 			}
 
@@ -192,18 +231,16 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 
 			serverErrorResponses++;
 			if (attempt === options.maxRetries) return result('failed', 'server_error', response.status);
-			await sleep(backoffMs(attempt), options.signal);
+			await sleep(backoffMs(attempt), signal);
 		} catch (error) {
 			if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
 				return result('failed', 'aborted');
 			}
 			networkErrors++;
 			if (attempt === options.maxRetries) return result('failed', 'network_error');
-			await sleep(backoffMs(attempt), options.signal);
-		} finally {
-			timeout.cancel();
+			await sleep(backoffMs(attempt), signal);
 		}
 	}
 
-	return result('failed', options.signal?.aborted ? 'aborted' : 'network_error');
+	return result('failed', signal.aborted ? 'aborted' : 'network_error');
 };

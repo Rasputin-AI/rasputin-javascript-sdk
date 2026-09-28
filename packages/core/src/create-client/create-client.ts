@@ -16,7 +16,9 @@ import { warnIfSuspiciousRepoRoot } from '../repo-root/warn-repo-root-setup';
 import { resolveSourceMaps } from '../resolve-source-maps/resolve-source-maps';
 import type { ResolvedFrame } from '../resolve-source-maps/resolved-frame';
 import { SDK_NAME, SDK_VERSION } from '../sdk-meta';
+import { computeBurstKey } from '../suppression/compute-burst-key';
 import { createSuppression } from '../suppression/create-suppression';
+import { createGroupingRefCache } from '../suppression/grouping-ref-cache';
 import { createTransport } from '../transport/create-transport';
 import type { CreateClientHooks, RasputinClient, RasputinOptions } from './create-client-types';
 import { noopClient, resolveClientActivation } from './is-client-enabled';
@@ -119,6 +121,7 @@ export const createClient = (
 		};
 
 		const suppression = createSuppression();
+		const groupingRefs = createGroupingRefCache();
 		let enqueuePendingSummaries = () => {};
 
 		const transport = createTransport({
@@ -131,6 +134,21 @@ export const createClient = (
 			sdkName: hooks.sdkName ?? SDK_NAME,
 			scrubPii: options.scrubPII !== false,
 			beforeFlush: () => enqueuePendingSummaries(),
+			onGroupingRefs: ({
+				eventBurstKeys,
+				summaryBurstKeys,
+				eventGroupingRefs,
+				summaryGroupingRefs,
+			}) => {
+				for (const [index, burstKey] of eventBurstKeys.entries()) {
+					const groupingRef = eventGroupingRefs[index];
+					if (burstKey && groupingRef) groupingRefs.set(burstKey, groupingRef);
+				}
+				for (const [index, burstKey] of summaryBurstKeys.entries()) {
+					const groupingRef = summaryGroupingRefs[index];
+					if (burstKey && groupingRef) groupingRefs.set(burstKey, groupingRef);
+				}
+			},
 			prepareEvent: async ({ event, rawFrames }) => {
 				const prepared = await resolveStack(rawFrames);
 				return withResolvedFrames(event, prepared.frames, prepared.resolution);
@@ -155,9 +173,9 @@ export const createClient = (
 		const captureException: RasputinClient['captureException'] = (error, context) => {
 			try {
 				const rawFrames = foldSyntheticFrames(parseStack(stackOf(error)));
-				// Burst key uses capture-time frames (pre-maps) — same RECIPE as
-				// server fingerprint, not the same hash. Wire fingerprint is the
-				// flush-time mapped stack_frames below.
+				// Burst key is local suppression identity: type, code, method, route,
+				// parameterized message, and top frames with line/column. grouping_ref
+				// is the only summary→group link after classify-or-create.
 				const frames = normalizeFrames(toResolvedFrames(rawFrames), { appRoot: repoRoot });
 				const event = createIngestEvent({
 					error,
@@ -170,6 +188,17 @@ export const createClient = (
 				});
 				event.message = redactEnvSecrets(event.message);
 
+				const burstKey = computeBurstKey(
+					event.type,
+					event.message,
+					event.code,
+					frames,
+					context?.request?.route,
+					context?.request?.method,
+				);
+				const groupingRef = groupingRefs.getOrCreate(burstKey);
+				event.grouping_ref = groupingRef;
+
 				const decision = suppression.decide({
 					errorType: event.type,
 					message: event.message,
@@ -180,6 +209,7 @@ export const createClient = (
 					environment,
 					release,
 					route: context?.request?.route,
+					method: context?.request?.method,
 				});
 
 				if (decision.action !== 'send') return;
@@ -192,15 +222,17 @@ export const createClient = (
 				} catch {
 					encodedBytes = undefined;
 				}
-				transport.enqueue(event, decision.priority, rawFrames, encodedBytes);
+				transport.enqueue(event, decision.priority, rawFrames, encodedBytes, burstKey);
 			} catch {
 				// SDK must never throw into the host app
 			}
 		};
 
 		enqueuePendingSummaries = () => {
-			for (const { summary, rawFrames } of suppression.drainSummaries()) {
-				transport.enqueueSummary(summary, rawFrames);
+			for (const { summary, rawFrames, burstKey } of suppression.drainSummaries()) {
+				const groupingRef = groupingRefs.getOrCreate(burstKey);
+				summary.grouping_ref = groupingRef;
+				transport.enqueueSummary(summary, rawFrames, burstKey);
 			}
 		};
 

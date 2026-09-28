@@ -35,6 +35,8 @@ export type IngestEvent = {
 	};
 	/** Bounded runtime state atomically associated with this error occurrence. */
 	runtime_state?: RuntimeExecutionState;
+	/** Opaque UUID minted for this burst bucket; mapped after Jev-or-create. */
+	grouping_ref?: string;
 };
 
 /** HTTP details attached to an error. Framework plugins fill this in for route failures. */

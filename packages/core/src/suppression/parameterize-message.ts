@@ -1,8 +1,6 @@
 /**
- * Keep in sync with `packages/~core/lib/parameterize-message.ts` (minus logging).
- * ⚠️ FINGERPRINT IDENTITY LOCKSTEP — message templates must match the server
- * or generic-Error burst buckets split from server groups.
- * SDK copy — no ~core dependency at publish time.
+ * Keep in sync with server grouping parameterization (`parameterizeGroupingMessage`):
+ * uuid/email/url/ip/hex/timestamp, but not the generic `id` token.
  */
 
 const MAX_INPUT_LENGTH = 8192;
@@ -70,10 +68,6 @@ const RULES: readonly ReplacementRule[] = [
 		token: 'duration',
 		pattern:
 			/\b\d+(?:\.\d+)?\s?(?:ns|µs|us|ms|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?)\b/giu,
-	},
-	{
-		token: 'id',
-		pattern: /\b(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)[a-z0-9]{8,}\b/giu,
 	},
 ];
 

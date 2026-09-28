@@ -270,7 +270,7 @@ describe('createSuppression', () => {
 		});
 	});
 
-	test('unresolved frames with the same file:function share a burst bucket', () => {
+	test('unresolved frames at different lines do not share a burst bucket', () => {
 		const suppression = createSuppression({ capPerWindow: 1 });
 
 		const a: Frame = {
@@ -285,7 +285,7 @@ describe('createSuppression', () => {
 		};
 
 		expect(suppression.decide(input({ frames: [a], now: 1 })).action).toBe('send');
-		expect(suppression.decide(input({ frames: [b], now: 2 })).action).toBe('suppress');
+		expect(suppression.decide(input({ frames: [b], now: 2 })).action).toBe('send');
 	});
 
 	test('vendor stacks from different files do not share a burst bucket', () => {
@@ -365,7 +365,7 @@ describe('createSuppression', () => {
 		expect(suppression.decide(input({ frames: [site], now: 2 })).action).toBe('suppress');
 	});
 
-	test('resolved frames omit line numbers from burstKey', () => {
+	test('mapped throw site ignores generated line churn', () => {
 		const suppression = createSuppression({ capPerWindow: 1 });
 
 		const a: Frame = {

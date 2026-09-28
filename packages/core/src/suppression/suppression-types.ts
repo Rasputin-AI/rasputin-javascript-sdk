@@ -19,6 +19,11 @@ export type IngestSummary = {
 	origin: IngestOrigin;
 	resolution: FrameResolution;
 	release: string;
+	grouping_ref?: string;
+	request?: {
+		method?: string | null;
+		route?: string | null;
+	};
 };
 
 export type SummaryIdentity = Pick<
@@ -37,6 +42,7 @@ export type SuppressionDecideInput = {
 	environment: string;
 	release: string;
 	route?: string | null;
+	method?: string | null;
 	/** Injectable clock for tests. */
 	now?: number;
 };

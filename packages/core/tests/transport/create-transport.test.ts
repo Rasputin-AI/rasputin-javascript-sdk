@@ -660,6 +660,22 @@ describe('createTransport', () => {
 		expect(client.getStats().flushTimeouts).toBeGreaterThan(0);
 	}, 10_000);
 
+	test('awaited flush keeps a background deadline from going unref', async () => {
+		const client = transport({
+			batchSize: 10,
+			maxRetries: 0,
+			requestTimeoutMs: 2_000,
+			flushIntervalMs: 10,
+			fetch: () => new Promise(() => {}),
+		});
+		client.enqueue(sampleEvent('join-hold'));
+		await Bun.sleep(40);
+		const start = performance.now();
+		await client.flush(10_000);
+		expect(performance.now() - start).toBeLessThan(4_000);
+		expect(client.getStats().flushTimeouts).toBeGreaterThan(0);
+	}, 10_000);
+
 	test('drops a failed batch after too many flush replays', async () => {
 		const { fetch } = recordingFetch(async () => new Response('fail', { status: 500 }));
 		const client = transport({ batchSize: 1, maxRetries: 0, fetch });

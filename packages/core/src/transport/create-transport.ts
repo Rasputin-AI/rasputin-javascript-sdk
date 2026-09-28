@@ -5,6 +5,7 @@
  */
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
+import { DEFAULT_INGEST_REQUEST_TIMEOUT_MS } from './default-ingest-request-timeout';
 import { defaultIngestFetch } from './node-http-fetch';
 import { registerProcessShutdownHooks } from './process-shutdown-hooks';
 import { type SendBatchFailureKind, sendBatch } from './send-batch';
@@ -38,9 +39,8 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	const flushIntervalMs = options.flushIntervalMs ?? DEFAULTS.flushIntervalMs;
 	const gzipThresholdBytes = options.gzipThresholdBytes ?? DEFAULTS.gzipThresholdBytes;
 	const maxRetries = options.maxRetries ?? DEFAULTS.maxRetries;
-	const requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
+	const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_INGEST_REQUEST_TIMEOUT_MS;
 	const fetchFn = options.fetch ?? defaultIngestFetch();
-	const backgroundFetch = options.fetch ?? defaultIngestFetch({ unrefSockets: true });
 	const queue = createQueue(
 		options.maxQueueSize ?? DEFAULTS.maxQueueSize,
 		options.maxQueueBytes ?? DEFAULTS.maxQueueBytes,
@@ -69,6 +69,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	let flushAbort: AbortController | undefined;
 	let flushAbortTimer: ReturnType<typeof setTimeout> | undefined;
 	let flushDeadlineMs = 0;
+	let flushHoldsProcess = false;
 	let inFlightBytes = 0;
 	let retryBytes = 0;
 
@@ -84,19 +85,30 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 		queue.setReservedBytes(inFlightBytes + retryBytes);
 	};
 
+	// One abort + one timer per flush. Ref the timer only when flush/close/shutdown
+	// is waiting; background ticks must not pin the process. Connect timeout lives
+	// in defaultIngestFetch (TCP), not here.
 	const setFlushDeadline = (timeoutMs: number, holdProcess = false) => {
 		const nextDeadline = timeoutMs > 0 ? Date.now() + timeoutMs : Number.POSITIVE_INFINITY;
-		if (flushAbort && nextDeadline >= flushDeadlineMs) return;
-		flushDeadlineMs = nextDeadline;
-		if (!flushAbort) flushAbort = new AbortController();
-		if (flushAbortTimer) clearTimeout(flushAbortTimer);
-		if (Number.isFinite(nextDeadline)) {
-			flushAbortTimer = setTimeout(
-				() => flushAbort?.abort(),
-				Math.max(0, nextDeadline - Date.now()),
-			);
-			if (!holdProcess) flushAbortTimer.unref?.();
+		if (holdProcess) flushHoldsProcess = true;
+		const shouldReplace = !flushAbort || nextDeadline < flushDeadlineMs;
+		if (!shouldReplace && !holdProcess) return;
+		if (shouldReplace) {
+			flushDeadlineMs = nextDeadline;
+			if (!flushAbort) flushAbort = new AbortController();
 		}
+		if (flushAbortTimer) clearTimeout(flushAbortTimer);
+		if (!Number.isFinite(flushDeadlineMs)) {
+			flushAbortTimer = undefined;
+			return;
+		}
+		// Re-arm even when the deadline does not move: shutdown/awaited flush
+		// must not inherit an unref'd timer from a background tick.
+		flushAbortTimer = setTimeout(
+			() => flushAbort?.abort(),
+			Math.max(0, flushDeadlineMs - Date.now()),
+		);
+		if (!flushHoldsProcess) flushAbortTimer.unref?.();
 	};
 
 	const clearFlushDeadline = () => {
@@ -104,6 +116,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 		flushAbortTimer = undefined;
 		flushAbort = undefined;
 		flushDeadlineMs = 0;
+		flushHoldsProcess = false;
 	};
 
 	const schedule = () => {
@@ -148,11 +161,8 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 	const whenAborted = (signal: AbortSignal) =>
 		new Promise<never>((_, reject) => {
 			const abort = () => reject(signal.reason ?? new Error('aborted'));
-			if (signal.aborted) {
-				abort();
-				return;
-			}
 			signal.addEventListener('abort', abort, { once: true });
+			if (signal.aborted) abort();
 		});
 
 	const performFlush = async (): Promise<void> => {
@@ -209,7 +219,9 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 						events.push(item.event);
 					}
 				}
+
 				const retainOrDrop = (nextReplays: number, createdAt: number) => {
+					inFlightBytes = 0;
 					if (
 						nextReplays >= DEFAULTS.maxBatchReplays ||
 						Date.now() - createdAt >= DEFAULTS.maxRetryBatchAgeMs
@@ -219,9 +231,8 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 						retryBytes = 0;
 					} else {
 						retryBatch = { items: batch, idempotencyKey, createdAt, replays: nextReplays };
-						retryBytes = inFlightBytes;
+						retryBytes = estimateItemsBytes(batch);
 					}
-					inFlightBytes = 0;
 					syncReservedBytes();
 				};
 
@@ -241,8 +252,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 					scrubPii: options.scrubPii,
 					gzipThresholdBytes,
 					maxRetries: shuttingDown ? 0 : maxRetries,
-					requestTimeoutMs,
-					fetch: shuttingDown ? fetchFn : backgroundFetch,
+					fetch: fetchFn,
 					signal: controller.signal,
 				});
 				sendAttempts += result.attempts;
@@ -251,8 +261,21 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 				rateLimitedResponses += result.rateLimitedResponses;
 				serverErrorResponses += result.serverErrorResponses;
 				if (result.aborted) flushTimeouts++;
-				if (result.outcome === 'ok') batchesSucceeded++;
-				else {
+				if (result.outcome === 'ok') {
+					batchesSucceeded++;
+					const eventBurstKeys: (string | undefined)[] = [];
+					const summaryBurstKeys: (string | undefined)[] = [];
+					for (const item of batch) {
+						if (item.kind === 'event') eventBurstKeys.push(item.burstKey);
+						else summaryBurstKeys.push(item.burstKey);
+					}
+					options.onGroupingRefs?.({
+						eventBurstKeys,
+						summaryBurstKeys,
+						eventGroupingRefs: result.eventGroupingRefs,
+						summaryGroupingRefs: result.summaryGroupingRefs,
+					});
+				} else {
 					lastFailureKind = result.failureKind;
 					lastFailureStatusCode = result.statusCode;
 					if (result.outcome === 'dropped') batchesDropped++;
@@ -319,16 +342,17 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 		priority = 'first',
 		rawFrames = [],
 		encodedBytes,
+		burstKey,
 	) => {
 		if (!enabled || closed) return;
-		queue.enqueue({ kind: 'event', event, priority, rawFrames, encodedBytes });
+		queue.enqueue({ kind: 'event', event, priority, rawFrames, encodedBytes, burstKey });
 		schedule();
 		if (queue.size() >= batchSize) kickBackgroundFlush();
 	};
 
-	const enqueueSummary: Transport['enqueueSummary'] = (summary, rawFrames = []) => {
+	const enqueueSummary: Transport['enqueueSummary'] = (summary, rawFrames = [], burstKey) => {
 		if (!enabled || closed) return;
-		queue.enqueue({ kind: 'summary', summary, priority: 'summary', rawFrames });
+		queue.enqueue({ kind: 'summary', summary, priority: 'summary', rawFrames, burstKey });
 		schedule();
 		if (queue.size() >= batchSize) kickBackgroundFlush();
 	};
@@ -379,21 +403,9 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 		unregisterSignals();
 		shuttingDown = true;
 		// Flush before closed=true — otherwise flush no-ops and drops the queue.
-		await new Promise<void>((resolve, reject) => {
-			const timer = setTimeout(resolve, DEFAULTS.shutdownFlushMs + 250);
-			void flush(DEFAULTS.shutdownFlushMs).then(
-				() => {
-					clearTimeout(timer);
-					resolve();
-				},
-				(error) => {
-					clearTimeout(timer);
-					reject(error);
-				},
-			);
-		});
-		dropRemainingOnExit();
+		await flush(DEFAULTS.shutdownFlushMs).catch(() => {});
 		closed = true;
+		dropRemainingOnExit();
 		queue.clear();
 		retryBatch = null;
 	};

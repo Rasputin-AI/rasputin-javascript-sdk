@@ -1,6 +1,13 @@
-import * as http from 'node:http';
-import * as https from 'node:https';
+import * as net from 'node:net';
+import * as tls from 'node:tls';
 import type { TransportFetch } from './transport-types';
+
+const CONNECT_TIMEOUT_MS = 2_000;
+
+const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+
+const connectTimeoutError = () =>
+	Object.assign(new Error('connect timeout'), { name: 'ConnectTimeoutError' });
 
 const headerRecord = (headers: RequestInit['headers']): Record<string, string> => {
 	const view = new Headers(headers);
@@ -11,97 +18,187 @@ const headerRecord = (headers: RequestInit['headers']): Record<string, string> =
 	return record;
 };
 
-const writeBody = (req: http.ClientRequest, body: RequestInit['body']) => {
-	if (body == null) {
-		req.end();
-		return;
-	}
-	if (typeof body === 'string') {
-		req.end(body);
-		return;
-	}
+const toBuffer = (body: RequestInit['body']): Buffer => {
+	if (body == null) return Buffer.alloc(0);
+	if (typeof body === 'string') return Buffer.from(body);
 	if (ArrayBuffer.isView(body)) {
-		req.end(Buffer.from(body.buffer, body.byteOffset, body.byteLength));
-		return;
+		return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
 	}
-	if (body instanceof ArrayBuffer) {
-		req.end(Buffer.from(body));
-		return;
+	if (body instanceof ArrayBuffer) return Buffer.from(body);
+	return Buffer.alloc(0);
+};
+
+const encodeHttpRequest = (url: URL, init?: RequestInit): Buffer => {
+	const method = (init?.method ?? 'GET').toUpperCase();
+	const path = `${url.pathname}${url.search}` || '/';
+	const headers = headerRecord(init?.headers);
+	const body = toBuffer(init?.body ?? null);
+	if (body.length > 0 && headers['content-length'] === undefined) {
+		headers['content-length'] = String(body.length);
 	}
-	req.end();
+	if (headers.host === undefined) headers.host = url.host;
+	if (headers.connection === undefined) headers.connection = 'close';
+	const head = [`${method} ${path} HTTP/1.1`];
+	for (const [key, value] of Object.entries(headers)) {
+		head.push(`${key}: ${value}`);
+	}
+	return Buffer.concat([Buffer.from(`${head.join('\r\n')}\r\n\r\n`), body]);
+};
+
+const tryDecodeChunked = (raw: Buffer): Buffer | null => {
+	const parts: Buffer[] = [];
+	let offset = 0;
+	for (;;) {
+		const lineEnd = raw.indexOf('\r\n', offset);
+		if (lineEnd < 0) return null;
+		const size = Number.parseInt(raw.subarray(offset, lineEnd).toString('ascii'), 16);
+		if (!Number.isFinite(size) || size < 0) throw new Error('invalid chunk size');
+		const dataStart = lineEnd + 2;
+		if (size === 0) return raw.length < dataStart + 2 ? null : Buffer.concat(parts);
+		const dataEnd = dataStart + size;
+		if (raw.length < dataEnd + 2) return null;
+		parts.push(raw.subarray(dataStart, dataEnd));
+		offset = dataEnd + 2;
+	}
+};
+
+// BodyInit rejects Buffer's ArrayBufferLike backing store.
+const toResponseBody = (buf: Buffer): Uint8Array<ArrayBuffer> => {
+	const copy = new Uint8Array(buf.byteLength);
+	copy.set(buf);
+	return copy;
+};
+
+const tryParseHttpResponse = (raw: Buffer, connectionClosed: boolean): Response | null => {
+	const split = raw.indexOf('\r\n\r\n');
+	if (split < 0) return null;
+	const lines = raw.subarray(0, split).toString('latin1').split('\r\n');
+	const status = /^HTTP\/\d\.\d (\d{3})/.exec(lines[0] ?? '');
+	if (!status) throw new Error('invalid HTTP response');
+	const headers = new Headers();
+	for (const line of lines.slice(1)) {
+		const colon = line.indexOf(':');
+		if (colon < 0) continue;
+		headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+	}
+	const body = raw.subarray(split + 4);
+	if (headers.get('transfer-encoding')?.toLowerCase().includes('chunked')) {
+		const decoded = tryDecodeChunked(body);
+		return decoded === null
+			? null
+			: new Response(toResponseBody(decoded), { status: Number(status[1]), headers });
+	}
+	const lengthHeader = headers.get('content-length');
+	if (lengthHeader !== null) {
+		const length = Number(lengthHeader);
+		if (!Number.isInteger(length) || length < 0) throw new Error('invalid content-length');
+		if (body.length < length) return null;
+		return new Response(toResponseBody(body.subarray(0, length)), {
+			status: Number(status[1]),
+			headers,
+		});
+	}
+	return connectionClosed
+		? new Response(toResponseBody(body), { status: Number(status[1]), headers })
+		: null;
 };
 
 /**
- * Node and Bun `fetch` can ignore AbortSignal during SYN_SENT (Windows to an
- * unroutable address) or leave the socket open after abort. `http.request` plus
- * `destroy()` actually tears that connection down.
+ * fetch and Bun's node:http ignore abort/unref during SYN_SENT and pin process
+ * exit. net.Socket destroy() actually cancels that connect. The 2s timer is
+ * connect-only; once TCP is up, the caller's abort signal bounds the wait.
  */
-const createNodeHttpFetch =
-	(unrefSockets = false): TransportFetch =>
-	(input, init) =>
-		new Promise((resolve, reject) => {
-			let parsed: URL;
-			try {
-				parsed = new URL(String(input));
-			} catch (error) {
-				reject(error);
-				return;
-			}
-			const lib = parsed.protocol === 'https:' ? https : http;
-			const req = lib.request(
-				{
-					protocol: parsed.protocol,
-					hostname: parsed.hostname,
-					port: parsed.port,
-					path: `${parsed.pathname}${parsed.search}`,
-					method: init?.method ?? 'GET',
-					headers: headerRecord(init?.headers),
-					agent: false,
-				},
-				(response) => {
-					const chunks: Buffer[] = [];
-					response.on('data', (chunk) => {
-						chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-					});
-					response.on('end', () => {
-						const headers = new Headers();
-						for (const [key, value] of Object.entries(response.headers)) {
-							if (value === undefined) continue;
-							if (Array.isArray(value)) {
-								for (const item of value) headers.append(key, item);
-							} else {
-								headers.set(key, value);
-							}
-						}
-						resolve(
-							new Response(Buffer.concat(chunks), {
-								status: response.statusCode ?? 0,
-								headers,
-							}),
-						);
-					});
-				},
-			);
-			const abort = () => {
-				req.destroy();
-				reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-			};
-			if (init?.signal) {
-				if (init.signal.aborted) {
-					abort();
-					return;
-				}
-				init.signal.addEventListener('abort', abort, { once: true });
-			}
-			if (unrefSockets) {
-				req.on('socket', (socket) => {
-					socket.unref();
-				});
-			}
-			req.setTimeout(5_000, abort);
-			req.on('error', reject);
-			writeBody(req, init?.body ?? null);
-		});
+export const defaultIngestFetch = (): TransportFetch => (input, init) =>
+	new Promise((resolve, reject) => {
+		let parsed: URL;
+		try {
+			parsed = new URL(String(input));
+		} catch (error) {
+			reject(error);
+			return;
+		}
+		if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+			reject(new Error(`unsupported protocol: ${parsed.protocol}`));
+			return;
+		}
+		if (init?.signal?.aborted) {
+			reject(abortError());
+			return;
+		}
 
-export const defaultIngestFetch = (options?: { unrefSockets?: boolean }): TransportFetch =>
-	createNodeHttpFetch(options?.unrefSockets === true);
+		const port = Number(parsed.port) || (parsed.protocol === 'https:' ? 443 : 80);
+		const socket =
+			parsed.protocol === 'https:'
+				? tls.connect({ host: parsed.hostname, port, servername: parsed.hostname })
+				: net.connect({ host: parsed.hostname, port });
+		// Otherwise a SYN_SENT ingest holds a short-lived process until OS TCP timeout.
+		socket.unref();
+
+		let settled = false;
+		let sent = false;
+		let connectTimer: ReturnType<typeof setTimeout> | undefined;
+
+		const finish = (error: Error | null, response?: Response) => {
+			if (settled) return;
+			settled = true;
+			if (connectTimer) {
+				clearTimeout(connectTimer);
+				connectTimer = undefined;
+			}
+			socket.destroy();
+			if (error) reject(error);
+			else if (response) resolve(response);
+		};
+
+		// Ref'd so this abort still runs when the socket is unref'd (Bun would skip it).
+		connectTimer = setTimeout(() => {
+			// Bun can deliver 'connect' before a due timer; don't kill a live request.
+			if (sent || settled) return;
+			finish(connectTimeoutError());
+		}, CONNECT_TIMEOUT_MS);
+
+		const onConnected = () => {
+			if (settled || sent) return;
+			sent = true;
+			if (connectTimer) {
+				clearTimeout(connectTimer);
+				connectTimer = undefined;
+			}
+			try {
+				socket.write(encodeHttpRequest(parsed, init));
+			} catch (error) {
+				finish(error instanceof Error ? error : new Error(String(error)));
+			}
+		};
+
+		if (parsed.protocol === 'https:') {
+			socket.once('secureConnect', onConnected);
+		} else {
+			socket.once('connect', onConnected);
+			if (socket.remoteAddress) onConnected();
+		}
+
+		init?.signal?.addEventListener('abort', () => finish(abortError()), { once: true });
+		if (init?.signal?.aborted) finish(abortError());
+
+		let buf = Buffer.alloc(0);
+		socket.on('data', (chunk: Buffer) => {
+			buf = Buffer.concat([buf, chunk]);
+			try {
+				const response = tryParseHttpResponse(buf, false);
+				if (response) finish(null, response);
+			} catch (error) {
+				finish(error instanceof Error ? error : new Error(String(error)));
+			}
+		});
+		socket.on('end', () => {
+			try {
+				const response = tryParseHttpResponse(buf, true);
+				if (response) finish(null, response);
+				else finish(new Error('incomplete HTTP response'));
+			} catch (error) {
+				finish(error instanceof Error ? error : new Error(String(error)));
+			}
+		});
+		socket.on('error', (error: Error) => finish(error));
+	});
