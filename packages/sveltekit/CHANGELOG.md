@@ -1,5 +1,27 @@
 # @rasputin-ai/sveltekit
 
+## 0.8.0
+
+### Minor Changes
+
+- 5aa6ff1: Include throw-site line and column in the burst key so two positions in the same function do not share a grouping_ref.
+- 5aa6ff1: Attach ingest grouping_ref on events and summaries, split burst buckets by route/method/message (without the generic id token), and raise the ingest request timeout to 20s so mixed Jev classify can finish.
+
+### Patch Changes
+
+- a9be97b: Narrow default key redaction to names that are the secret itself (password, cookie, authorization, secret). Ambiguous names such as token and apiKey are left for ingest.
+- a9be97b: Add a `scrubPII` init option, default true, so ingest can skip personal-data redaction while still stripping secrets.
+- 032401f: Abort unreachable ingest connects in 2s without treating a live classify as timed out. Flush uses one abort timer (ref'd only when something is waiting) so shutdown cannot hang on Bun.
+- Updated dependencies [5aa6ff1]
+- Updated dependencies [a9be97b]
+- Updated dependencies [5aa6ff1]
+- Updated dependencies [a9be97b]
+- Updated dependencies [a9be97b]
+- Updated dependencies [032401f]
+  - @rasputin-ai/core@0.8.0
+  - @rasputin-ai/node@0.8.0
+  - @rasputin-ai/browser@0.8.0
+
 ## 0.7.1
 
 ### Patch Changes
