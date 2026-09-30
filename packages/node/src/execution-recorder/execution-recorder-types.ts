@@ -58,16 +58,6 @@ export type ExecutionRecorderOptions = {
 	/** Maximum size of one captured value after serialization. Default: 16 KiB. */
 	maxSerializedValueBytes?: number;
 	/**
-	 * Soft size goal for the whole snapshot sent with an error. Extra reconstruction
-	 * data is dropped first to stay near this. Default: 256 KiB.
-	 */
-	runtimeStateTargetBytes?: number;
-	/**
-	 * Hard size limit for that snapshot. Values are dropped before call history.
-	 * Default: 512 KiB.
-	 */
-	maxRuntimeStateBytes?: number;
-	/**
 	 * How long a recording may hold process-wide memory budget, in milliseconds.
 	 * Covers unfinished work and finished work that still has in-flight instrumented
 	 * calls (SSE, WebSockets, abandoned promises). After this age the recording is

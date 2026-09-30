@@ -350,10 +350,6 @@ export const createExecutionRecorder = (
 	});
 	const excludesSource = createSourceExclusionMatcher(options.excludeSources);
 	const journalPool = new ExecutionJournalPool(maxEventsPerExecution);
-	const runtimeStateSizeBudget = {
-		targetBytes: options.runtimeStateTargetBytes,
-		maximumBytes: options.maxRuntimeStateBytes,
-	};
 	const plansByRuntimeId: Array<PreparedFunctionPlan | undefined> = [];
 	let executionCounter = 0;
 	let nextRuntimePlanId = 1;
@@ -629,7 +625,7 @@ export const createExecutionRecorder = (
 		state.recorder = {
 			inlineWallTimeMs: roundedMilliseconds(recording.inlineRecorderTimeNs),
 		};
-		const boundedState = enforceRuntimeStateSizeBudget(state, runtimeStateSizeBudget);
+		const boundedState = enforceRuntimeStateSizeBudget(state);
 		addRecorderTime(recording, process.hrtime.bigint() - sizeBudgetStartedAtNs);
 		boundedState.recorder = {
 			inlineWallTimeMs: roundedMilliseconds(recording.inlineRecorderTimeNs),
@@ -637,7 +633,7 @@ export const createExecutionRecorder = (
 		// Ordinary states need one size check. A state that was changed gets one final settlement pass
 		// because updating recorder timing can alter its compact JSON size by a few bytes.
 		return boundedState.truncated?.size
-			? enforceRuntimeStateSizeBudget(boundedState, runtimeStateSizeBudget)
+			? enforceRuntimeStateSizeBudget(boundedState)
 			: boundedState;
 	};
 

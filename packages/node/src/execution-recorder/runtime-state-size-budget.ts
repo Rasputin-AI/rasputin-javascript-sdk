@@ -5,26 +5,17 @@ import {
 	rasputinUnavailable,
 } from '@rasputin-ai/core';
 
-const DEFAULT_RUNTIME_STATE_TARGET_BYTES = 256 * 1024;
-const DEFAULT_MAX_RUNTIME_STATE_BYTES = 512 * 1024;
+export const MAX_RUNTIME_STATE_BYTES = 256 * 1024;
 
 const VALUE_OMITTED_REASON = 'runtime_state_size_budget';
 
 const encodedBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
 
-const boundedLimit = (value: number | undefined, fallback: number) =>
-	Number.isFinite(value) ? Math.max(4 * 1024, Math.floor(value!)) : fallback;
-
-const sizeMetadata = (
-	originalBytes: number,
-	targetBytes: number,
-	maximumBytes: number,
-): RuntimeStateSizeTruncation => ({
+const sizeMetadata = (originalBytes: number): RuntimeStateSizeTruncation => ({
 	reason: 'runtime_state_size_budget',
 	originalBytes,
 	finalBytes: 0,
-	targetBytes,
-	maximumBytes,
+	maximumBytes: MAX_RUNTIME_STATE_BYTES,
 	eventValuesDropped: 0,
 	eventsDropped: 0,
 	functionDefinitionsDropped: 0,
@@ -135,25 +126,19 @@ const minimalState = (
 
 /**
  * Bound the complete compact-JSON runtime state after materialization. Captured function values
- * are only omitted above the hard ceiling; call boundaries and timings remain until a final
+ * are omitted above 256 KiB; call boundaries and timings remain until a final
  * pathological-metadata fallback is required.
  */
 export const enforceRuntimeStateSizeBudget = (
 	input: RuntimeExecutionState,
-	options: { targetBytes?: number; maximumBytes?: number } = {},
 ): RuntimeExecutionState => {
-	const maximumBytes = boundedLimit(options.maximumBytes, DEFAULT_MAX_RUNTIME_STATE_BYTES);
-	const targetBytes = Math.min(
-		maximumBytes,
-		boundedLimit(options.targetBytes, DEFAULT_RUNTIME_STATE_TARGET_BYTES),
-	);
 	const initialBytes = encodedBytes(input);
 	const existingSize = input.truncated?.size;
-	if (existingSize && initialBytes <= maximumBytes) return settleFinalBytes(input);
-	if (initialBytes <= maximumBytes) return input;
+	if (existingSize && initialBytes <= MAX_RUNTIME_STATE_BYTES) return settleFinalBytes(input);
+	if (initialBytes <= MAX_RUNTIME_STATE_BYTES) return input;
 
 	const originalBytes = existingSize?.originalBytes ?? initialBytes;
-	const size = sizeMetadata(originalBytes, targetBytes, maximumBytes);
+	const size = sizeMetadata(originalBytes);
 	let state = input;
 
 	const stripped = dropEventValues(state.events);
@@ -171,7 +156,7 @@ export const enforceRuntimeStateSizeBudget = (
 			size,
 		),
 	);
-	if (encodedBytes(state) <= maximumBytes) return state;
+	if (encodedBytes(state) <= MAX_RUNTIME_STATE_BYTES) return state;
 
 	size.eventsDropped += state.events.length;
 	size.functionDefinitionsDropped += state.functions.length;
@@ -196,10 +181,10 @@ export const enforceRuntimeStateSizeBudget = (
 			size,
 		),
 	);
-	if (encodedBytes(state) <= maximumBytes) return state;
+	if (encodedBytes(state) <= MAX_RUNTIME_STATE_BYTES) return state;
 
 	state = settleFinalBytes(minimalState(state, size));
-	if (encodedBytes(state) <= maximumBytes) return state;
+	if (encodedBytes(state) <= MAX_RUNTIME_STATE_BYTES) return state;
 
 	const emergency: RuntimeExecutionState = {
 		version: 4,

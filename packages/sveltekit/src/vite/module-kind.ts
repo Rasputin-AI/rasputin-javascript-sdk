@@ -9,10 +9,10 @@ export const isServerOnlyPath = (path: string): boolean =>
 	path.endsWith('+server.js') ||
 	path.includes('/hooks.server.');
 
-export const isFrameworkGeneratedPath = (path: string): boolean =>
+const isFrameworkGeneratedPath = (path: string): boolean =>
 	path.includes('/.svelte-kit/') || path.includes('/node_modules/');
 
-export const isJsModulePath = (path: string): boolean =>
+const isJsModulePath = (path: string): boolean =>
 	/\.[cm]?[jt]sx?$/.test(path) && !isSvelteFilePath(path);
 
 export const isApplicationJsPath = (id: string, onlyIfPathIncludes?: string[]): boolean => {

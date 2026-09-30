@@ -157,16 +157,14 @@ export type RuntimeExecutionRecorderMetrics = {
 	inlineWallTimeMs: number;
 };
 
-/** What was dropped when the snapshot hit `maxRuntimeStateBytes`. */
+/** What was dropped when the snapshot exceeded the 256 KiB size cap. */
 export type RuntimeStateSizeTruncation = {
 	reason: 'runtime_state_size_budget';
 	/** Size of the snapshot before anything was dropped, in bytes. */
 	originalBytes: number;
 	/** Size after dropping, in bytes. */
 	finalBytes: number;
-	/** Soft size goal (`runtimeStateTargetBytes`). */
-	targetBytes: number;
-	/** Hard size limit (`maxRuntimeStateBytes`). */
+	/** Size cap applied when this snapshot was truncated. */
 	maximumBytes: number;
 	/** Argument and return values cleared from events. */
 	eventValuesDropped: number;

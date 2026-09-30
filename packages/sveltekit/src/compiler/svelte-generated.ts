@@ -20,9 +20,7 @@ const isDescendant = (root: ts.Node, node: ts.Node): boolean => {
 	return false;
 };
 
-export const svelteCallMethod = (
-	call: ts.CallExpression | ts.NewExpression,
-): string | undefined => {
+const svelteCallMethod = (call: ts.CallExpression | ts.NewExpression): string | undefined => {
 	const callee = call.expression;
 	if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) {
 		return undefined;
