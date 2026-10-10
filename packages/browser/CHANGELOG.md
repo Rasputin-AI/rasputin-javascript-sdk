@@ -1,5 +1,11 @@
 # @rasputin-ai/browser
 
+## 0.9.1
+
+### Patch Changes
+
+- b0e9063: `logSuccess` now defaults to `false`. Set `logSuccess: true` to print the one-time configuration summary on successful setup. Failure warnings are unchanged.
+
 ## 0.9.0
 
 ### Minor Changes
