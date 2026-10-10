@@ -1,5 +1,11 @@
 # @rasputin-ai/core
 
+## 0.9.0
+
+### Minor Changes
+
+- 3c29b43: Remove the unused `runtimeStateTargetBytes` and `maxRuntimeStateBytes` recorder options. Error snapshots are capped at 256 KiB.
+
 ## 0.8.0
 
 ### Minor Changes
