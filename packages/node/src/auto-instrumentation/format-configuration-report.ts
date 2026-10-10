@@ -38,6 +38,9 @@ const issueHeadline = (issue: SourceVerification['unresolved'][number]): string 
 	if (issue.reason === 'invalid_mapping') {
 		return `The configured package root for ${target} does not match this Git release.`;
 	}
+	if (issue.reason === 'commit_not_found') {
+		return `GitHub does not have this release commit while locating ${target}.`;
+	}
 	return `GitHub could not be reached while locating ${target}.`;
 };
 
@@ -58,10 +61,13 @@ const formatIssue = (issue: SourceVerification['unresolved'][number]): string[] 
 export const formatConfigurationReport = (input: ConfigurationReportInput): string => {
 	const packages = input.verification.packages ?? [];
 	const unresolved = input.verification.unresolved;
-	const mappingIssues = unresolved.filter((issue) => issue.reason !== 'github_unavailable');
+	const mappingIssues = unresolved.filter(
+		(issue) => issue.reason !== 'github_unavailable' && issue.reason !== 'commit_not_found',
+	);
 	const githubUnavailable =
 		input.verification.status === 'unavailable' ||
 		unresolved.some((issue) => issue.reason === 'github_unavailable');
+	const commitNotFound = input.verification.status === 'commit_not_found';
 	const verified = input.uploaded && input.verification.status === 'verified';
 
 	const lines = [
@@ -114,16 +120,20 @@ export const formatConfigurationReport = (input: ConfigurationReportInput): stri
 		lines.push('! upload failed');
 	} else {
 		lines.push('✓ uploaded');
-		lines.push(
-			verified
-				? '✓ verified against GitHub'
-				: '! some source files could not be mapped to this Git release',
-		);
+		if (verified) {
+			lines.push('✓ verified against GitHub');
+		} else if (commitNotFound) {
+			lines.push('! this Git commit was not found in the connected repository');
+		} else {
+			lines.push('! some source files could not be mapped to this Git release');
+		}
 	}
 
 	lines.push('', 'GitHub');
 	if (!input.uploaded) {
 		lines.push('! not verified');
+	} else if (commitNotFound) {
+		lines.push('! push this commit to GitHub so Rasputin can map source');
 	} else if (githubUnavailable) {
 		lines.push('! repository is not connected, or this release could not be read');
 	} else {

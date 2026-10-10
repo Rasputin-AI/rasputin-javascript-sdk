@@ -81,8 +81,9 @@ export type SourceVerificationIssue = {
 	 * `ambiguous` — more than one possible file; set `sourceRoot` or `sourceRoots`.
 	 * `invalid_mapping` — `sourceRoot` / `sourceRoots` does not match the repo.
 	 * `github_unavailable` — Rasputin could not read the release from GitHub.
+	 * `commit_not_found` — the Git commit set as `release` is not in the connected repository.
 	 */
-	reason: 'not_found' | 'ambiguous' | 'invalid_mapping' | 'github_unavailable';
+	reason: 'not_found' | 'ambiguous' | 'invalid_mapping' | 'github_unavailable' | 'commit_not_found';
 	/** Other matching paths, when `reason` is `ambiguous`. */
 	candidates?: string[];
 };
@@ -102,8 +103,9 @@ export type SourceVerification = {
 	 * `partial` — some files mapped, some did not.
 	 * `ambiguous` — at least one file matched more than one path.
 	 * `unavailable` — Rasputin could not check GitHub.
+	 * `commit_not_found` — the Git commit set as `release` is not in the connected repository.
 	 */
-	status: 'verified' | 'partial' | 'ambiguous' | 'unavailable';
+	status: 'verified' | 'partial' | 'ambiguous' | 'unavailable' | 'commit_not_found';
 	/** How many files mapped uniquely. */
 	verified: number;
 	/** Files that did not map, with the reason. */
