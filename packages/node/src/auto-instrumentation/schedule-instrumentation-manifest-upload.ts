@@ -189,7 +189,7 @@ export const scheduleInstrumentationManifestUpload = (
 								clearRetry();
 
 								if (verification.status === 'verified') {
-									if (!loggedSuccess && options.logSuccess !== false) {
+									if (!loggedSuccess && options.logSuccess === true) {
 										loggedSuccess = true;
 										console.info(report(manifest, true, verification));
 									}

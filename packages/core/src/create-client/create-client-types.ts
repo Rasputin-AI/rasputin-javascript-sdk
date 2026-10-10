@@ -51,9 +51,9 @@ type RasputinBaseOptions = {
 
 	/**
 	 * Print a configuration summary when setup succeeds. Failures always log.
-	 * Set to `false` to keep production logs quiet.
+	 * Set to `true` to log successful setup.
 	 *
-	 * @default true
+	 * @default false
 	 */
 	logSuccess?: boolean;
 

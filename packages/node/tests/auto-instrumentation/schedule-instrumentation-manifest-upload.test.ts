@@ -45,6 +45,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 			release: 'abcdef0',
 			apiUrl: 'http://localhost:3000',
 			enabled: true,
+			logSuccess: true,
 			fetch: async (_input, init) => {
 				received.push(init?.body ? JSON.parse(String(init.body)) : null);
 				return Response.json({

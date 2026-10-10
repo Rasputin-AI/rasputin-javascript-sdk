@@ -39,7 +39,7 @@ export type RasputinBrowserOptions = {
 	apiUrl?: string;
 	/**
 	 * Print a configuration summary when setup succeeds. Failures always log.
-	 * @default true
+	 * @default false
 	 */
 	logSuccess?: boolean;
 	/**

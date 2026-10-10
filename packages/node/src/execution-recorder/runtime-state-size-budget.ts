@@ -5,7 +5,7 @@ import {
 	rasputinUnavailable,
 } from '@rasputin-ai/core';
 
-export const MAX_RUNTIME_STATE_BYTES = 256 * 1024;
+export const MAX_RUNTIME_STATE_BYTES = 256 * 1024; // 256 KiB
 
 const VALUE_OMITTED_REASON = 'runtime_state_size_budget';
 

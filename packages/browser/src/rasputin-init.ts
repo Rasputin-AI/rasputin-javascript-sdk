@@ -319,7 +319,7 @@ export const RasputinInit = (options: RasputinBrowserOptions): RasputinBrowserCl
 		};
 
 		setSlot({ refs: 1, client });
-		if (internal.logSuccess !== false) {
+		if (internal.logSuccess === true) {
 			console.info('[rasputin] browser SDK ready', {
 				environment,
 				release: release || null,
