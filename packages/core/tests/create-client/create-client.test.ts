@@ -271,18 +271,18 @@ describe('createClient', () => {
 		expect(body.summaries[0]?.stack_frames).toEqual(body.events[0]?.stack_frames);
 	});
 
-	test('POSTs scrub_pii true by default and false when opted out', async () => {
+	test('POSTs scrub_pii false by default and true when opted in', async () => {
+		const defaultClient = recordingFetch();
+		const clientWithDefault = client({}, { fetch: defaultClient.fetch });
+		clientWithDefault.captureException(new Error('pii off'));
+		await clientWithDefault.flush(5_000);
+		expect(defaultClient.received[0]?.body).toMatchObject({ scrub_pii: false });
+
 		const enabled = recordingFetch();
-		const enabledClient = client({}, { fetch: enabled.fetch });
+		const enabledClient = client({ scrubPII: true }, { fetch: enabled.fetch });
 		enabledClient.captureException(new Error('pii on'));
 		await enabledClient.flush(5_000);
 		expect(enabled.received[0]?.body).toMatchObject({ scrub_pii: true });
-
-		const disabled = recordingFetch();
-		const disabledClient = client({ scrubPII: false }, { fetch: disabled.fetch });
-		disabledClient.captureException(new Error('pii off'));
-		await disabledClient.flush(5_000);
-		expect(disabled.received[0]?.body).toMatchObject({ scrub_pii: false });
 	});
 
 	test('does not send when release is missing or not a git SHA', async () => {

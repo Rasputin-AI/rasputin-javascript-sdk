@@ -297,21 +297,21 @@ describe('createTransport', () => {
 		expect(received[0]).toMatchObject({
 			sdk_version: '0.1.0',
 			sdk_name: '@rasputin-ai/core',
-			scrub_pii: true,
+			scrub_pii: false,
 		});
 	});
 
-	test('POSTs scrub_pii false when opted out', async () => {
+	test('POSTs scrub_pii true when opted in', async () => {
 		const { fetch, received } = recordingFetch();
 		const client = transport({
 			batchSize: 1,
 			fetch,
-			scrubPii: false,
+			scrubPii: true,
 		});
-		client.enqueue(sampleEvent('keep-pii'));
+		client.enqueue(sampleEvent('scrub-pii'));
 		await client.flush(5_000);
 
-		expect(received[0]).toMatchObject({ scrub_pii: false });
+		expect(received[0]).toMatchObject({ scrub_pii: true });
 	});
 
 	test('POSTs summaries alongside events', async () => {

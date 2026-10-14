@@ -95,7 +95,7 @@ type RasputinBaseOptions = {
 	 * phone numbers from stored runtime state. Authentication secrets are always
 	 * redacted. Set to `false` to keep personal data in captured values.
 	 *
-	 * @default true
+	 * @default false
 	 */
 	scrubPII?: boolean;
 };

@@ -183,7 +183,7 @@ export const createBrowserTransport = (options: CreateBrowserTransportOptions) =
 			...(summaries.length > 0 ? { summaries } : {}),
 			sdk_version: options.sdkVersion,
 			sdk_name: options.sdkName,
-			scrub_pii: options.scrubPii !== false,
+			scrub_pii: options.scrubPii === true,
 			idempotency_key: idempotencyKey,
 		});
 

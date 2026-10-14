@@ -242,7 +242,7 @@ export const RasputinInit = (options: RasputinBrowserOptions): RasputinBrowserCl
 			publicKey: parsed.publicKey,
 			sdkName: SDK_NAME,
 			sdkVersion: SDK_VERSION,
-			scrubPii: internal.scrubPII !== false,
+			scrubPii: internal.scrubPII === true,
 			enabled: ingestEnabled,
 			fetch: internal.fetch,
 			beforeFlush: () => enqueuePendingSummaries(),

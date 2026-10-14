@@ -158,7 +158,7 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 	}
 	if (options.sdkVersion) payload.sdk_version = options.sdkVersion;
 	if (options.sdkName) payload.sdk_name = options.sdkName;
-	payload.scrub_pii = options.scrubPii !== false;
+	payload.scrub_pii = options.scrubPii === true;
 	if (options.idempotencyKey) payload.idempotency_key = options.idempotencyKey;
 	let attempts = 0;
 	let networkErrors = 0;
