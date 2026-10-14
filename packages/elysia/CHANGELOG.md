@@ -1,5 +1,14 @@
 # @rasputin-ai/elysia
 
+## 0.9.1
+
+### Patch Changes
+
+- b0e9063: `logSuccess` now defaults to `false`. Set `logSuccess: true` to print the one-time configuration summary on successful setup. Failure warnings are unchanged.
+- Updated dependencies [b0e9063]
+  - @rasputin-ai/core@0.9.1
+  - @rasputin-ai/node@0.9.1
+
 ## 0.9.0
 
 ### Minor Changes
