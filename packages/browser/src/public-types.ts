@@ -1,10 +1,10 @@
 /**
  * Public browser SDK types.
  *
- * Capture is name-based and bounded. Sensitive parameter and property names
- * are omitted or redacted. DOM values, query-bearing URLs, accessors, and
- * unknown or reactive objects are not expanded. Custom redaction lists are
- * not supported. Only a public project DSN belongs in page JavaScript.
+ * Capture is bounded. Compile-time sensitive parameter names stay redacted.
+ * DOM values, query-bearing URLs, accessors, and unknown or reactive objects
+ * are not expanded. Custom redaction lists are not supported. Only a public
+ * project DSN belongs in page JavaScript. Property-name redaction runs at ingest.
  */
 export type RasputinBrowserOptions = {
 	/**

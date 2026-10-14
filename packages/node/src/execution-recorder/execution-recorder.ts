@@ -6,7 +6,6 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
-	createEnvSecretMatcher,
 	type ErrorObservation,
 	type RuntimeCaptureProfile,
 	type RuntimeFunctionDefinition,
@@ -18,6 +17,7 @@ import {
 	definitionFromEncodedPlan,
 	type EncodedFunctionPlan,
 	encodedPlanOmitsCallValues,
+	passthroughHandle,
 	runExactlyOnce,
 } from '@rasputin-ai/recorder';
 import {
@@ -73,7 +73,7 @@ type CachedRuntimeState = {
 type ActiveExecution = {
 	executionId: string;
 	storageGeneration: number;
-	startedAt: string;
+	startedAtMs: number;
 	startedAtNs: bigint;
 	inlineRecorderTimeNs: bigint;
 	execution: ExecutionMetadata;
@@ -139,7 +139,7 @@ const roundedMilliseconds = (nanoseconds: bigint) =>
 	Math.round((Number(nanoseconds) / 1_000_000) * 10_000) / 10_000;
 
 const addRecorderTime = (recording: ActiveExecution, nanoseconds: bigint) => {
-	if (process.env.RASPUTIN_RECORDER_PHASE_TIMING !== '1' || nanoseconds <= 0n) return;
+	if (!phaseTimingEnabled || nanoseconds <= 0n) return;
 	recording.inlineRecorderTimeNs += nanoseconds;
 };
 
@@ -343,11 +343,7 @@ export const createExecutionRecorder = (
 		maxActiveMemoryBytes,
 		options.maxSerializedValueBytes ?? 16 * 1024,
 	);
-	const envSecretMatcher = createEnvSecretMatcher();
-	const serializer = createSafeSerializer({
-		...options,
-		...(envSecretMatcher.needleCount > 0 ? { redactSecretValues: envSecretMatcher.redact } : {}),
-	});
+	const serializer = createSafeSerializer(options);
 	const excludesSource = createSourceExclusionMatcher(options.excludeSources);
 	const journalPool = new ExecutionJournalPool(maxEventsPerExecution);
 	const plansByRuntimeId: Array<PreparedFunctionPlan | undefined> = [];
@@ -606,7 +602,7 @@ export const createExecutionRecorder = (
 			version: 4,
 			captureProfile: resolveCaptureProfile(recording, events, truncated, capture),
 			executionId: recording.executionId,
-			startedAt: recording.startedAt,
+			startedAt: new Date(recording.startedAtMs).toISOString(),
 			durationMs: elapsedMs(recording.startedAtNs, endedAtNs),
 			recorder: { inlineWallTimeMs: 0 },
 			execution: {
@@ -1068,7 +1064,7 @@ export const createExecutionRecorder = (
 			const recording: ActiveExecution = {
 				executionId: `${Date.now()}-${process.pid}-${++executionCounter}`,
 				storageGeneration: ++storageClock,
-				startedAt: new Date().toISOString(),
+				startedAtMs: Date.now(),
 				startedAtNs: recorderStartedAtNs,
 				inlineRecorderTimeNs: 0n,
 				execution: {
@@ -1313,10 +1309,15 @@ export const createExecutionRecorder = (
 				callback,
 				(value) => {
 					if (recording.journal) {
-						const timestampNs = process.hrtime.bigint() - recording.startedAtNs;
-						const durationNs = process.hrtime.bigint() - startedAtNs;
+						const endedAtNs = process.hrtime.bigint();
 						const returnValue = omitCallValues ? rasputinOmitted() : captureValue(recording, value);
-						recording.journal.finishCall(KIND_EXIT, callId, timestampNs, durationNs, returnValue);
+						recording.journal.finishCall(
+							KIND_EXIT,
+							callId,
+							endedAtNs - recording.startedAtNs,
+							endedAtNs - startedAtNs,
+							returnValue,
+						);
 						stats.functionCallsCaptured++;
 					}
 					settleInFlight(recording);
@@ -1327,11 +1328,12 @@ export const createExecutionRecorder = (
 						return;
 					}
 					const capturedError = serializedError(recording, error, callId);
+					const endedAtNs = process.hrtime.bigint();
 					recording.journal.finishCall(
 						KIND_THROW,
 						callId,
-						process.hrtime.bigint() - recording.startedAtNs,
-						process.hrtime.bigint() - startedAtNs,
+						endedAtNs - recording.startedAtNs,
+						endedAtNs - startedAtNs,
 						capturedError.value,
 					);
 					stats.functionCallsCaptured++;
@@ -1342,67 +1344,210 @@ export const createExecutionRecorder = (
 		});
 	};
 
-	const noopHandle: PreparedCallHandle = {
-		leave: (value) => value,
-		fail: () => {},
-		end: () => {},
-		run: function __rasputinHandleRun__(callback) {
-			return runExactlyOnce((invoke) => invoke(), callback);
-		},
-		suspend: (value) => value,
-		resume: (value) => value,
+	const noopHandle = passthroughHandle();
+
+	type CallMode = 'excluded' | 'suppressed' | 'dropped' | 'idle' | 'captured' | 'expired';
+
+	type CallFrame = PreparedCallHandle & {
+		mode: CallMode;
+		status: 'open' | 'left' | 'failed';
+		pendingReturn: unknown;
+		ended: boolean;
+		suspended: boolean;
+		startedAtNs: bigint;
+		callId: number;
+		recording: ActiveExecution;
+		plan: PreparedFunctionPlan | undefined;
+		args: ArrayLike<unknown>;
+		omitCallValues: boolean;
+		parentCallId: number | undefined;
+		parentStore: ExecutionStore;
+		activeStore: ExecutionStore;
+		group: RepeatedCallGroup | undefined;
+		onThrow: ((error: unknown) => void) | undefined;
 	};
 
-	const bindStoreTransitions = (
-		active: ExecutionStore,
-		parent: ExecutionStore,
-		recording: ActiveExecution,
-		plan: PreparedFunctionPlan,
-	) => {
-		let suspended = false;
-		const enter = (next: ExecutionStore) => {
+	const enterStore = (frame: CallFrame, next: ExecutionStore) => {
+		if (currentStore() === next) return;
+		try {
+			storage.enterWith(next);
+		} catch {
+			if (frame.plan) degradeAttribution(frame.recording, frame.plan);
+		}
+	};
+
+	const expectStore = (frame: CallFrame, expected: ExecutionStore) => {
+		if (currentStore() !== expected && frame.plan) degradeAttribution(frame.recording, frame.plan);
+	};
+
+	const writeCapturedExit = (frame: CallFrame, value: unknown) => {
+		if (!frame.recording.journal) return;
+		const endedAtNs = process.hrtime.bigint();
+		const returnValue = frame.omitCallValues
+			? rasputinOmitted()
+			: captureValue(frame.recording, value);
+		frame.recording.journal.finishCall(
+			KIND_EXIT,
+			frame.callId,
+			endedAtNs - frame.recording.startedAtNs,
+			endedAtNs - frame.startedAtNs,
+			returnValue,
+		);
+		stats.functionCallsCaptured++;
+	};
+
+	const writeCapturedThrow = (frame: CallFrame, error: unknown) => {
+		if (!frame.recording.journal) return;
+		const endedAtNs = process.hrtime.bigint();
+		const capturedError = serializedError(frame.recording, error, frame.callId);
+		frame.recording.journal.finishCall(
+			KIND_THROW,
+			frame.callId,
+			endedAtNs - frame.recording.startedAtNs,
+			endedAtNs - frame.startedAtNs,
+			capturedError.value,
+		);
+		stats.functionCallsCaptured++;
+		capturedError.commit();
+	};
+
+	const callFrameProto: PreparedCallHandle = {
+		leave(this: CallFrame, value?: unknown) {
 			try {
-				storage.enterWith(next);
-			} catch {
-				degradeAttribution(recording, plan);
-			}
-		};
-		const expectStore = (expected: ExecutionStore) => {
-			if (currentStore() !== expected) degradeAttribution(recording, plan);
-		};
-		return {
-			enterActive: () => enter(active),
-			run: function __rasputinHandleRun__<T>(callback: () => T): T {
-				return runExactlyOnce((invoke) => {
-					try {
-						enter(parent);
-					} catch {
-						// A failed store restore must not skip the customer body.
-					}
-					return storage.run(active, invoke);
-				}, callback);
-			},
-			suspend: (value?: unknown) => {
-				expectStore(active);
-				suspended = true;
-				enter(parent);
-				return value;
-			},
-			resume: (value?: unknown) => {
-				if (suspended) {
-					expectStore(parent);
-					suspended = false;
-					enter(active);
-				} else {
-					expectStore(active);
+				if (this.status !== 'failed') {
+					this.status = 'left';
+					this.pendingReturn = value;
 				}
 				return value;
-			},
-			restore: () => {
-				expectStore(active);
-				enter(parent);
-			},
-		};
+			} catch {
+				return value;
+			}
+		},
+		fail(this: CallFrame, error: unknown, liveArgs?: ArrayLike<unknown>) {
+			try {
+				if (this.status === 'failed') return;
+				this.status = 'failed';
+				if (this.mode === 'captured') writeCapturedThrow(this, error);
+				else if (this.mode === 'suppressed' && this.plan) {
+					captureCompletedThrow(
+						this.recording,
+						this.plan,
+						liveArgs ?? this.args,
+						this.parentCallId,
+						this.startedAtNs,
+						error,
+					);
+				} else if (this.mode === 'dropped') this.onThrow?.(error);
+			} catch {
+				// Recorder failures must not replace the application's error.
+			}
+		},
+		end(this: CallFrame) {
+			if (this.mode === 'expired') return;
+			try {
+				if (this.status !== 'failed') {
+					if (this.mode === 'captured') {
+						writeCapturedExit(this, this.status === 'left' ? this.pendingReturn : undefined);
+					} else if (this.mode === 'suppressed' && this.group) {
+						recordSuppressedCall(
+							this.recording,
+							this.group,
+							this.parentCallId,
+							this.startedAtNs,
+							process.hrtime.bigint(),
+						);
+					} else if (this.mode === 'dropped') {
+						const droppedBefore = this.recording.journal?.dropped ?? 0;
+						this.recording.journal?.dropCall();
+						countDroppedEvents(this.recording, droppedBefore);
+					}
+				}
+			} catch {
+				// Recording the exit must not replace the application's result.
+			}
+			try {
+				if (this.ended) return;
+				this.ended = true;
+				if (this.mode !== 'excluded') settleInFlight(this.recording);
+				expectStore(this, this.activeStore);
+				enterStore(this, this.parentStore);
+			} catch {
+				// Store restore must not replace the application's result.
+			}
+		},
+		run(this: CallFrame, callback) {
+			if (this.mode === 'expired') {
+				return runExactlyOnce((invoke) => storage.run(this.activeStore, invoke), callback);
+			}
+			return runExactlyOnce((invoke) => {
+				try {
+					enterStore(this, this.parentStore);
+				} catch {
+					// A failed store restore must not skip the customer body.
+				}
+				return storage.run(this.activeStore, invoke);
+			}, callback);
+		},
+		suspend(this: CallFrame, value?: unknown) {
+			if (this.mode === 'expired') return value;
+			try {
+				expectStore(this, this.activeStore);
+				this.suspended = true;
+				enterStore(this, this.parentStore);
+				return value;
+			} catch {
+				return value;
+			}
+		},
+		resume(this: CallFrame, value?: unknown) {
+			if (this.mode === 'expired') return value;
+			try {
+				if (this.suspended) {
+					expectStore(this, this.parentStore);
+					this.suspended = false;
+					enterStore(this, this.activeStore);
+				} else {
+					expectStore(this, this.activeStore);
+				}
+				return value;
+			} catch {
+				return value;
+			}
+		},
+	};
+
+	const createCallFrame = (init: {
+		mode: CallMode;
+		recording: ActiveExecution;
+		parentStore: ExecutionStore;
+		activeStore: ExecutionStore;
+		plan?: PreparedFunctionPlan;
+		args?: ArrayLike<unknown>;
+		omitCallValues?: boolean;
+		parentCallId?: number;
+		startedAtNs?: bigint;
+		callId?: number;
+		group?: RepeatedCallGroup;
+		onThrow?: (error: unknown) => void;
+	}): CallFrame => {
+		const frame = Object.create(callFrameProto) as CallFrame;
+		frame.mode = init.mode;
+		frame.status = 'open';
+		frame.pendingReturn = undefined;
+		frame.ended = false;
+		frame.suspended = false;
+		frame.startedAtNs = init.startedAtNs ?? 0n;
+		frame.callId = init.callId ?? 0;
+		frame.recording = init.recording;
+		frame.plan = init.plan;
+		frame.args = init.args ?? [];
+		frame.omitCallValues = init.omitCallValues === true;
+		frame.parentCallId = init.parentCallId;
+		frame.parentStore = init.parentStore;
+		frame.activeStore = init.activeStore;
+		frame.group = init.group;
+		frame.onThrow = init.onThrow;
+		return frame;
 	};
 
 	const enterPreparedFunctionFromStore = (
@@ -1418,18 +1563,13 @@ export const createExecutionRecorder = (
 		}
 		if (store.recording.finished) {
 			if (!store.recording.budgetExpired && !store.recording.evicted) return noopHandle;
-			const expired = store.recording;
-			const expiredStore: ExecutionStore = { recording: expired };
-			return {
-				leave: (value) => value,
-				fail: () => {},
-				end: () => {},
-				run: function __rasputinHandleRun__(callback) {
-					return runExactlyOnce((invoke) => storage.run(expiredStore, invoke), callback);
-				},
-				suspend: (value) => value,
-				resume: (value) => value,
-			};
+			const expiredStore: ExecutionStore = { recording: store.recording };
+			return createCallFrame({
+				mode: 'expired',
+				recording: store.recording,
+				parentStore: expiredStore,
+				activeStore: expiredStore,
+			});
 		}
 		stats.functionCallsObserved++;
 		const recording = store.recording;
@@ -1439,21 +1579,15 @@ export const createExecutionRecorder = (
 		if (store.suppressCapture || plan.excluded) {
 			stats.functionCallsExcluded++;
 			const excludedStore: ExecutionStore = { ...store, suppressCapture: true };
-			const excluded = bindStoreTransitions(excludedStore, store, recording, plan);
-			excluded.enterActive();
-			let ended = false;
-			return {
-				leave: (value) => value,
-				fail: () => {},
-				end: () => {
-					if (ended) return;
-					ended = true;
-					excluded.restore();
-				},
-				run: excluded.run,
-				suspend: excluded.suspend,
-				resume: excluded.resume,
-			};
+			const frame = createCallFrame({
+				mode: 'excluded',
+				recording,
+				plan,
+				parentStore: store,
+				activeStore: excludedStore,
+			});
+			enterStore(frame, excludedStore);
+			return frame;
 		}
 
 		recording.inFlightCalls++;
@@ -1466,132 +1600,46 @@ export const createExecutionRecorder = (
 			// Journal metadata must not prevent the application body from running.
 		}
 
-		let status: 'open' | 'left' | 'failed' = 'open';
-		let pendingReturn: unknown;
-		let ended = false;
 		const startedAtNs = process.hrtime.bigint();
 		const parentStore = store;
-		const uncaptured = bindStoreTransitions(parentStore, parentStore, recording, plan);
-		const finishEnd = () => {
-			if (ended) return;
-			ended = true;
-			settleInFlight(recording);
-			uncaptured.restore();
-		};
-		const context = {
-			run: uncaptured.run,
-			suspend: uncaptured.suspend,
-			resume: uncaptured.resume,
+
+		const activateUncaptured = (mode: CallMode, extra?: Partial<CallFrame>): CallFrame => {
+			const frame = createCallFrame({
+				mode,
+				recording,
+				plan,
+				args,
+				omitCallValues,
+				parentCallId,
+				startedAtNs,
+				parentStore,
+				activeStore: parentStore,
+				group,
+				...extra,
+			});
+			enterStore(frame, parentStore);
+			return frame;
 		};
 
 		if (group.observedCalls > maxCapturedCallsPerFunction) {
-			uncaptured.enterActive();
-			return {
-				leave: (value?: unknown) => {
-					if (status !== 'failed') {
-						status = 'left';
-						pendingReturn = value;
-					}
-					return value;
-				},
-				fail: (error: unknown, liveArgs?: ArrayLike<unknown>) => {
-					if (status === 'failed') return;
-					status = 'failed';
-					captureCompletedThrow(
-						recording,
-						plan,
-						liveArgs ?? args,
-						parentCallId,
-						startedAtNs,
-						error,
-					);
-				},
-				end: () => {
-					if (status !== 'failed') {
-						recordSuppressedCall(
-							recording,
-							group,
-							parentCallId,
-							startedAtNs,
-							process.hrtime.bigint(),
-						);
-					}
-					finishEnd();
-				},
-				...context,
-			};
+			return activateUncaptured('suppressed');
 		}
-
-		const dropWithoutCapture = (onThrow: (error: unknown) => void): PreparedCallHandle => {
-			uncaptured.enterActive();
-			return {
-				leave: (value) => {
-					if (status !== 'failed') {
-						status = 'left';
-						pendingReturn = value;
-					}
-					return value;
-				},
-				fail: (error) => {
-					if (status === 'failed') return;
-					status = 'failed';
-					onThrow(error);
-				},
-				end: () => {
-					if (status !== 'failed') {
-						const droppedBefore = recording.journal?.dropped ?? 0;
-						recording.journal?.dropCall();
-						countDroppedEvents(recording, droppedBefore);
-					}
-					finishEnd();
-				},
-				...context,
-			};
-		};
 
 		if (!journal) {
 			memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes);
-			uncaptured.enterActive();
-			return {
-				leave: (value) => {
-					if (status !== 'failed') {
-						status = 'left';
-						pendingReturn = value;
-					}
-					return value;
-				},
-				fail: (_error) => {
-					if (status === 'failed') return;
-					status = 'failed';
-				},
-				end: finishEnd,
-				...context,
-			};
+			return activateUncaptured('idle');
 		}
 
 		if (!journal.canStartCall()) {
-			return dropWithoutCapture((error) => {
-				captureCompletedThrow(recording, plan, args, parentCallId, startedAtNs, error);
+			return activateUncaptured('dropped', {
+				onThrow: (error) => {
+					captureCompletedThrow(recording, plan, args, parentCallId, startedAtNs, error);
+				},
 			});
 		}
 
 		if (!memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes)) {
-			uncaptured.enterActive();
-			return {
-				leave: (value) => {
-					if (status !== 'failed') {
-						status = 'left';
-						pendingReturn = value;
-					}
-					return value;
-				},
-				fail: (_error) => {
-					if (status === 'failed') return;
-					status = 'failed';
-				},
-				end: finishEnd,
-				...context,
-			};
+			return activateUncaptured('idle');
 		}
 
 		const callId = ++recording.nextCallId;
@@ -1603,67 +1651,25 @@ export const createExecutionRecorder = (
 			journal.startCall(plan.runtimePlanId, callId, parentCallId, enterTimestampNs, capturedArgs);
 		} catch {
 			journal.dropCall();
-			return dropWithoutCapture(() => {});
+			return activateUncaptured('dropped', { onThrow: () => {} });
 		}
 
 		const callStore: ExecutionStore = { recording, currentCallId: callId };
-		const captured = bindStoreTransitions(callStore, parentStore, recording, plan);
-		captured.enterActive();
-		const writeExit = (value: unknown) => {
-			if (!recording.journal) return;
-			const timestampNs = process.hrtime.bigint() - recording.startedAtNs;
-			const durationNs = process.hrtime.bigint() - startedAtNs;
-			const returnValue = omitCallValues ? rasputinOmitted() : captureValue(recording, value);
-			recording.journal.finishCall(KIND_EXIT, callId, timestampNs, durationNs, returnValue);
-			stats.functionCallsCaptured++;
-		};
-		const writeThrow = (error: unknown) => {
-			if (!recording.journal) {
-				return;
-			}
-			const capturedError = serializedError(recording, error, callId);
-			recording.journal.finishCall(
-				KIND_THROW,
-				callId,
-				process.hrtime.bigint() - recording.startedAtNs,
-				process.hrtime.bigint() - startedAtNs,
-				capturedError.value,
-			);
-			stats.functionCallsCaptured++;
-			capturedError.commit();
-		};
-		return {
-			leave: (value) => {
-				if (status !== 'failed') {
-					status = 'left';
-					pendingReturn = value;
-				}
-				return value;
-			},
-			fail: (error) => {
-				if (status === 'failed') return;
-				status = 'failed';
-				try {
-					writeThrow(error);
-				} catch {
-					// Recording the throw must not replace the application's error.
-				}
-			},
-			end: () => {
-				try {
-					if (status !== 'failed') writeExit(status === 'left' ? pendingReturn : undefined);
-				} catch {
-					// Recording the exit must not replace the application's result.
-				}
-				if (ended) return;
-				ended = true;
-				settleInFlight(recording);
-				captured.restore();
-			},
-			run: captured.run,
-			suspend: captured.suspend,
-			resume: captured.resume,
-		};
+		const captured = createCallFrame({
+			mode: 'captured',
+			recording,
+			plan,
+			args,
+			omitCallValues,
+			parentCallId,
+			startedAtNs,
+			callId,
+			parentStore,
+			activeStore: callStore,
+			group,
+		});
+		enterStore(captured, callStore);
+		return captured;
 	};
 
 	const runPreparedFunction: ExecutionRuntime['runPreparedFunction'] = (
@@ -1679,47 +1685,6 @@ export const createExecutionRecorder = (
 		return runPreparedFunctionFromStore(store, plan, args, callback, omitValues);
 	};
 
-	const isolateHandle = (handle: PreparedCallHandle): PreparedCallHandle => ({
-		leave: (value) => {
-			try {
-				return handle.leave(value);
-			} catch {
-				return value;
-			}
-		},
-		fail: (error, liveArgs) => {
-			try {
-				handle.fail(error, liveArgs);
-			} catch {
-				// Recorder failures must not replace the application's error.
-			}
-		},
-		end: () => {
-			try {
-				handle.end();
-			} catch {
-				// Recorder failures must not replace the application's result.
-			}
-		},
-		run: function __rasputinHandleRun__(callback) {
-			return runExactlyOnce((invoke) => handle.run(invoke), callback);
-		},
-		suspend: (value) => {
-			try {
-				return handle.suspend(value);
-			} catch {
-				return value;
-			}
-		},
-		resume: (value) => {
-			try {
-				return handle.resume(value);
-			} catch {
-				return value;
-			}
-		},
-	});
-
 	const enterPreparedFunction: ExecutionRuntime['enterPreparedFunction'] = (
 		plan,
 		args,
@@ -1730,7 +1695,7 @@ export const createExecutionRecorder = (
 			if (store && !store.recording.finished && !store.recording.sawAutomatic) {
 				store.recording.sawAutomatic = true;
 			}
-			return isolateHandle(enterPreparedFunctionFromStore(store, plan, args, omitValues));
+			return enterPreparedFunctionFromStore(store, plan, args, omitValues);
 		} catch {
 			return noopHandle;
 		}

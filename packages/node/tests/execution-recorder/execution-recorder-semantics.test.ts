@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { RASPUTIN_REDACTED } from '@rasputin-ai/core';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
 import { errorState, observeState } from '../error-state';
 import { runScoped } from '../run-scoped';
@@ -533,7 +532,7 @@ describe('execution recorder semantics', () => {
 		expect(handled).toBeDefined();
 	});
 
-	test('every redaction and truncation reason appears in captured values', () => {
+	test('every truncation reason appears in captured values', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
 			maxDepth: 2,
@@ -578,8 +577,18 @@ describe('execution recorder semantics', () => {
 			value: 'abc',
 		});
 		expect(args?.[4]).toEqual({
-			password: RASPUTIN_REDACTED,
-			customSecret: RASPUTIN_REDACTED,
+			password: {
+				__rasputin_truncated: true,
+				__reason: 'max_string_length',
+				__original_length: 6,
+				value: 'hid',
+			},
+			customSecret: {
+				__rasputin_truncated: true,
+				__reason: 'max_string_length',
+				__original_length: 11,
+				value: 'als',
+			},
 		});
 	});
 

@@ -1,17 +1,12 @@
 /**
  * Hot-path snapshot: copy historical state without building transport JSON or counting
- * escaped UTF-8 bytes. Secrets are redacted here so they are never retained.
+ * escaped UTF-8 bytes. Redaction happens at ingest, not during capture.
  */
 import { Buffer } from 'node:buffer';
 import { types } from 'node:util';
 
-import {
-	MAX_ENV_SECRET_NEEDLE_LENGTH,
-	RASPUTIN_REDACTED,
-	RASPUTIN_WIRE_TAG,
-} from '@rasputin-ai/core';
+import { RASPUTIN_WIRE_TAG } from '@rasputin-ai/core';
 import type { ExecutionRecorderOptions } from './execution-recorder-types';
-import { compileRedactKeys, keyIsRedacted } from './redact-keys';
 
 const defaults = {
 	maxDepth: 3,
@@ -104,18 +99,21 @@ const atom = (kind: FrozenKind, extra: Omit<FrozenAtom, typeof FROZEN> = {}): Fr
 	...extra,
 });
 
-const ownData = (
-	value: object,
-	key: PropertyKey,
-): { present: true; value: unknown } | undefined => {
+const NO_DATA = Symbol('rasputin.no-data');
+
+const ownValue = (value: object, key: PropertyKey): unknown => {
 	try {
 		const descriptor = Object.getOwnPropertyDescriptor(value, key);
-		if (!descriptor) return undefined;
-		if ('value' in descriptor) return { present: true, value: descriptor.value };
-		return undefined;
+		if (descriptor && 'value' in descriptor) return descriptor.value;
+		return NO_DATA;
 	} catch {
-		return undefined;
+		return NO_DATA;
 	}
+};
+
+const copyBoundedString = (value: string): string => {
+	if (value.length === 0) return value;
+	return Buffer.from(value, 'utf16le').toString('utf16le');
 };
 
 const nativeErrorStackGet = (() => {
@@ -192,8 +190,8 @@ const isDomException = (value: object): boolean => {
 };
 
 const functionNameOf = (value: object): string => {
-	const own = ownData(value, 'name');
-	if (own && typeof own.value === 'string' && own.value.length > 0) return own.value;
+	const name = ownValue(value, 'name');
+	if (typeof name === 'string' && name.length > 0) return name;
 	return 'anonymous';
 };
 
@@ -208,8 +206,8 @@ const errorNameOf = (value: object): string => {
 	}
 	let current: object | null = value;
 	while (current) {
-		const slot = ownData(current, 'name');
-		if (slot && typeof slot.value === 'string' && slot.value.length > 0) return slot.value;
+		const name = ownValue(current, 'name');
+		if (typeof name === 'string' && name.length > 0) return name;
 		try {
 			current = Object.getPrototypeOf(current);
 		} catch {
@@ -227,8 +225,8 @@ const errorMessageOf = (value: object): unknown => {
 			// Fall through to own/data properties.
 		}
 	}
-	const own = ownData(value, 'message');
-	if (own) return own.value;
+	const message = ownValue(value, 'message');
+	if (message !== NO_DATA) return message;
 	if (!nativeErrorMessageGet) return undefined;
 	try {
 		return nativeErrorMessageGet.call(value);
@@ -239,8 +237,8 @@ const errorMessageOf = (value: object): unknown => {
 
 const errorStackOf = (value: object): string | undefined =>
 	withoutPrepareStackTrace(() => {
-		const own = ownData(value, 'stack');
-		if (own && typeof own.value === 'string' && own.value.length > 0) return own.value;
+		const ownStack = ownValue(value, 'stack');
+		if (typeof ownStack === 'string' && ownStack.length > 0) return ownStack;
 		try {
 			const getter = Object.getOwnPropertyDescriptor(value, 'stack')?.get;
 			if (getter && nativeInstanceStackGet && getter === nativeInstanceStackGet) {
@@ -316,8 +314,26 @@ const RESERVED_USER_KEYS = new Set([
 	'__serialized_bytes',
 ]);
 
+const KEY_META_CAP = 1024;
+const KEY_META_MAX_CHARS = 256;
+type KeyMeta = { utf8Bytes: number; reserved: boolean };
+const keyMetaCache = new Map<string, KeyMeta>();
+
+const keyMeta = (key: string): KeyMeta => {
+	const cached = keyMetaCache.get(key);
+	if (cached) return cached;
+	const meta: KeyMeta = {
+		utf8Bytes: Buffer.byteLength(key, 'utf8'),
+		reserved: RESERVED_USER_KEYS.has(key) || key.startsWith('__rasputin_'),
+	};
+	if (key.length <= KEY_META_MAX_CHARS && keyMetaCache.size < KEY_META_CAP) {
+		keyMetaCache.set(key, meta);
+	}
+	return meta;
+};
+
 const assignFrozenField = (fields: Record<string, unknown>, key: string, value: unknown) => {
-	if (RESERVED_USER_KEYS.has(key) || key.startsWith('__rasputin_')) {
+	if (keyMeta(key).reserved) {
 		const escaped =
 			(fields.__rasputin_fields as Array<{ name: string; value: unknown }> | undefined) ?? [];
 		escaped.push({ name: key, value });
@@ -362,105 +378,6 @@ const bufferByteLength = (value: Uint8Array): number => {
 
 const stringEstimate = (value: string): number => NODE + 2 + Buffer.byteLength(value, 'utf8');
 
-const URL_LIKE_PROPERTY_NAMES = new Set([
-	'url',
-	'href',
-	'originalurl',
-	'path',
-	'pathname',
-	'search',
-	'query',
-	'requesturl',
-	'requesturi',
-	'location',
-	'referer',
-	'referrer',
-	'uri',
-	'connectionuri',
-	'connectionurl',
-	'databaseuri',
-	'databaseurl',
-	'mongouri',
-	'mongourl',
-	'redisuri',
-	'redisurl',
-	'postgresuri',
-	'postgresurl',
-]);
-
-const compactPropertyName = (key: string): string => {
-	let compacted = '';
-	for (let index = 0; index < key.length; index++) {
-		const code = key.charCodeAt(index);
-		if (code === 45 || code === 46 || code === 95) continue;
-		compacted += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : key[index];
-	}
-	return compacted;
-};
-
-const propertyNameLooksLikeUrl = (key: string): boolean =>
-	URL_LIKE_PROPERTY_NAMES.has(compactPropertyName(key));
-
-const looksLikeBareQueryString = (text: string): boolean => {
-	if (!text.includes('=') || /\s/.test(text)) return false;
-	if (/^[a-z][a-z0-9+.-]*:/i.test(text) || text.startsWith('/')) return false;
-	return /^[^\s=]+=[^\s]*(&[^\s=]+=[^\s]*)*$/.test(text);
-};
-
-const redactSensitiveQuery = (text: string, redactKeys: ReadonlySet<string>): string => {
-	const queryAt = text.indexOf('?');
-	let prefix = '';
-	let query = '';
-	let suffix = '';
-	if (queryAt >= 0) {
-		if (queryAt === text.length - 1) return text;
-		const hashAt = text.indexOf('#', queryAt + 1);
-		prefix = text.slice(0, queryAt + 1);
-		query = hashAt < 0 ? text.slice(queryAt + 1) : text.slice(queryAt + 1, hashAt);
-		suffix = hashAt < 0 ? '' : text.slice(hashAt);
-	} else if (looksLikeBareQueryString(text)) {
-		query = text;
-	} else {
-		return text;
-	}
-	if (!query.includes('=')) return text;
-	let changed = false;
-	const next = query.split('&').map((part) => {
-		const equals = part.indexOf('=');
-		const rawKey = equals < 0 ? part : part.slice(0, equals);
-		if (!rawKey) return part;
-		let decoded = rawKey;
-		try {
-			decoded = decodeURIComponent(rawKey.replace(/\+/g, ' '));
-		} catch {
-			decoded = rawKey;
-		}
-		if (!keyIsRedacted(decoded, redactKeys) && !keyIsRedacted(rawKey, redactKeys)) return part;
-		changed = true;
-		return `${rawKey}=${RASPUTIN_REDACTED}`;
-	});
-	if (!changed) return text;
-	return `${prefix}${next.join('&')}${suffix}`;
-};
-
-const redactUrlUserinfo = (text: string): string => {
-	const schemeEnd = text.indexOf('://');
-	if (schemeEnd <= 0) return text;
-	const rest = text.slice(schemeEnd + 3);
-	let authorityEnd = rest.length;
-	for (const marker of ['/', '?', '#']) {
-		const at = rest.indexOf(marker);
-		if (at >= 0 && at < authorityEnd) authorityEnd = at;
-	}
-	const authority = rest.slice(0, authorityEnd);
-	const userinfoEnd = authority.lastIndexOf('@');
-	if (userinfoEnd < 0) return text;
-	return `${text.slice(0, schemeEnd + 3)}${RASPUTIN_REDACTED}@${authority.slice(userinfoEnd + 1)}${rest.slice(authorityEnd)}`;
-};
-
-const redactUrlLikeString = (text: string, redactKeys: ReadonlySet<string>): string =>
-	redactSensitiveQuery(redactUrlUserinfo(text), redactKeys);
-
 export const isFrozenAtom = (value: unknown): value is FrozenAtom =>
 	typeof value === 'object' && value !== null && FROZEN in value;
 
@@ -482,14 +399,10 @@ const keepOverflowChild = (child: unknown, overflowedOnChild: boolean): boolean 
 
 const BYTE_LIMIT = 'max_serialized_value_bytes';
 
-export type ValueFreezeOptions = ExecutionRecorderOptions & {
-	redactSecretValues?: (text: string) => string;
-};
+export type ValueFreezeOptions = ExecutionRecorderOptions;
 
 export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 	const limits = compileFreezeLimits(options);
-	const redactKeys = compileRedactKeys(options.redactKeys);
-	const redactSecretValues = options.redactSecretValues;
 	const sharedPath = new Set<object>();
 	let freezing = false;
 
@@ -525,16 +438,11 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 			return value;
 		}
 		if (typeof value === 'string') {
-			let text = value;
-			if (redactSecretValues) {
-				const cap = limits.maxStringLength + MAX_ENV_SECRET_NEEDLE_LENGTH;
-				text = redactSecretValues(value.length > cap ? value.slice(0, cap) : value);
+			if (value.length <= limits.maxStringLength) {
+				add(metrics, stringEstimate(value));
+				return value;
 			}
-			if (text.length <= limits.maxStringLength) {
-				add(metrics, stringEstimate(text));
-				return text;
-			}
-			const sliced = text.slice(0, limits.maxStringLength);
+			const sliced = copyBoundedString(value.slice(0, limits.maxStringLength));
 			add(metrics, NODE + stringEstimate(sliced) + 48);
 			return atom('truncated', {
 				reason: 'max_string_length',
@@ -599,9 +507,9 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 				const stack = errorStackOf(value);
 				const extras: { code?: unknown; cause?: unknown; statusCode?: unknown } = {};
 				for (const key of ['code', 'cause', 'statusCode'] as const) {
-					const slot = ownData(value, key);
-					if (!slot) continue;
-					extras[key] = freezeInner(slot.value, depth + 1, path, metrics);
+					const extra = ownValue(value, key);
+					if (extra === NO_DATA) continue;
+					extras[key] = freezeInner(extra, depth + 1, path, metrics);
 				}
 				return atom('Error', {
 					name,
@@ -635,20 +543,14 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 					if (counted >= limits.maxArrayElements || metrics.oversize) break;
 					const key = freezeInner(mapKey, depth + 1, path, metrics);
 					if (!keepOverflowChild(key, metrics.oversize)) break;
-					if (typeof mapKey === 'string' && keyIsRedacted(mapKey, redactKeys)) {
-						add(metrics, stringEstimate(RASPUTIN_REDACTED));
-						if (metrics.oversize) break;
-						entries.push([key, RASPUTIN_REDACTED]);
-					} else {
-						const mapValue = freezeInner(
-							Map.prototype.get.call(value, mapKey),
-							depth + 1,
-							path,
-							metrics,
-						);
-						if (!keepOverflowChild(mapValue, metrics.oversize)) break;
-						entries.push([key, mapValue]);
-					}
+					const mapValue = freezeInner(
+						Map.prototype.get.call(value, mapKey),
+						depth + 1,
+						path,
+						metrics,
+					);
+					if (!keepOverflowChild(mapValue, metrics.oversize)) break;
+					entries.push([key, mapValue]);
 					counted++;
 				}
 				const hitBytes = metrics.oversize && counted < Math.min(size, limits.maxArrayElements);
@@ -695,7 +597,6 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 				const items: unknown[] = [];
 				const maxItems =
 					value.length > limits.maxArrayElements ? limits.maxArrayElements - 1 : value.length;
-				let redactNext = false;
 				for (let index = 0; index < maxItems; index++) {
 					if (metrics.oversize) break;
 					let descriptor: PropertyDescriptor | undefined;
@@ -708,28 +609,17 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 						add(metrics, NODE + 16);
 						if (metrics.oversize) break;
 						items.push(atom('hole'));
-						redactNext = false;
 						continue;
 					}
 					if (!('value' in descriptor)) {
 						add(metrics, NODE + 16);
 						if (metrics.oversize) break;
 						items.push(atom('accessor'));
-						redactNext = false;
 						continue;
 					}
-					if (redactNext) {
-						add(metrics, stringEstimate(RASPUTIN_REDACTED));
-						if (metrics.oversize) break;
-						items.push(RASPUTIN_REDACTED);
-						redactNext = false;
-					} else {
-						const frozen = freezeInner(descriptor.value, depth + 1, path, metrics);
-						if (!keepOverflowChild(frozen, metrics.oversize)) break;
-						items.push(frozen);
-						redactNext =
-							typeof descriptor.value === 'string' && keyIsRedacted(descriptor.value, redactKeys);
-					}
+					const frozen = freezeInner(descriptor.value, depth + 1, path, metrics);
+					if (!keepOverflowChild(frozen, metrics.oversize)) break;
+					items.push(frozen);
 				}
 				if (metrics.oversize && items.length < maxItems) {
 					add(metrics, NODE + 32);
@@ -840,7 +730,7 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 			if (prototype && prototype !== Object.prototype) {
 				typeName = 'instance';
 				if (!types.isProxy(prototype)) {
-					const ctor = ownData(prototype, 'constructor')?.value;
+					const ctor = ownValue(prototype, 'constructor');
 					if (typeof ctor === 'function') {
 						const name = functionNameOf(ctor);
 						if (name && name !== 'anonymous') typeName = name;
@@ -848,11 +738,6 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 				}
 				add(metrics, NODE + stringEstimate(typeName));
 			}
-			const pairLabel = ownData(value, 'name') ?? ownData(value, 'key');
-			const pairIsSensitive =
-				pairLabel !== undefined &&
-				typeof pairLabel.value === 'string' &&
-				keyIsRedacted(pairLabel.value, redactKeys);
 			const { keys, truncated } = ownEnumerableKeys(value, limits.maxObjectKeys);
 			const maxKeys = truncated ? Math.max(0, limits.maxObjectKeys - 1) : keys.length;
 			let kept = 0;
@@ -860,22 +745,11 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 				if (metrics.oversize) break;
 				const key = keys[index];
 				if (key === undefined) continue;
-				add(metrics, stringEstimate(key));
+				add(metrics, NODE + 2 + keyMeta(key).utf8Bytes);
 				if (metrics.oversize) break;
-				if (keyIsRedacted(key, redactKeys) || (key === 'value' && pairIsSensitive)) {
-					add(metrics, stringEstimate(RASPUTIN_REDACTED));
-					if (metrics.oversize) break;
-					assignFrozenField(fields, key, RASPUTIN_REDACTED);
-					kept++;
-					continue;
-				}
-				const slot = ownData(value, key);
-				if (slot) {
-					const field =
-						typeof slot.value === 'string' && propertyNameLooksLikeUrl(key)
-							? redactUrlLikeString(slot.value, redactKeys)
-							: slot.value;
-					const frozen = freezeInner(field, depth + 1, path, metrics);
+				const slot = ownValue(value, key);
+				if (slot !== NO_DATA) {
+					const frozen = freezeInner(slot, depth + 1, path, metrics);
 					if (!keepOverflowChild(frozen, metrics.oversize)) break;
 					assignFrozenField(fields, key, frozen);
 					kept++;

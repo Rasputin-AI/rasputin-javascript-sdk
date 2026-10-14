@@ -6,7 +6,6 @@ import {
 	withResolvedFrames,
 } from '../create-ingest-event/create-ingest-event';
 import { finalizeResolution } from '../create-ingest-event/finalize-resolution';
-import { createEnvSecretMatcher } from '../derivation/redact-env-secret-values';
 import { normalizeFrames } from '../normalize-frames/normalize-frames';
 import { foldSyntheticFrames } from '../parse-stack/fold-synthetic-frames';
 import { parseStack } from '../parse-stack/parse-stack';
@@ -24,6 +23,21 @@ import type { CreateClientHooks, RasputinClient, RasputinOptions } from './creat
 import { noopClient, resolveClientActivation } from './is-client-enabled';
 import { resolveEndpointUrls } from './resolve-endpoint-urls';
 import { resolveRuntimeEvidence } from './resolve-runtime-evidence';
+
+const RUNTIME_STATE_ENCODED_BYTES = Symbol.for('rasputin.runtime_state_encoded_bytes');
+
+const queuedEventBytes = (event: ReturnType<typeof createIngestEvent>): number | undefined => {
+	try {
+		const state = event.runtime_state;
+		const cached = state ? Reflect.get(state, RUNTIME_STATE_ENCODED_BYTES) : undefined;
+		if (typeof cached !== 'number') return Buffer.byteLength(JSON.stringify(event), 'utf8');
+		return (
+			Buffer.byteLength(JSON.stringify({ ...event, runtime_state: undefined }), 'utf8') + cached
+		);
+	} catch {
+		return undefined;
+	}
+};
 
 let warnedUnresolvedMaps = false;
 let warnedPartialResolution = false;
@@ -74,7 +88,6 @@ export const createClient = (
 		if (!activation.enabled) return noopClient();
 
 		const { ingestToken, projectApiKey, apiUrl, release } = activation;
-		const redactEnvSecrets = createEnvSecretMatcher().redact;
 		const environment = options.environment;
 		const { ingestUrl, deployUrl } = resolveEndpointUrls(apiUrl);
 		const repoRoot = resolveRepoRoot(options);
@@ -133,6 +146,7 @@ export const createClient = (
 			sdkVersion: hooks.sdkVersion ?? SDK_VERSION,
 			sdkName: hooks.sdkName ?? SDK_NAME,
 			scrubPii: options.scrubPII === true,
+			redactKeys: hooks.redactKeys,
 			beforeFlush: () => enqueuePendingSummaries(),
 			onGroupingRefs: ({
 				eventBurstKeys,
@@ -186,7 +200,6 @@ export const createClient = (
 					resolution: 'none',
 					request: context?.request,
 				});
-				event.message = redactEnvSecrets(event.message);
 
 				const burstKey = computeBurstKey(
 					event.type,
@@ -216,13 +229,7 @@ export const createClient = (
 
 				const runtimeState = resolveRuntimeEvidence(context, hooks);
 				if (runtimeState) event.runtime_state = runtimeState;
-				let encodedBytes: number | undefined;
-				try {
-					encodedBytes = Buffer.byteLength(JSON.stringify(event), 'utf8');
-				} catch {
-					encodedBytes = undefined;
-				}
-				transport.enqueue(event, decision.priority, rawFrames, encodedBytes, burstKey);
+				transport.enqueue(event, decision.priority, rawFrames, queuedEventBytes(event), burstKey);
 			} catch {
 				// SDK must never throw into the host app
 			}

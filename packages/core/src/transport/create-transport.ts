@@ -17,6 +17,7 @@ const DEFAULTS = {
 	maxQueueSize: 500,
 	maxQueueBytes: 8 * 1024 * 1024,
 	batchSize: 30,
+	maxBatchBytes: 1024 * 1024,
 	flushIntervalMs: 5_000,
 	gzipThresholdBytes: 10 * 1024,
 	maxRetries: 5,
@@ -36,6 +37,7 @@ type RetryBatch = {
 export const createTransport = (options: CreateTransportOptions): Transport => {
 	const enabled = options.enabled ?? DEFAULTS.enabled;
 	const batchSize = options.batchSize ?? DEFAULTS.batchSize;
+	const maxBatchBytes = DEFAULTS.maxBatchBytes;
 	const flushIntervalMs = options.flushIntervalMs ?? DEFAULTS.flushIntervalMs;
 	const gzipThresholdBytes = options.gzipThresholdBytes ?? DEFAULTS.gzipThresholdBytes;
 	const maxRetries = options.maxRetries ?? DEFAULTS.maxRetries;
@@ -174,7 +176,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 				if (controller.signal.aborted) break;
 
 				const replaying = retryBatch !== null;
-				const batch = retryBatch?.items ?? queue.drain(batchSize);
+				const batch = retryBatch?.items ?? queue.drain(batchSize, maxBatchBytes);
 				const idempotencyKey = retryBatch?.idempotencyKey ?? crypto.randomUUID();
 				const retryCreatedAt = retryBatch?.createdAt ?? Date.now();
 				const retryReplays = retryBatch?.replays ?? 0;
@@ -250,10 +252,15 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 					sdkVersion: options.sdkVersion,
 					sdkName: options.sdkName,
 					scrubPii: options.scrubPii,
+					redactKeys: options.redactKeys,
 					gzipThresholdBytes,
 					maxRetries: shuttingDown ? 0 : maxRetries,
 					fetch: fetchFn,
 					signal: controller.signal,
+					onEncodedBytes: (bytes) => {
+						inFlightBytes = estimateItemsBytes(batch) + bytes;
+						syncReservedBytes();
+					},
 				});
 				sendAttempts += result.attempts;
 				sendRetries += result.retries;

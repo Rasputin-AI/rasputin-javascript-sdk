@@ -8,8 +8,17 @@ import {
 export const MAX_RUNTIME_STATE_BYTES = 256 * 1024; // 256 KiB
 
 const VALUE_OMITTED_REASON = 'runtime_state_size_budget';
+const RUNTIME_STATE_ENCODED_BYTES = Symbol.for('rasputin.runtime_state_encoded_bytes');
 
-const encodedBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
+const encodedBytes = (state: RuntimeExecutionState) => {
+	const bytes = Buffer.byteLength(JSON.stringify(state), 'utf8');
+	Object.defineProperty(state, RUNTIME_STATE_ENCODED_BYTES, {
+		value: bytes,
+		enumerable: false,
+		configurable: true,
+	});
+	return bytes;
+};
 
 const sizeMetadata = (originalBytes: number): RuntimeStateSizeTruncation => ({
 	reason: 'runtime_state_size_budget',

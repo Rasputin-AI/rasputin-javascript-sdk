@@ -6,6 +6,7 @@
 import { join } from 'node:path';
 import {
 	type CaptureContext,
+	copyRedactKeys,
 	createClient,
 	isClientEnabled,
 	type RasputinClient,
@@ -156,6 +157,7 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 			sdkVersion: SDK_VERSION,
 			sdkName: SDK_NAME,
 			installTransportSignalHandlers: options.installTransportSignalHandlers,
+			redactKeys: copyRedactKeys(options.executionRecorder?.redactKeys),
 			resolveObservation: (observation) => runtime.getErrorState(observation),
 		});
 

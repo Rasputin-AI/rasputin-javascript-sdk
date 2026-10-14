@@ -7,7 +7,6 @@ import type {
 } from '../../src/create-client/create-client-types';
 import { runtimeStateUnavailable } from '../../src/create-client/error-observation';
 import { DEFAULT_API_URL } from '../../src/create-client/resolve-endpoint-urls';
-import { RASPUTIN_REDACTED } from '../../src/derivation/rasputin-redacted';
 import { repoRootFrom } from '../../src/repo-root/repo-root-from';
 import { resetRepoRootSetupWarnings } from '../../src/repo-root/warn-repo-root-setup';
 import type { TransportFetch } from '../../src/transport/transport-types';
@@ -87,7 +86,7 @@ describe('createClient', () => {
 		return created;
 	};
 
-	test('redacts process.env secrets inside the ingest message', async () => {
+	test('does not match process.env secrets inside the ingest message', async () => {
 		const secret = 'rp_env_secret_value_a8f3c1e2';
 		const previous = process.env.API_SECRET;
 		process.env.API_SECRET = secret;
@@ -100,13 +99,23 @@ describe('createClient', () => {
 
 			const ingest = received.find((item) => item.url === INGEST_URL);
 			const body = ingest?.body as { events: { message: string }[] };
-			expect(error.message).toContain(secret);
-			expect(body.events[0]?.message).not.toContain(secret);
-			expect(body.events[0]?.message).toContain(RASPUTIN_REDACTED);
+			expect(body.events[0]?.message).toContain(secret);
 		} finally {
 			if (previous === undefined) delete process.env.API_SECRET;
 			else process.env.API_SECRET = previous;
 		}
+	});
+
+	test('POSTs redact_keys on events and summary retries', async () => {
+		const { fetch, received } = recordingFetch();
+		const rasputin = client({}, { fetch, redactKeys: ['customerEmail', 'ssn'] });
+		rasputin.captureException(new TypeError('boom'));
+		await rasputin.flush(5_000);
+
+		const ingest = received.find((item) => item.url === INGEST_URL);
+		expect(ingest?.body).toMatchObject({
+			redact_keys: ['customerEmail', 'ssn'],
+		});
 	});
 
 	test('captureException enqueues an event that flush POSTs to ingest', async () => {

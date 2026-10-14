@@ -10,8 +10,6 @@
  * Short arrays may call ownKeys once to notice extra or symbol keys; long
  * arrays do not. The ownKeys call itself is still O(n).
  */
-import { propertyNameIsSensitive } from '@rasputin-ai/core';
-
 export type CapturedValue =
 	| {
 			kind: 'primitive';
@@ -54,6 +52,18 @@ export const MAX_OWN_KEYS_ENUMERATION = 256;
 
 const REDACTED_SENTINEL = Symbol.for('rasputin.redacted.v1');
 
+const copyBoundedString = (value: string): string => {
+	if (value.length === 0) return value;
+	const units = new Uint16Array(value.length);
+	for (let index = 0; index < value.length; index += 1) units[index] = value.charCodeAt(index);
+	let copied = '';
+	const chunk = 8192;
+	for (let index = 0; index < units.length; index += chunk) {
+		copied += String.fromCharCode(...units.subarray(index, index + chunk));
+	}
+	return copied;
+};
+
 const ownKeys = Reflect.ownKeys;
 const getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const isArray = Array.isArray;
@@ -65,8 +75,6 @@ type WalkBudget = {
 	nodes: number;
 	bytes: number;
 };
-
-const redactKey = (key: string): boolean => key.length > 0 && propertyNameIsSensitive(key);
 
 const safeArrayFlag = (value: object): boolean | undefined => {
 	try {
@@ -187,7 +195,7 @@ const captureValueAt = (
 				addBytes(budget, 24 + MAX_BROWSER_STRING_LENGTH);
 				return {
 					kind: 'primitive',
-					value: value.slice(0, MAX_BROWSER_STRING_LENGTH),
+					value: copyBoundedString(value.slice(0, MAX_BROWSER_STRING_LENGTH)),
 					originalLength: value.length,
 					truncated: true,
 					reason: 'max_string_length',
@@ -282,10 +290,6 @@ const walkOrdinary = (
 		}
 		const text = String(key);
 		addBytes(budget, 8 + text.length);
-		if (redactKey(text)) {
-			entries.push({ key: text, value: { kind: 'redacted' } });
-			continue;
-		}
 		entries.push({
 			key: text,
 			value: captureDescriptorValue(value, key, depth, path, seen, budget),

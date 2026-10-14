@@ -4,7 +4,7 @@
  */
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
-import { encodeJsonRequestBody } from './encode-json-request-body';
+import { encodeJsonRequestBodyAsync } from './encode-json-request-body';
 import type { TransportFetch } from './transport-types';
 
 type SendBatchOptions = {
@@ -16,10 +16,12 @@ type SendBatchOptions = {
 	sdkVersion?: string;
 	sdkName?: string;
 	scrubPii?: boolean;
+	redactKeys?: string[];
 	gzipThresholdBytes: number;
 	maxRetries: number;
 	fetch: TransportFetch;
 	signal: AbortSignal;
+	onEncodedBytes?: (bytes: number) => void;
 };
 
 export type SendBatchFailureKind =
@@ -149,6 +151,7 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 		sdk_version?: string;
 		sdk_name?: string;
 		scrub_pii?: boolean;
+		redact_keys?: string[];
 		idempotency_key?: string;
 	};
 	if (summaries.length > 0) {
@@ -159,6 +162,7 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 	if (options.sdkVersion) payload.sdk_version = options.sdkVersion;
 	if (options.sdkName) payload.sdk_name = options.sdkName;
 	payload.scrub_pii = options.scrubPii === true;
+	if (options.redactKeys && options.redactKeys.length > 0) payload.redact_keys = options.redactKeys;
 	if (options.idempotencyKey) payload.idempotency_key = options.idempotencyKey;
 	let attempts = 0;
 	let networkErrors = 0;
@@ -184,7 +188,16 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 		summaryGroupingRefs,
 	});
 
-	const { body, gzip } = encodeJsonRequestBody(payload, options.gzipThresholdBytes);
+	let encoded: Awaited<ReturnType<typeof encodeJsonRequestBodyAsync>>;
+	try {
+		encoded = await encodeJsonRequestBodyAsync(payload, options.gzipThresholdBytes, signal);
+	} catch {
+		return result('failed', signal.aborted ? 'aborted' : 'network_error');
+	}
+	const compressedBytes =
+		encoded.gzip && encoded.body instanceof Uint8Array ? encoded.body.byteLength : 0;
+	options.onEncodedBytes?.(encoded.rawBytes + compressedBytes);
+	const { body, gzip } = encoded;
 	const headers: Record<string, string> = {
 		Authorization: `Bearer ${options.projectApiKey}`,
 		'Content-Type': 'application/json',

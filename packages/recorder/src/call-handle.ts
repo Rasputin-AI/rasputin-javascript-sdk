@@ -16,7 +16,7 @@ export type CallHandle = {
 	resume: (value?: unknown) => unknown;
 };
 
-export const passthroughHandle = (): CallHandle => ({
+const sharedPassthroughHandle: CallHandle = {
 	leave: (value) => value,
 	fail: () => {},
 	end: () => {},
@@ -25,7 +25,9 @@ export const passthroughHandle = (): CallHandle => ({
 	},
 	suspend: (value) => value,
 	resume: (value) => value,
-});
+};
+
+export const passthroughHandle = (): CallHandle => sharedPassthroughHandle;
 
 export const isolateHandle = (handle: CallHandle): CallHandle => ({
 	leave: (value) => {

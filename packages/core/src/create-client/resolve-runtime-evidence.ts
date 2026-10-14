@@ -3,18 +3,29 @@ import type { RuntimeExecutionState } from '../create-ingest-event/runtime-execu
 import type { CaptureContext, CreateClientHooks } from './create-client-types';
 import { isRuntimeStateUnavailable } from './error-observation';
 
+const RUNTIME_STATE_ENCODED_BYTES = Symbol.for('rasputin.runtime_state_encoded_bytes');
+
 const withCaptureRequestLabels = (
 	state: RuntimeExecutionState,
 	request: RequestContext | undefined,
 ): RuntimeExecutionState => {
 	if (!request) return state;
-	return {
+	const labeled: RuntimeExecutionState = {
 		...state,
 		execution: {
 			...state.execution,
 			request: { ...state.execution.request, ...request },
 		},
 	};
+	const cached = Reflect.get(state, RUNTIME_STATE_ENCODED_BYTES);
+	if (typeof cached === 'number') {
+		Object.defineProperty(labeled, RUNTIME_STATE_ENCODED_BYTES, {
+			value: cached,
+			enumerable: false,
+			configurable: true,
+		});
+	}
+	return labeled;
 };
 
 /**

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
-import { RASPUTIN_REDACTED } from '@rasputin-ai/core';
 import { transformSource } from '@rasputin-ai/instrumentation';
 import {
 	recordInstrumentationManifestDelta,
@@ -60,7 +59,7 @@ describe('audit regressions', () => {
 		expect(Object.keys(serialized)).not.toContain('__proto__');
 	});
 
-	test('redacts Map entries keyed password and tags special numbers for JSON', () => {
+	test('keeps Map entries keyed password and tags special numbers for JSON', () => {
 		const serialized = safeSerialize({
 			map: new Map([['password', 'hunter2']]),
 			nan: Number.NaN,
@@ -72,8 +71,7 @@ describe('audit regressions', () => {
 			inf: unknown;
 			negZero: unknown;
 		};
-		expect(JSON.stringify(serialized)).not.toContain('hunter2');
-		expect(serialized.map.entries[0]).toEqual(['password', RASPUTIN_REDACTED]);
+		expect(serialized.map.entries[0]).toEqual(['password', 'hunter2']);
 		expect(JSON.stringify(serialized.nan)).toBe('{"__rasputin_type":"NaN"}');
 		expect(JSON.stringify(serialized.inf)).toBe('{"__rasputin_type":"Infinity"}');
 		expect(JSON.stringify(serialized.negZero)).toBe('{"__rasputin_type":"-0"}');
@@ -217,7 +215,7 @@ async function pending(late) {
 		expect(journal.hasOpenCalls).toBeTrue();
 	});
 
-	test('redacts a password property on captured arguments', () => {
+	test('captures a password property on arguments for ingest redaction', () => {
 		const source = `
 function work(obj) {
   const value = obj.password;
@@ -242,7 +240,7 @@ function work(obj) {
 		}
 		uninstall();
 		const state = errorState(execution, thrown);
-		expect(JSON.stringify(state)).not.toContain('hunter2');
+		expect(JSON.stringify(state)).toContain('hunter2');
 	});
 
 	test('journal startCall failures still run the application callback', () => {
@@ -320,12 +318,11 @@ function work(obj) {
 		expect(typeof serialized.stack).toBe('string');
 	});
 
-	test('counts redacted Map bytes against the serialization budget', () => {
-		const secret = 's'.repeat(80);
+	test('counts Map entry bytes against the serialization budget', () => {
+		const secret = 's'.repeat(400);
 		const serialized = safeSerialize(new Map([['password', secret]]), {
 			maxSerializedValueBytes: 180,
 		});
-		expect(JSON.stringify(serialized)).not.toContain(secret);
 		expect(JSON.stringify(serialized).length).toBeLessThanOrEqual(180);
 	});
 
@@ -351,7 +348,7 @@ function work(obj) {
 		expect(stats.activeEstimatedBytes).toBeLessThan(20_000);
 	});
 
-	test('redacts custom and dynamic keys on captured arguments', () => {
+	test('captures custom and dynamic keys on arguments without local redaction', () => {
 		const source = `
 function work(obj, key, map) {
   const a = obj[key];
@@ -386,8 +383,8 @@ function work(obj, key, map) {
 		}
 		uninstall();
 		const encoded = JSON.stringify(errorState(execution, thrown));
-		expect(encoded).not.toContain('hunter2');
-		expect(encoded).not.toContain('hidden');
+		expect(encoded).toContain('hunter2');
+		expect(encoded).toContain('hidden');
 	});
 
 	test('keeps destructured arrow parameters mutable', () => {
@@ -457,7 +454,7 @@ function work(obj, key, map) {
 		expect(constructorNameReads).toBe(0);
 	});
 
-	test('instrumentation does not re-evaluate dynamic keys and redacts secrets on captured arguments', () => {
+	test('instrumentation does not re-evaluate dynamic keys and captures secrets for ingest', () => {
 		const source = `
 function work(obj, objectKey, map, mapKey) {
   const fromObject = obj[objectKey()];
@@ -513,6 +510,6 @@ function work(obj, objectKey, map, mapKey) {
 		uninstall();
 		expect(objectKeys).toBe(1);
 		expect(mapKeys).toBe(1);
-		expect(JSON.stringify(errorState(execution, thrown))).not.toContain('hunter2');
+		expect(JSON.stringify(errorState(execution, thrown))).toContain('hunter2');
 	});
 });

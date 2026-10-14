@@ -52,6 +52,7 @@ type CapturedRequest = {
 	sdk_version?: string;
 	sdk_name?: string;
 	scrub_pii?: boolean;
+	redact_keys?: string[];
 	idempotency_key?: string;
 };
 
@@ -66,6 +67,7 @@ const decodeBody = async (init?: RequestInit) => {
 			sdk_version: undefined as string | undefined,
 			sdk_name: undefined as string | undefined,
 			scrub_pii: undefined as boolean | undefined,
+			redact_keys: undefined as string[] | undefined,
 			idempotency_key: undefined as string | undefined,
 		};
 
@@ -85,6 +87,7 @@ const decodeBody = async (init?: RequestInit) => {
 		sdk_version?: string;
 		sdk_name?: string;
 		scrub_pii?: boolean;
+		redact_keys?: string[];
 		idempotency_key?: string;
 	};
 	return {
@@ -94,6 +97,7 @@ const decodeBody = async (init?: RequestInit) => {
 		sdk_version: parsed.sdk_version,
 		sdk_name: parsed.sdk_name,
 		scrub_pii: parsed.scrub_pii,
+		redact_keys: parsed.redact_keys,
 		idempotency_key: parsed.idempotency_key,
 	};
 };
@@ -130,8 +134,16 @@ const recordingFetch = (
 	const received: CapturedRequest[] = [];
 	const fetch: TransportFetch = async (input, init) => {
 		const url = String(input);
-		const { encoding, events, summaries, sdk_version, sdk_name, scrub_pii, idempotency_key } =
-			await decodeBody(init);
+		const {
+			encoding,
+			events,
+			summaries,
+			sdk_version,
+			sdk_name,
+			scrub_pii,
+			redact_keys,
+			idempotency_key,
+		} = await decodeBody(init);
 		const captured: CapturedRequest = {
 			url,
 			authorization: new Headers(init?.headers).get('authorization'),
@@ -141,6 +153,7 @@ const recordingFetch = (
 			sdk_version,
 			sdk_name,
 			scrub_pii,
+			redact_keys,
 			idempotency_key,
 		};
 		received.push(captured);
@@ -235,6 +248,34 @@ describe('transport queue priority', () => {
 			droppedTotal: 1,
 		});
 	});
+
+	test('drain keeps at least one item and stops before exceeding a byte budget', () => {
+		const queue = createQueue(10);
+		queue.enqueue({
+			kind: 'event',
+			event: sampleEvent('a'),
+			priority: 'first',
+			rawFrames: [],
+			encodedBytes: 800,
+		});
+		queue.enqueue({
+			kind: 'event',
+			event: sampleEvent('b'),
+			priority: 'first',
+			rawFrames: [],
+			encodedBytes: 800,
+		});
+		queue.enqueue({
+			kind: 'event',
+			event: sampleEvent('c'),
+			priority: 'first',
+			rawFrames: [],
+			encodedBytes: 800,
+		});
+		const drained = queue.drain(10, 1000);
+		expect(drained.map((item) => (item.kind === 'event' ? item.event.message : ''))).toEqual(['a']);
+		expect(queue.size()).toBe(2);
+	});
 });
 
 describe('createTransport', () => {
@@ -312,6 +353,28 @@ describe('createTransport', () => {
 		await client.flush(5_000);
 
 		expect(received[0]).toMatchObject({ scrub_pii: true });
+	});
+
+	test('POSTs redact_keys on events, summaries, and retries', async () => {
+		let attempts = 0;
+		const { fetch, received } = recordingFetch(() => {
+			attempts += 1;
+			if (attempts === 1) return new Response('', { status: 500 });
+			return Response.json({ ok: true });
+		});
+		const client = transport({
+			batchSize: 10,
+			fetch,
+			redactKeys: ['customerEmail', 'ssn'],
+		});
+		client.enqueue(sampleEvent('with-keys'));
+		client.enqueueSummary(sampleSummary(2));
+		await client.flush(5_000);
+
+		expect(received.length).toBeGreaterThanOrEqual(1);
+		for (const request of received) {
+			expect(request.redact_keys).toEqual(['customerEmail', 'ssn']);
+		}
 	});
 
 	test('POSTs summaries alongside events', async () => {

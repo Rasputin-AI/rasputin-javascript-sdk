@@ -27,9 +27,7 @@ const usesCustomLimits = (options: ValueFreezeOptions) =>
 	options.maxObjectKeys !== undefined ||
 	options.maxArrayElements !== undefined ||
 	options.maxStringLength !== undefined ||
-	options.maxSerializedValueBytes !== undefined ||
-	(options.redactKeys !== undefined && options.redactKeys.length > 0) ||
-	options.redactSecretValues !== undefined;
+	options.maxSerializedValueBytes !== undefined;
 
 export const createSafeSerializer = (options: ValueFreezeOptions = {}): SafeSerializer => {
 	const freezer = createValueFreezer(options);

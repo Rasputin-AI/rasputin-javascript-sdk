@@ -4,6 +4,7 @@
  */
 import {
 	type CaptureContext,
+	copyRedactKeys,
 	createClient,
 	isClientEnabled,
 	type RasputinClient,
@@ -148,6 +149,7 @@ const createBoundRuntime = (
 				hooks.installTransportSignalHandlers ?? options.installTransportSignalHandlers,
 			sdkVersion: SDK_VERSION,
 			sdkName: SDK_NAME,
+			redactKeys: copyRedactKeys(options.executionRecorder?.redactKeys),
 			resolveObservation: (observation) => runtime.getErrorState(observation),
 		},
 	);

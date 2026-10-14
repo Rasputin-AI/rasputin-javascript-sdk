@@ -8,7 +8,6 @@ import {
 	type AutomaticRuntime,
 	bindPassthrough,
 	getAutomaticRuntimeRegistry,
-	isolateHandle,
 	passthroughHandle,
 	type RegisteredModule,
 	resetAutomaticExecutionRuntime,
@@ -26,9 +25,7 @@ const bindExecution = (execution: ExecutionRuntime, module: RegisteredModule) =>
 	module.cell.enter = (planIndex, args, omitValues) => {
 		try {
 			const plan = prepared[planIndex];
-			return isolateHandle(
-				plan ? execution.enterPreparedFunction(plan, args, omitValues) : passthroughHandle(),
-			);
+			return plan ? execution.enterPreparedFunction(plan, args, omitValues) : passthroughHandle();
 		} catch {
 			return passthroughHandle();
 		}

@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { Buffer } from 'node:buffer';
-import { RASPUTIN_REDACTED } from '@rasputin-ai/core';
-
 import {
 	createSafeSerializer,
 	jsonLiteralUtf8Bytes,
@@ -9,7 +7,7 @@ import {
 } from '../../src/execution-recorder/safe-serialize';
 
 describe('safeSerialize', () => {
-	test('handles unusual JavaScript values and redacts sensitive keys', () => {
+	test('handles unusual JavaScript values', () => {
 		const circular: { self?: unknown } = {};
 		circular.self = circular;
 		const serialized = safeSerialize({
@@ -27,11 +25,10 @@ describe('safeSerialize', () => {
 			circular,
 		}) as Record<string, unknown>;
 
-		expect(serialized.password).toBe(RASPUTIN_REDACTED);
+		expect(serialized.password).toBe('do-not-write-this');
 		expect(serialized.count).toEqual({ __rasputin_type: 'bigint', value: '12' });
 		expect(serialized.missing).toEqual({ __rasputin_type: 'undefined' });
 		expect(serialized.circular).toEqual({ self: { __rasputin_type: 'circular' } });
-		expect(JSON.stringify(serialized)).not.toContain('do-not-write-this');
 	});
 
 	test('enforces depth, collection, string, and total byte limits', () => {
@@ -131,19 +128,19 @@ describe('safeSerialize', () => {
 		});
 	});
 
-	test('redacts configured keys during the first traversal', () => {
+	test('captures configured redactKeys as ordinary fields', () => {
 		expect(
 			safeSerialize(
 				{ authorization: 'Bearer secret', nested: { apiKey: 'k' } },
 				{ redactKeys: ['apiKey'] },
 			),
 		).toEqual({
-			authorization: RASPUTIN_REDACTED,
-			nested: { apiKey: RASPUTIN_REDACTED },
+			authorization: 'Bearer secret',
+			nested: { apiKey: 'k' },
 		});
 	});
 
-	test('reports the application value nodes visited without traversing redacted values', () => {
+	test('reports the application value nodes visited including nested sensitive objects', () => {
 		const result = createSafeSerializer().serializeWithBytes({
 			id: 42,
 			nested: [true, 'value'],
@@ -153,9 +150,9 @@ describe('safeSerialize', () => {
 		expect(result.value).toEqual({
 			id: 42,
 			nested: [true, 'value'],
-			password: RASPUTIN_REDACTED,
+			password: { mustNotBeVisited: true },
 		});
-		expect(result.visitedNodes).toBe(5);
+		expect(result.visitedNodes).toBe(7);
 		expect(result.bytes).toBeGreaterThan(0);
 	});
 
@@ -490,7 +487,7 @@ describe('safeSerialize', () => {
 		expect(serialized.entries?.length).toBeLessThan(3);
 	});
 
-	test('redacts mixed-case custom keys without requiring every lookup to allocate', () => {
+	test('captures mixed-case keys that used to be redacted locally', () => {
 		expect(
 			safeSerialize(
 				{ APIKEY: 'x', Password: 'y', customToken: 'z', CustomToken: 'w', id: 1 },
@@ -498,9 +495,9 @@ describe('safeSerialize', () => {
 			),
 		).toEqual({
 			APIKEY: 'x',
-			Password: RASPUTIN_REDACTED,
-			customToken: RASPUTIN_REDACTED,
-			CustomToken: RASPUTIN_REDACTED,
+			Password: 'y',
+			customToken: 'z',
+			CustomToken: 'w',
 			id: 1,
 		});
 	});

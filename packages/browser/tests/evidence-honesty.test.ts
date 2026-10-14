@@ -216,7 +216,7 @@ function explode() {
 		expect(captureValue([])).toEqual({ kind: 'opaque', jsType: 'object', array: true });
 	});
 
-	test('richer JSON structs still redact sensitive names', () => {
+	test('richer JSON structs capture sensitive names for ingest redaction', () => {
 		startRuntime();
 		const thrown = throwFrom(
 			`
@@ -233,13 +233,13 @@ function run() {
 			kind: 'struct',
 			entries: expect.arrayContaining([
 				{ key: 'id', value: { kind: 'primitive', value: 'rec_1' } },
-				{ key: 'password', value: { kind: 'redacted' } },
+				{ key: 'password', value: { kind: 'primitive', value: 'secret' } },
 				{ key: 'token', value: { kind: 'primitive', value: 'tok' } },
 			]),
 		});
 	});
 
-	test('verified JSON expands names, emails, and tokens while passwords stay redacted', () => {
+	test('verified JSON expands names, emails, tokens, and passwords', () => {
 		startRuntime();
 		const thrown = throwFrom(
 			`

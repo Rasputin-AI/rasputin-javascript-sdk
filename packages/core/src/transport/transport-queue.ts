@@ -84,10 +84,25 @@ export const createQueue = (maxSize: number, maxBytes = 8 * 1024 * 1024) => {
 		enqueued++;
 	};
 
-	const drain = (count: number): QueuedEvent[] => {
-		const drained = items.splice(0, count);
-		const drainedBytes = itemBytes.splice(0, count);
-		for (const size of drainedBytes) queuedBytes = Math.max(0, queuedBytes - size);
+	const drain = (count: number, maxBytes?: number): QueuedEvent[] => {
+		if (maxBytes === undefined) {
+			const drained = items.splice(0, count);
+			const drainedSizes = itemBytes.splice(0, count);
+			for (const size of drainedSizes) queuedBytes = Math.max(0, queuedBytes - size);
+			return drained;
+		}
+		const drained: QueuedEvent[] = [];
+		let bytes = 0;
+		while (items.length > 0 && drained.length < count) {
+			const next = itemBytes[0] ?? 0;
+			if (drained.length > 0 && bytes + next > maxBytes) break;
+			const item = items.shift();
+			itemBytes.shift();
+			if (!item) break;
+			drained.push(item);
+			bytes += next;
+			queuedBytes = Math.max(0, queuedBytes - next);
+		}
 		return drained;
 	};
 

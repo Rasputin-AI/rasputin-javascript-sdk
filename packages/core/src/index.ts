@@ -46,10 +46,7 @@ export {
 	rasputinUnavailable,
 	rasputinUnknown,
 } from './derivation/rasputin-wire-tag';
-export {
-	createEnvSecretMatcher,
-	MAX_ENV_SECRET_NEEDLE_LENGTH,
-} from './derivation/redact-env-secret-values';
+export { copyRedactKeys, MAX_REDACT_KEY_LENGTH, MAX_REDACT_KEYS } from './derivation/copy-redact-keys';
 export {
 	defaultSensitivePropertyNames,
 	propertyNameIsSensitive,

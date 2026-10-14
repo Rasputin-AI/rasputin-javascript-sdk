@@ -212,5 +212,7 @@ export type CreateClientHooks = {
 	installTransportSignalHandlers?: boolean;
 	sdkVersion?: string;
 	sdkName?: string;
+	/** Extra ingest redaction keys, copied once from `executionRecorder.redactKeys`. */
+	redactKeys?: string[];
 	resolveObservation?: (observation: ErrorObservation) => RuntimeExecutionState | undefined;
 };

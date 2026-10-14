@@ -19,9 +19,8 @@ import type { PreparedFunctionPlan } from './function-plan';
 export type ExecutionSourceExclusion = string | RegExp;
 
 /**
- * Limits and redaction for the runtime recorder. Defaults work for most apps.
- * At startup the recorder also hides values copied from likely-secret
- * environment variables, including URL-encoded forms and connection-URL passwords.
+ * Limits for the runtime recorder. Defaults work for most apps.
+ * Extra `redactKeys` are copied at init and applied by ingest, not during capture.
  */
 export type ExecutionRecorderOptions = {
 	/** Turn runtime recording off. RasputinInit leaves this on unless you set `false`. */
@@ -45,7 +44,10 @@ export type ExecutionRecorderOptions = {
 	 * expressions match the full function id. Skipping a function also skips everything it calls.
 	 */
 	excludeSources?: ExecutionSourceExclusion[];
-	/** Extra object keys to hide (case- and separator-insensitive), on top of built-in credential names. */
+	/**
+	 * Extra object keys to redact at ingest (case- and separator-insensitive),
+	 * on top of built-in credential names. Copied once at init onto each ingest batch.
+	 */
 	redactKeys?: string[];
 	/** How deep nested objects and arrays are walked. Default: 3. */
 	maxDepth?: number;
@@ -98,7 +100,7 @@ export type ExecutionRecorderStats = {
 	functionCallsCaptured: number;
 	/** Wrappers skipped because of `excludeSources` or a skipped parent. */
 	functionCallsExcluded: number;
-	/** Values the serializer actually walked. Redacted objects stop the walk. */
+	/** Values the serializer actually walked. */
 	serializedValues: number;
 	/** Nested fields visited while building those snapshots. */
 	serializedValueNodes: number;
