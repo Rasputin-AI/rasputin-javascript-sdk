@@ -50,7 +50,7 @@
     },
     "packages/browser": {
       "name": "@rasputin-ai/browser",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "devDependencies": {
         "@jridgewell/trace-mapping": "0.3.31",
         "@rasputin-ai/core": "workspace:*",
@@ -69,7 +69,7 @@
     },
     "packages/core": {
       "name": "@rasputin-ai/core",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "dependencies": {
         "@jridgewell/trace-mapping": "0.3.31",
       },
@@ -82,10 +82,10 @@
     },
     "packages/elysia": {
       "name": "@rasputin-ai/elysia",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "dependencies": {
-        "@rasputin-ai/core": "0.9.1",
-        "@rasputin-ai/node": "0.9.1",
+        "@rasputin-ai/core": "0.10.0",
+        "@rasputin-ai/node": "0.10.0",
       },
       "devDependencies": {
         "@rasputin-ai/core": "workspace:*",
@@ -116,13 +116,13 @@
     },
     "packages/node": {
       "name": "@rasputin-ai/node",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "bin": {
         "rasputin-instrument": "./dist/instrument/build.js",
       },
       "dependencies": {
         "@jridgewell/trace-mapping": "0.3.31",
-        "@rasputin-ai/core": "0.9.1",
+        "@rasputin-ai/core": "0.10.0",
         "typescript": "5",
       },
       "devDependencies": {
@@ -148,12 +148,12 @@
     },
     "packages/sveltekit": {
       "name": "@rasputin-ai/sveltekit",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "dependencies": {
-        "@rasputin-ai/browser": "0.9.1",
-        "@rasputin-ai/core": "0.9.1",
-        "@rasputin-ai/node": "0.9.1",
-        "typescript": "5",
+        "@rasputin-ai/browser": "0.10.0",
+        "@rasputin-ai/core": "0.10.0",
+        "@rasputin-ai/node": "0.10.0",
+        "typescript": ">=5",
       },
       "devDependencies": {
         "@rasputin-ai/browser": "workspace:*",
@@ -839,8 +839,6 @@
     "@rasputin-ai/node/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
     "@rasputin-ai/recorder/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
-
-    "@rasputin-ai/sveltekit/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
     "@rollup/plugin-commonjs/is-reference": ["is-reference@1.2.1", "", { "dependencies": { "@types/estree": "*" } }, "sha512-U82MsXXiFIrjCK4otLT+o2NA2Cd2g5MLoOVXUZjIOhLurrRxpEXzI8O0KZHr3IjLvlAH1kTPYSuqer5T9ZVBKQ=="],
 
