@@ -1,6 +1,6 @@
 {
 	"name": "@rasputin-ai/sveltekit",
-	"version": "0.10.0",
+	"version": "0.10.1",
 	"description": "Official Rasputin AI SDK for SvelteKit.",
 	"type": "module",
 	"exports": {
@@ -42,9 +42,9 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"@rasputin-ai/browser": "0.10.0",
-		"@rasputin-ai/core": "0.10.0",
-		"@rasputin-ai/node": "0.10.0",
+		"@rasputin-ai/browser": "0.10.1",
+		"@rasputin-ai/core": "0.10.1",
+		"@rasputin-ai/node": "0.10.1",
 		"typescript": ">=5"
 	},
 	"peerDependencies": {
