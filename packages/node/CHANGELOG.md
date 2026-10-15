@@ -1,5 +1,11 @@
 # @rasputin-ai/node
 
+## 0.10.2
+
+### Patch Changes
+
+- @rasputin-ai/core@0.10.2
+
 ## 0.10.1
 
 ### Patch Changes
