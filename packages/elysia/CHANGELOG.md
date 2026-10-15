@@ -1,5 +1,19 @@
 # @rasputin-ai/elysia
 
+## 0.10.0
+
+### Minor Changes
+
+- 71d9b07: Captured values are no longer redacted in the SDK. `redactKeys` is sent with ingest batches and applied by Rasputin with the default sensitive names. Exact environment-variable secret matching is removed; remaining secret-shaped strings are still classified at ingest. Raw bounded values now reach Rasputin before that pass.
+
+### Patch Changes
+
+- e3a61ec: `scrubPII` now defaults to `false`. Set `scrubPII: true` to redact personal data such as names, emails, and phone numbers during ingest. Authentication secrets are still always redacted.
+- Updated dependencies [71d9b07]
+- Updated dependencies [e3a61ec]
+  - @rasputin-ai/core@0.10.0
+  - @rasputin-ai/node@0.10.0
+
 ## 0.9.1
 
 ### Patch Changes

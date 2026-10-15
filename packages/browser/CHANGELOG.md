@@ -1,5 +1,12 @@
 # @rasputin-ai/browser
 
+## 0.10.0
+
+### Patch Changes
+
+- 71d9b07: Captured values are no longer redacted in the SDK. `redactKeys` is sent with ingest batches and applied by Rasputin with the default sensitive names. Exact environment-variable secret matching is removed; remaining secret-shaped strings are still classified at ingest. Raw bounded values now reach Rasputin before that pass.
+- e3a61ec: `scrubPII` now defaults to `false`. Set `scrubPII: true` to redact personal data such as names, emails, and phone numbers during ingest. Authentication secrets are still always redacted.
+
 ## 0.9.1
 
 ### Patch Changes
