@@ -1,5 +1,12 @@
 # @rasputin-ai/elysia
 
+## 0.10.1
+
+### Patch Changes
+
+- @rasputin-ai/core@0.10.1
+- @rasputin-ai/node@0.10.1
+
 ## 0.10.0
 
 ### Minor Changes

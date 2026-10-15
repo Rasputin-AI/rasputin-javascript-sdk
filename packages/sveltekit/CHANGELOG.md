@@ -1,5 +1,14 @@
 # @rasputin-ai/sveltekit
 
+## 0.10.1
+
+### Patch Changes
+
+- 6fcca22: Pin `@rasputin-ai/sveltekit`'s `typescript` dependency to 5.x. TypeScript 7 no longer ships the compiler API the Vite plugin needs, so `>=5` could resolve to 7 and crash `vite build`.
+  - @rasputin-ai/core@0.10.1
+  - @rasputin-ai/node@0.10.1
+  - @rasputin-ai/browser@0.10.1
+
 ## 0.10.0
 
 ### Minor Changes
