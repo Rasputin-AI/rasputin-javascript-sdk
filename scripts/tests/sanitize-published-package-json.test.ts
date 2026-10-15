@@ -10,7 +10,7 @@ const sveltekitSource = {
 		'@rasputin-ai/browser': '0.6.1',
 		'@rasputin-ai/core': '0.6.1',
 		'@rasputin-ai/node': '0.6.1',
-		typescript: '>=5',
+		typescript: '5',
 	},
 	peerDependencies: {
 		'@sveltejs/kit': '>=2',
