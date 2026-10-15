@@ -4,7 +4,10 @@
  * still be reported without risking an application OOM. Telemetry completeness is intentionally
  * sacrificed before application health.
  */
-import type { SafeSerializedValue } from './safe-serialize';
+type FrozenCapture = {
+	value: unknown;
+	estimatedBytes: number;
+};
 
 const EXECUTION_BASE_ESTIMATED_BYTES = 1_024;
 const SUMMARY_EVENT_BASE_ESTIMATED_BYTES = 256;
@@ -76,7 +79,8 @@ export class RecorderMemoryBudget {
 
 	captureValue(
 		allocation: RecorderMemoryAllocation,
-		serialize: () => SafeSerializedValue,
+		value: unknown,
+		freeze: (value: unknown) => FrozenCapture,
 	): unknown {
 		if (allocation.released) {
 			this.dropValues(allocation, 1);
@@ -94,14 +98,14 @@ export class RecorderMemoryBudget {
 			return MEMORY_BUDGET_VALUE_MARKER;
 		}
 
-		const serialized = serialize();
-		if (!this.reserve(allocation, serialized.bytes * VALUE_HEAP_ESTIMATE_MULTIPLIER)) {
+		const frozen = freeze(value);
+		if (!this.reserve(allocation, frozen.estimatedBytes * VALUE_HEAP_ESTIMATE_MULTIPLIER)) {
 			this.markPressure(allocation, 'structure-only');
 			this.dropValues(allocation, 1);
 			return MEMORY_BUDGET_VALUE_MARKER;
 		}
 
-		return serialized.value;
+		return frozen.value;
 	}
 
 	reserveCall(allocation: RecorderMemoryAllocation, estimatedBytes: number): boolean {

@@ -5,7 +5,13 @@
 import { Buffer } from 'node:buffer';
 
 import { RASPUTIN_REDACTED } from '@rasputin-ai/core';
-import { FROZEN, type FrozenAtom, isFrozenAtom } from './value-freeze';
+import {
+	FROZEN,
+	type FrozenAtom,
+	type FrozenRecord,
+	isFrozenAtom,
+	isFrozenRecord,
+} from './value-freeze';
 
 const typeMarker = (type: string, value?: unknown) => ({
 	__rasputin_type: type,
@@ -92,6 +98,7 @@ export const jsonLiteralUtf8Bytes = (value: unknown): number => {
 		case 'string':
 			return jsonStringUtf8Bytes(value);
 		case 'object': {
+			if (isFrozenAtom(value)) return jsonLiteralUtf8Bytes(encodeFrozen(value));
 			if (Array.isArray(value)) {
 				let bytes = 2;
 				for (let index = 0; index < value.length; index++) {
@@ -179,6 +186,29 @@ const encodePlainObject = (value: object): Record<string, unknown> => {
 	return encoded;
 };
 
+const encodeRecord = (record: FrozenRecord): Record<string, unknown> => {
+	const encoded = Object.create(null) as Record<string, unknown>;
+	const escaped: Array<{ name: string; value: unknown }> = [];
+	let fieldsAssigned = false;
+	const keys = record.keys;
+	const values = record.values;
+	for (let index = 0; index < keys.length; index++) {
+		const key = keys[index];
+		if (key === undefined) continue;
+		const encodedValue = encodeFrozen(values[index]);
+		if (key === '__proto__' || RESERVED_WIRE_KEYS.has(key) || key.startsWith('__rasputin_')) {
+			if (!fieldsAssigned) {
+				encoded.__rasputin_fields = escaped;
+				fieldsAssigned = true;
+			}
+			escaped.push({ name: key, value: encodedValue });
+			continue;
+		}
+		encoded[key] = encodedValue;
+	}
+	return encoded;
+};
+
 const encodeAtom = (frozen: FrozenAtom): unknown => {
 	const kind = frozen[FROZEN];
 	switch (kind) {
@@ -254,11 +284,10 @@ const encodeAtom = (frozen: FrozenAtom): unknown => {
 					: { __serialized_bytes: frozen.serializedBytes }),
 				...(frozen.value === undefined ? {} : { value: encodeFrozen(frozen.value) }),
 			});
+		case 'record':
+			return encodeRecord(frozen as FrozenRecord);
 		case 'instance': {
-			const fields =
-				typeof frozen.value === 'object' && frozen.value !== null && !Array.isArray(frozen.value)
-					? encodePlainObject(frozen.value)
-					: encodeFrozen(frozen.value);
+			const fields = encodeFrozen(frozen.value);
 			const encoded = Object.create(null) as Record<string, unknown>;
 			if (typeof fields === 'object' && fields !== null && !Array.isArray(fields)) {
 				for (const key of Object.keys(fields)) {
@@ -287,6 +316,7 @@ const encodeAtom = (frozen: FrozenAtom): unknown => {
 
 export const encodeFrozen = (value: unknown): unknown => {
 	if (value === RASPUTIN_REDACTED) return RASPUTIN_REDACTED;
+	if (isFrozenRecord(value)) return encodeRecord(value);
 	if (isFrozenAtom(value)) return encodeAtom(value);
 	if (Array.isArray(value)) {
 		const items = new Array(value.length);

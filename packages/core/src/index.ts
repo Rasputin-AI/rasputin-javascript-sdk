@@ -33,6 +33,11 @@ export type {
 	RuntimeStateSizeTruncation,
 	RuntimeThrowLocation,
 } from './create-ingest-event/runtime-execution-state-types';
+export {
+	copyRedactKeys,
+	MAX_REDACT_KEY_LENGTH,
+	MAX_REDACT_KEYS,
+} from './derivation/copy-redact-keys';
 export { hashInstrumentationManifest } from './derivation/hash-instrumentation-manifest';
 export { RASPUTIN_REDACTED } from './derivation/rasputin-redacted';
 export {
@@ -46,7 +51,6 @@ export {
 	rasputinUnavailable,
 	rasputinUnknown,
 } from './derivation/rasputin-wire-tag';
-export { copyRedactKeys, MAX_REDACT_KEY_LENGTH, MAX_REDACT_KEYS } from './derivation/copy-redact-keys';
 export {
 	defaultSensitivePropertyNames,
 	propertyNameIsSensitive,

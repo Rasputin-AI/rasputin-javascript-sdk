@@ -55,7 +55,14 @@ export type FrozenKind =
 	| 'unserializable'
 	| 'truncated'
 	| 'instance'
-	| 'hole';
+	| 'hole'
+	| 'record';
+
+export type FrozenRecord = {
+	[FROZEN]: 'record';
+	keys: string[];
+	values: unknown[];
+};
 
 export type FrozenAtom = {
 	[FROZEN]: FrozenKind;
@@ -65,6 +72,7 @@ export type FrozenAtom = {
 	stack?: unknown;
 	entries?: unknown;
 	values?: unknown;
+	keys?: string[];
 	type?: string;
 	reason?: string;
 	originalLength?: number;
@@ -304,44 +312,26 @@ const sampleBytes = (bytes: Uint8Array, max: number): number[] => {
 	return sample;
 };
 
-const RESERVED_USER_KEYS = new Set([
-	'__proto__',
-	'__rasputin_type',
-	'__rasputin_truncated',
-	'__rasputin_fields',
-	'__reason',
-	'__original_length',
-	'__serialized_bytes',
-]);
-
 const KEY_META_CAP = 1024;
 const KEY_META_MAX_CHARS = 256;
-type KeyMeta = { utf8Bytes: number; reserved: boolean };
+type KeyMeta = { utf8Bytes: number };
 const keyMetaCache = new Map<string, KeyMeta>();
 
 const keyMeta = (key: string): KeyMeta => {
 	const cached = keyMetaCache.get(key);
 	if (cached) return cached;
-	const meta: KeyMeta = {
-		utf8Bytes: Buffer.byteLength(key, 'utf8'),
-		reserved: RESERVED_USER_KEYS.has(key) || key.startsWith('__rasputin_'),
-	};
+	const meta: KeyMeta = { utf8Bytes: Buffer.byteLength(key, 'utf8') };
 	if (key.length <= KEY_META_MAX_CHARS && keyMetaCache.size < KEY_META_CAP) {
 		keyMetaCache.set(key, meta);
 	}
 	return meta;
 };
 
-const assignFrozenField = (fields: Record<string, unknown>, key: string, value: unknown) => {
-	if (keyMeta(key).reserved) {
-		const escaped =
-			(fields.__rasputin_fields as Array<{ name: string; value: unknown }> | undefined) ?? [];
-		escaped.push({ name: key, value });
-		fields.__rasputin_fields = escaped;
-		return;
-	}
-	fields[key] = value;
-};
+const frozenRecord = (keys: string[], values: unknown[]): FrozenRecord => ({
+	[FROZEN]: 'record',
+	keys,
+	values,
+});
 
 const ownEnumerableKeys = (
 	value: object,
@@ -381,6 +371,9 @@ const stringEstimate = (value: string): number => NODE + 2 + Buffer.byteLength(v
 export const isFrozenAtom = (value: unknown): value is FrozenAtom =>
 	typeof value === 'object' && value !== null && FROZEN in value;
 
+export const isFrozenRecord = (value: unknown): value is FrozenRecord =>
+	isFrozenAtom(value) && value[FROZEN] === 'record';
+
 const isRetainedOverflowChild = (value: unknown): boolean => {
 	if (isFrozenAtom(value)) {
 		if (value[FROZEN] === 'truncated') return true;
@@ -411,15 +404,11 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 		if (metrics.estimatedBytes > limits.maxSerializedValueBytes) metrics.oversize = true;
 	};
 
-	const freezeInner = (
+	const freezeLeaf = (
 		value: unknown,
-		depth: number,
-		path: Set<object>,
 		metrics: { visitedNodes: number; estimatedBytes: number; oversize: boolean },
 	): unknown => {
-		if (metrics.oversize) return undefined;
 		metrics.visitedNodes++;
-
 		if (value === null) {
 			add(metrics, 4);
 			return null;
@@ -473,10 +462,19 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 			add(metrics, NODE + stringEstimate(name));
 			return atom('function', { value: name });
 		}
-		if (typeof value !== 'object') {
-			add(metrics, NODE + 16);
-			return atom('unserializable');
-		}
+		add(metrics, NODE + 16);
+		return atom('unserializable');
+	};
+
+	const freezeInner = (
+		value: unknown,
+		depth: number,
+		path: Set<object>,
+		metrics: { visitedNodes: number; estimatedBytes: number; oversize: boolean },
+	): unknown => {
+		if (metrics.oversize) return undefined;
+		if (value === null || typeof value !== 'object') return freezeLeaf(value, metrics);
+		metrics.visitedNodes++;
 
 		if (path.has(value)) {
 			add(metrics, NODE + 16);
@@ -715,7 +713,8 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 			}
 
 			add(metrics, 2);
-			const fields = Object.create(null) as Record<string, unknown>;
+			const recordKeys: string[] = [];
+			const recordValues: unknown[] = [];
 			let typeName: string | undefined;
 			let prototype: object | null = null;
 			try {
@@ -725,7 +724,7 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 			}
 			if (prototype && types.isProxy(prototype)) {
 				add(metrics, NODE + 16);
-				return atom('instance', { type: 'Proxy', value: fields });
+				return atom('instance', { type: 'Proxy', value: frozenRecord(recordKeys, recordValues) });
 			}
 			if (prototype && prototype !== Object.prototype) {
 				typeName = 'instance';
@@ -751,26 +750,29 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 				if (slot !== NO_DATA) {
 					const frozen = freezeInner(slot, depth + 1, path, metrics);
 					if (!keepOverflowChild(frozen, metrics.oversize)) break;
-					assignFrozenField(fields, key, frozen);
+					recordKeys.push(key);
+					recordValues.push(frozen);
 					kept++;
 				} else {
 					add(metrics, NODE + 16);
 					if (metrics.oversize) break;
-					assignFrozenField(fields, key, atom('accessor'));
+					recordKeys.push(key);
+					recordValues.push(atom('accessor'));
 					kept++;
 				}
 			}
+			const record = frozenRecord(recordKeys, recordValues);
 			const hitBytes = metrics.oversize && kept < maxKeys;
 			if (hitBytes || truncated) {
 				return atom('instance', {
 					type: typeName,
-					value: fields,
+					value: record,
 					truncated: true,
 					reason: hitBytes ? BYTE_LIMIT : 'max_object_keys',
 				});
 			}
-			if (typeName) return atom('instance', { type: typeName, value: fields });
-			return fields;
+			if (typeName) return atom('instance', { type: typeName, value: record });
+			return record;
 		} catch (error) {
 			add(metrics, NODE + 32);
 			return atom('unserializable', {
@@ -782,30 +784,43 @@ export const createValueFreezer = (options: ValueFreezeOptions = {}) => {
 	};
 
 	const freeze = (value: unknown): FrozenSnapshot => {
-		const metrics = { visitedNodes: 0, estimatedBytes: 0, oversize: false };
+		const snapshot: FrozenSnapshot = {
+			value: undefined,
+			estimatedBytes: 0,
+			visitedNodes: 0,
+			oversize: false,
+		};
+		if (value === null || typeof value !== 'object') {
+			try {
+				snapshot.value = freezeLeaf(value, snapshot);
+				return snapshot;
+			} catch {
+				return {
+					value: atom('unserializable'),
+					estimatedBytes: NODE + 16,
+					visitedNodes: Math.max(1, snapshot.visitedNodes),
+					oversize: false,
+				};
+			}
+		}
 		const reentrant = freezing;
 		const path = reentrant ? new Set<object>() : sharedPath;
 		if (!reentrant) {
 			freezing = true;
-			sharedPath.clear();
+			if (sharedPath.size !== 0) sharedPath.clear();
 		}
 		try {
-			const frozen = freezeInner(value, 0, path, metrics);
-			return {
-				value: frozen,
-				estimatedBytes: metrics.estimatedBytes,
-				visitedNodes: metrics.visitedNodes,
-				oversize: metrics.oversize,
-			};
+			snapshot.value = freezeInner(value, 0, path, snapshot);
+			return snapshot;
 		} catch {
 			return {
 				value: atom('unserializable'),
 				estimatedBytes: NODE + 16,
-				visitedNodes: Math.max(1, metrics.visitedNodes),
+				visitedNodes: Math.max(1, snapshot.visitedNodes),
 				oversize: false,
 			};
 		} finally {
-			path.clear();
+			if (path.size !== 0) path.clear();
 			if (!reentrant) freezing = false;
 		}
 	};

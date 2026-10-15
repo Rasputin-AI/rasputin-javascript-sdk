@@ -25,15 +25,25 @@ import { resolveEndpointUrls } from './resolve-endpoint-urls';
 import { resolveRuntimeEvidence } from './resolve-runtime-evidence';
 
 const RUNTIME_STATE_ENCODED_BYTES = Symbol.for('rasputin.runtime_state_encoded_bytes');
+const JSON_NULL_UTF8_BYTES = Buffer.byteLength('null', 'utf8');
 
-const queuedEventBytes = (event: ReturnType<typeof createIngestEvent>): number | undefined => {
+export const queuedEventBytes = (
+	event: ReturnType<typeof createIngestEvent>,
+): number | undefined => {
 	try {
 		const state = event.runtime_state;
 		const cached = state ? Reflect.get(state, RUNTIME_STATE_ENCODED_BYTES) : undefined;
-		if (typeof cached !== 'number') return Buffer.byteLength(JSON.stringify(event), 'utf8');
-		return (
-			Buffer.byteLength(JSON.stringify({ ...event, runtime_state: undefined }), 'utf8') + cached
+		if (typeof cached !== 'number' || !Number.isFinite(cached) || cached < 0) {
+			return Buffer.byteLength(JSON.stringify(event), 'utf8');
+		}
+		// `undefined` omits the key; `null` keeps `"runtime_state":` so we can replace `null`.
+		const envelopeBytes = Buffer.byteLength(
+			JSON.stringify({ ...event, runtime_state: null }),
+			'utf8',
 		);
+		const next = envelopeBytes - JSON_NULL_UTF8_BYTES + cached;
+		if (!Number.isFinite(next) || next < 0) return Buffer.byteLength(JSON.stringify(event), 'utf8');
+		return next;
 	} catch {
 		return undefined;
 	}

@@ -1,9 +1,12 @@
+import { Buffer } from 'node:buffer';
 import type { RequestContext } from '../create-ingest-event/create-ingest-event-types';
 import type { RuntimeExecutionState } from '../create-ingest-event/runtime-execution-state-types';
 import type { CaptureContext, CreateClientHooks } from './create-client-types';
 import { isRuntimeStateUnavailable } from './error-observation';
 
 const RUNTIME_STATE_ENCODED_BYTES = Symbol.for('rasputin.runtime_state_encoded_bytes');
+
+const jsonUtf8Bytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8');
 
 const withCaptureRequestLabels = (
 	state: RuntimeExecutionState,
@@ -18,12 +21,18 @@ const withCaptureRequestLabels = (
 		},
 	};
 	const cached = Reflect.get(state, RUNTIME_STATE_ENCODED_BYTES);
-	if (typeof cached === 'number') {
+	if (typeof cached !== 'number' || !Number.isFinite(cached) || cached < 0) return labeled;
+	try {
+		// Nested JSON of `execution` matches that subtree's contribution to the snapshot.
+		const next = cached + (jsonUtf8Bytes(labeled.execution) - jsonUtf8Bytes(state.execution));
+		if (!Number.isFinite(next) || next < 0) return labeled;
 		Object.defineProperty(labeled, RUNTIME_STATE_ENCODED_BYTES, {
-			value: cached,
+			value: next,
 			enumerable: false,
 			configurable: true,
 		});
+	} catch {
+		// Leave the copy uncached so callers stringify the labeled snapshot.
 	}
 	return labeled;
 };
