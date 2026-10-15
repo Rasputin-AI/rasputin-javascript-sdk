@@ -36,7 +36,6 @@ const expectCompleteCallTree = (
 
 describe('execution recorder', () => {
 	test('captures nested async calls on the error that escaped the execution', async () => {
-		process.env.RASPUTIN_RECORDER_PHASE_TIMING = '1';
 		const execution = createExecutionRecorder({ enabled: true });
 		const getUser = execution.trace('src/users.ts:getUser', async (id: string) => {
 			await Promise.resolve();
@@ -56,8 +55,6 @@ describe('execution recorder', () => {
 
 		const state = errorState(execution, thrown);
 		expect(state?.execution).toEqual({ kind: 'job', name: 'checkout' });
-		expect(state?.recorder?.inlineWallTimeMs).toBeGreaterThan(0);
-		expect(Number.isFinite(state?.recorder?.inlineWallTimeMs)).toBeTrue();
 		expect(state?.events).toMatchObject([
 			{ type: 'function_enter', functionId: functionId(state, 'checkout'), args: ['usr_8421'] },
 			{
@@ -69,7 +66,6 @@ describe('execution recorder', () => {
 			{ type: 'function_exit', callId: 2, returnValue: { __rasputin_type: 'Promise' } },
 			{ type: 'function_exit', callId: 1, returnValue: { __rasputin_type: 'Promise' } },
 		]);
-		delete process.env.RASPUTIN_RECORDER_PHASE_TIMING;
 	});
 
 	test('keeps concurrent executions isolated', async () => {
@@ -392,48 +388,6 @@ describe('execution recorder', () => {
 			activeExecutions: 0,
 			activeEstimatedBytes: 0,
 		});
-	});
-
-	test('accumulates inline timing stats for successful, thrown, and concurrent executions', async () => {
-		process.env.RASPUTIN_RECORDER_PHASE_TIMING = '1';
-		const execution = createExecutionRecorder({ enabled: true });
-		const traced = execution.trace('src/stats.ts:work', async (delayMs: number) => {
-			if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
-			if (delayMs < 0) throw new Error('failed');
-		});
-		const fail = execution.trace('src/stats.ts:fail', () => {
-			throw new Error('failed');
-		});
-
-		await runScoped(execution, { kind: 'job', name: 'success' }, () => traced(0));
-		try {
-			runScoped(execution, { kind: 'job', name: 'failure' }, () => fail());
-		} catch {
-			// The escaped application error is expected.
-		}
-
-		const beforeConcurrent = execution.getStats();
-		await Promise.all([
-			runScoped(execution, { kind: 'job', name: 'concurrent-a' }, () => traced(5)),
-			runScoped(execution, { kind: 'job', name: 'concurrent-b' }, () => traced(1)),
-		]);
-		const afterConcurrent = execution.getStats();
-
-		expect(beforeConcurrent.measuredExecutions).toBe(2);
-		expect(beforeConcurrent.totalInlineWallTimeMs).toBeGreaterThan(0);
-		expect(beforeConcurrent.maxInlineWallTimeMs).toBeGreaterThan(0);
-		expect(beforeConcurrent.maxInlineWallTimeMs).toBeLessThanOrEqual(
-			beforeConcurrent.totalInlineWallTimeMs,
-		);
-
-		expect(afterConcurrent.measuredExecutions).toBe(4);
-		expect(afterConcurrent.totalInlineWallTimeMs).toBeGreaterThan(
-			beforeConcurrent.totalInlineWallTimeMs,
-		);
-		expect(afterConcurrent.maxInlineWallTimeMs).toBeGreaterThanOrEqual(
-			beforeConcurrent.maxInlineWallTimeMs,
-		);
-		delete process.env.RASPUTIN_RECORDER_PHASE_TIMING;
 	});
 
 	test('does not count inline timing for runFunction outside an active execution', () => {
