@@ -29,8 +29,11 @@
 	"publishConfig": {
 		"access": "public"
 	},
+	"dependencies": {
+		"typescript": "5"
+	},
 	"peerDependencies": {
-		"typescript": ">=5",
+		"typescript": "5",
 		"vite": ">=5"
 	},
 	"devDependencies": {
