@@ -29,4 +29,21 @@ describe('encodeJsonRequestBody', () => {
 			pad: 'x'.repeat(80),
 		});
 	});
+
+	test('shipping defaults leave payloads below 32 KiB uncompressed and gzip at the threshold with level 1', async () => {
+		const under = 'x'.repeat(32_767);
+		const at = 'x'.repeat(32_768);
+		const below = await encodeJsonRequestBodyAsync(under);
+		const compressed = await encodeJsonRequestBodyAsync(at);
+		expect(below.gzip).toBe(false);
+		expect(below.body).toBe(under);
+		expect(compressed.gzip).toBe(true);
+		expect(gunzipSync(compressed.body as Uint8Array).toString('utf8')).toBe(at);
+		// Gzip XFL 4 is the fastest algorithm (RFC 1952), which zlib uses for level 1.
+		expect((compressed.body as Uint8Array)[8]).toBe(4);
+		const sync = encodeJsonRequestBody(at);
+		expect(sync.gzip).toBe(true);
+		expect(gunzipSync(sync.body as Uint8Array).toString('utf8')).toBe(at);
+		expect((sync.body as Uint8Array)[8]).toBe(4);
+	});
 });

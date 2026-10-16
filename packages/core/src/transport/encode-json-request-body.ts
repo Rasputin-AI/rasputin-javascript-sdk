@@ -1,6 +1,5 @@
 import { gzip, gzipSync } from 'node:zlib';
-
-const GZIP_JSON_THRESHOLD_BYTES = 10 * 1024; // 10 KB
+import { GZIP_LEVEL, GZIP_THRESHOLD_BYTES } from './experimental-settings';
 
 const abortError = () => {
 	const error = new Error('The operation was aborted');
@@ -8,33 +7,25 @@ const abortError = () => {
 	return error;
 };
 
-export const encodeJsonRequestBody = (
-	payload: unknown,
-	gzipThresholdBytes = GZIP_JSON_THRESHOLD_BYTES,
-): { body: string | Uint8Array<ArrayBuffer>; gzip: boolean; rawBytes: number } => {
-	const json = JSON.stringify(payload);
-	const rawBytes = Buffer.byteLength(json, 'utf8');
-	if (rawBytes < gzipThresholdBytes) {
-		return { body: json, gzip: false, rawBytes };
-	}
-	const compressed = gzipSync(json);
-	const body = new Uint8Array(compressed.byteLength);
-	body.set(compressed);
-	return { body, gzip: true, rawBytes };
+const gzipOptions = (gzipLevel: number | undefined) =>
+	gzipLevel === undefined ? undefined : { level: gzipLevel };
+
+const toRaw = (payload: unknown): string | Uint8Array => {
+	if (typeof payload === 'string' || payload instanceof Uint8Array) return payload;
+	return JSON.stringify(payload);
 };
 
-export const encodeJsonRequestBodyAsync = async (
-	payload: unknown,
-	gzipThresholdBytes = GZIP_JSON_THRESHOLD_BYTES,
-	signal?: AbortSignal,
-): Promise<{ body: string | Uint8Array<ArrayBuffer>; gzip: boolean; rawBytes: number }> => {
-	const json = JSON.stringify(payload);
-	const rawBytes = Buffer.byteLength(json, 'utf8');
-	if (rawBytes < gzipThresholdBytes) {
-		return { body: json, gzip: false, rawBytes };
-	}
-	if (signal?.aborted) throw abortError();
-	const compressed = await new Promise<Buffer>((resolve, reject) => {
+const gzipSyncPayload = (raw: string | Uint8Array, gzipLevel: number | undefined) => {
+	const options = gzipOptions(gzipLevel);
+	return options ? gzipSync(raw, options) : gzipSync(raw);
+};
+
+const gzipAsyncPayload = (
+	raw: string | Uint8Array,
+	gzipLevel: number | undefined,
+	signal: AbortSignal | undefined,
+) =>
+	new Promise<Buffer>((resolve, reject) => {
 		let settled = false;
 		const finish = (error: Error | null, result?: Buffer) => {
 			if (settled) return;
@@ -45,8 +36,46 @@ export const encodeJsonRequestBodyAsync = async (
 		};
 		const onAbort = () => finish(abortError());
 		signal?.addEventListener('abort', onAbort, { once: true });
-		gzip(json, (error, result) => finish(error, result));
+		const options = gzipOptions(gzipLevel);
+		if (options) gzip(raw, options, finish);
+		else gzip(raw, finish);
 	});
+
+export const encodeJsonRequestBody = (
+	payload: unknown,
+	gzipThresholdBytes = GZIP_THRESHOLD_BYTES,
+	gzipLevel = GZIP_LEVEL,
+): { body: string | Uint8Array<ArrayBuffer>; gzip: boolean; rawBytes: number } => {
+	const raw = toRaw(payload);
+	const rawBytes = typeof raw === 'string' ? Buffer.byteLength(raw, 'utf8') : raw.byteLength;
+	if (rawBytes < gzipThresholdBytes) {
+		if (typeof raw === 'string') return { body: raw, gzip: false, rawBytes };
+		const copy = new Uint8Array(raw.byteLength);
+		copy.set(raw);
+		return { body: copy, gzip: false, rawBytes };
+	}
+	const compressed = gzipSyncPayload(raw, gzipLevel);
+	const body = new Uint8Array(compressed.byteLength);
+	body.set(compressed);
+	return { body, gzip: true, rawBytes };
+};
+
+export const encodeJsonRequestBodyAsync = async (
+	payload: unknown,
+	gzipThresholdBytes = GZIP_THRESHOLD_BYTES,
+	signal?: AbortSignal,
+	gzipLevel = GZIP_LEVEL,
+): Promise<{ body: string | Uint8Array<ArrayBuffer>; gzip: boolean; rawBytes: number }> => {
+	const raw = toRaw(payload);
+	const rawBytes = typeof raw === 'string' ? Buffer.byteLength(raw, 'utf8') : raw.byteLength;
+	if (rawBytes < gzipThresholdBytes) {
+		if (typeof raw === 'string') return { body: raw, gzip: false, rawBytes };
+		const copy = new Uint8Array(raw.byteLength);
+		copy.set(raw);
+		return { body: copy, gzip: false, rawBytes };
+	}
+	if (signal?.aborted) throw abortError();
+	const compressed = await gzipAsyncPayload(raw, gzipLevel, signal);
 	const body = new Uint8Array(compressed.byteLength);
 	body.set(compressed);
 	return { body, gzip: true, rawBytes };

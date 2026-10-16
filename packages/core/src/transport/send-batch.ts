@@ -5,7 +5,18 @@
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
 import { encodeJsonRequestBodyAsync } from './encode-json-request-body';
+import { GZIP_LEVEL } from './experimental-settings';
 import type { TransportFetch } from './transport-types';
+
+type IngestBatchPayload = {
+	events: IngestEvent[];
+	summaries?: IngestSummary[];
+	sdk_version?: string;
+	sdk_name?: string;
+	scrub_pii?: boolean;
+	redact_keys?: string[];
+	idempotency_key?: string;
+};
 
 type SendBatchOptions = {
 	ingestUrl: string;
@@ -18,6 +29,7 @@ type SendBatchOptions = {
 	scrubPii?: boolean;
 	redactKeys?: string[];
 	gzipThresholdBytes: number;
+	gzipLevel?: number;
 	maxRetries: number;
 	fetch: TransportFetch;
 	signal: AbortSignal;
@@ -145,15 +157,7 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 	const summaries = options.summaries ?? [];
 	const { signal } = options;
 
-	let payload: {
-		events: IngestEvent[];
-		summaries?: IngestSummary[];
-		sdk_version?: string;
-		sdk_name?: string;
-		scrub_pii?: boolean;
-		redact_keys?: string[];
-		idempotency_key?: string;
-	};
+	let payload: IngestBatchPayload;
 	if (summaries.length > 0) {
 		payload = { events: options.events, summaries };
 	} else {
@@ -190,7 +194,12 @@ export const sendBatch = async (options: SendBatchOptions): Promise<SendBatchRes
 
 	let encoded: Awaited<ReturnType<typeof encodeJsonRequestBodyAsync>>;
 	try {
-		encoded = await encodeJsonRequestBodyAsync(payload, options.gzipThresholdBytes, signal);
+		encoded = await encodeJsonRequestBodyAsync(
+			JSON.stringify(payload),
+			options.gzipThresholdBytes,
+			signal,
+			options.gzipLevel ?? GZIP_LEVEL,
+		);
 	} catch {
 		return result('failed', signal.aborted ? 'aborted' : 'network_error');
 	}

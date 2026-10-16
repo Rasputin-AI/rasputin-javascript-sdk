@@ -390,6 +390,26 @@ describe('createTransport', () => {
 		});
 	});
 
+	test('does not gzip payloads below the 32 KiB shipping threshold', async () => {
+		const { fetch, received } = recordingFetch();
+		const client = transport({ batchSize: 1, fetch });
+		client.enqueue(sampleEvent('x'.repeat(12_000)));
+		await client.flush(5_000);
+
+		expect(received[0]?.encoding).toBeNull();
+		expect(received[0]?.events[0]?.message).toHaveLength(12_000);
+	});
+
+	test('gzips payloads at the 32 KiB shipping threshold', async () => {
+		const { fetch, received } = recordingFetch();
+		const client = transport({ batchSize: 1, fetch });
+		client.enqueue(sampleEvent('x'.repeat(40_000)));
+		await client.flush(5_000);
+
+		expect(received[0]?.encoding).toBe('gzip');
+		expect(received[0]?.events[0]?.message).toHaveLength(40_000);
+	});
+
 	test('gzips payloads above threshold', async () => {
 		const { fetch, received } = recordingFetch();
 		const client = transport({ gzipThresholdBytes: 100, batchSize: 1, fetch });

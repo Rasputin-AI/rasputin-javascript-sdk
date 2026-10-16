@@ -20,7 +20,7 @@ describe('defaultIngestFetch', () => {
 			},
 		});
 		try {
-			const encoded = encodeJsonRequestBody({ pad: 'x'.repeat(12_000) });
+			const encoded = encodeJsonRequestBody({ pad: 'x'.repeat(40_000) });
 			expect(encoded.gzip).toBe(true);
 			const response = await defaultIngestFetch()(`http://127.0.0.1:${server.port}/manifest`, {
 				method: 'POST',
@@ -34,7 +34,7 @@ describe('defaultIngestFetch', () => {
 			expect(received).toEqual([
 				{
 					encoding: 'gzip',
-					body: { pad: 'x'.repeat(12_000) },
+					body: { pad: 'x'.repeat(40_000) },
 				},
 			]);
 		} finally {

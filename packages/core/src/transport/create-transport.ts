@@ -6,6 +6,7 @@
 import type { IngestEvent } from '../create-ingest-event/create-ingest-event-types';
 import type { IngestSummary } from '../suppression/suppression-types';
 import { DEFAULT_INGEST_REQUEST_TIMEOUT_MS } from './default-ingest-request-timeout';
+import { GZIP_LEVEL, GZIP_THRESHOLD_BYTES } from './experimental-settings';
 import { defaultIngestFetch } from './node-http-fetch';
 import { registerProcessShutdownHooks } from './process-shutdown-hooks';
 import { type SendBatchFailureKind, sendBatch } from './send-batch';
@@ -19,7 +20,7 @@ const DEFAULTS = {
 	batchSize: 30,
 	maxBatchBytes: 1024 * 1024,
 	flushIntervalMs: 5_000,
-	gzipThresholdBytes: 10 * 1024,
+	gzipThresholdBytes: GZIP_THRESHOLD_BYTES,
 	maxRetries: 5,
 	installSignalHandlers: true,
 	maxBatchReplays: 8,
@@ -254,6 +255,7 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 					scrubPii: options.scrubPii,
 					redactKeys: options.redactKeys,
 					gzipThresholdBytes,
+					gzipLevel: GZIP_LEVEL,
 					maxRetries: shuttingDown ? 0 : maxRetries,
 					fetch: fetchFn,
 					signal: controller.signal,
