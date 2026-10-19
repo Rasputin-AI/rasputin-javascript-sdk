@@ -8,7 +8,7 @@ export type {
 } from './create-client/create-client-types';
 export type { ErrorObservation, RuntimeStateUnavailable } from './create-client/error-observation';
 export { runtimeStateUnavailable } from './create-client/error-observation';
-export { isClientEnabled } from './create-client/is-client-enabled';
+export { isClientEnabled, resolveClientActivation } from './create-client/is-client-enabled';
 export { isLocalDsnPublicKey, parseDsn } from './create-client/parse-dsn';
 export { resolveEndpointUrls } from './create-client/resolve-endpoint-urls';
 export { createIngestEvent } from './create-ingest-event/create-ingest-event';
@@ -107,10 +107,16 @@ export type {
 	SuppressionDecideResult,
 } from './suppression/suppression-types';
 export { createTransport } from './transport/create-transport';
-export { encodeJsonRequestBody } from './transport/encode-json-request-body';
+export {
+	encodeJsonRequestBody,
+	encodeJsonRequestBodyAsync,
+} from './transport/encode-json-request-body';
+export { defaultIngestFetch } from './transport/node-http-fetch';
+export type { SendBatchFailureKind } from './transport/send-batch';
 export type {
 	CreateTransportOptions,
 	Transport,
+	TransportFetch,
 	TransportPriority,
 	TransportStats,
 } from './transport/transport-types';

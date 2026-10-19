@@ -12,6 +12,9 @@ export const KIND_EXIT = 2;
 export const KIND_THROW = 3;
 const KIND_SUPPRESSED = 4;
 
+/** Journal payload meaning arguments or a return value were not captured. */
+export const ARGS_OMITTED = Symbol('rasputin.argsOmitted');
+
 const NO_PARENT = 0xffffffff;
 const NO_SUPPRESSION = 0xffffffff;
 
@@ -121,7 +124,7 @@ export class ExecutionJournal {
 		callId: number,
 		parentCallId: number | undefined,
 		timestampNs: bigint,
-		args: unknown[],
+		args: unknown,
 	) {
 		if (
 			!this.write(
@@ -192,7 +195,7 @@ export class ExecutionJournal {
 		callId: number,
 		parentCallId: number | undefined,
 		enterTimestampNs: bigint,
-		args: unknown[],
+		args: unknown,
 		terminalKind: typeof KIND_EXIT | typeof KIND_THROW,
 		terminalTimestampNs: bigint,
 		durationNs: bigint,
@@ -294,17 +297,20 @@ export class ExecutionJournal {
 				callId: this.callId[index] ?? 0,
 				functionId,
 				timestampMs: relativeMs(this.timestampNs[index] ?? 0n),
-				args: Array.isArray(payload) ? payload : [],
+				...(payload === ARGS_OMITTED
+					? { argsOmitted: true as const }
+					: { args: Array.isArray(payload) ? payload : [] }),
 				...(parentCallId === NO_PARENT ? {} : { parentCallId }),
 			};
 		}
 		if (kind === KIND_EXIT) {
+			const payload = this.payloads[index];
 			return {
 				type: 'function_exit',
 				callId: this.callId[index] ?? 0,
 				timestampMs: relativeMs(this.timestampNs[index] ?? 0n),
 				durationMs: relativeMs(this.durationNs[index] ?? 0n),
-				returnValue: this.payloads[index],
+				...(payload === ARGS_OMITTED ? {} : { returnValue: payload }),
 			};
 		}
 		if (kind === KIND_THROW) {

@@ -23,7 +23,7 @@ import {
 
 type ScheduleInstrumentationManifestUploadOptions = {
 	projectApiKey: string;
-	release?: string;
+	release: string;
 	apiUrl?: string;
 	sourceRoot?: string;
 	sourceRoots?: Record<string, string>;

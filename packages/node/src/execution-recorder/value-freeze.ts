@@ -24,7 +24,7 @@ export type FreezeLimits = {
 	maxSerializedValueBytes: number;
 };
 
-const compileFreezeLimits = (options: ExecutionRecorderOptions): FreezeLimits => ({
+export const compileFreezeLimits = (options: ExecutionRecorderOptions): FreezeLimits => ({
 	maxDepth: options.maxDepth ?? defaults.maxDepth,
 	maxObjectKeys: options.maxObjectKeys ?? defaults.maxObjectKeys,
 	maxArrayElements: options.maxArrayElements ?? defaults.maxArrayElements,

@@ -31,7 +31,6 @@ describe('isClientEnabled', () => {
 		expect(isClientEnabled({ dsn, projectApiKey, release: '   ' })).toBe(false);
 		expect(isClientEnabled({ dsn, projectApiKey, release: '\t\n' })).toBe(false);
 		expect(isClientEnabled({ dsn, projectApiKey, release: 'v1.2.3' })).toBe(false);
-		expect(isClientEnabled({ dsn, projectApiKey })).toBe(false);
 	});
 
 	test('does not treat enabled: true as enough with a blank DSN, project API key, or release', () => {

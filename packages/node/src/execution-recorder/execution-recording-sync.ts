@@ -1,0 +1,781 @@
+import {
+	copyRedactKeys,
+	defaultIngestFetch,
+	encodeJsonRequestBodyAsync,
+	MAX_REDACT_KEYS,
+	type SendBatchFailureKind,
+	type TransportFetch,
+} from '@rasputin-ai/core';
+import type { AdaptiveRecordingPolicy } from './adaptive-recording-policy';
+import { executionTypeKey, MAX_EXECUTION_TYPE_KEY_LENGTH } from './execution-identity';
+import type {
+	AdaptiveActivationWindow,
+	SessionCaptureView,
+	SessionRecordingPayload,
+} from './execution-recorder-hooks';
+import type { ExecutionMetadata, ExecutionRecorderOptions } from './execution-recorder-types';
+import {
+	createSerializerCache,
+	parseSessionSettings,
+	reportedRecorderSettings,
+} from './session-freeze-overrides';
+
+const MAX_CACHE_ENTRIES = 1024;
+const MAX_PENDING_NOTIFIES = 32;
+const MAX_PENDING_TYPES = 64;
+const DEFAULT_POLL_INTERVAL_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 5_000;
+const MAX_RETRIES = 5;
+const MAX_POLL_JITTER_MS = 2_000;
+
+type ExecutionRecordingCoordinator = AdaptiveRecordingPolicy & {
+	peekSessions: () => ReadonlyMap<string, SessionCaptureView>;
+	consumeSession: (executionKey: string, sessionId?: string) => SessionCaptureView | undefined;
+	observeType: (executionKey: string) => void;
+	enqueueRecording: (payload: SessionRecordingPayload) => void;
+};
+
+type ExecutionRecordingCoordinatorOptions = {
+	environment: string;
+	ingestToken: string;
+	activateUrl: string;
+	syncUrl: string;
+	recordingsUrl: string;
+	sdkName: string;
+	sdkVersion: string;
+	release: string;
+	recorderOptions?: ExecutionRecorderOptions;
+	scrubPII?: boolean;
+	mode: 'full' | 'adaptive';
+	fetch?: TransportFetch;
+	nowMs?: () => number;
+	pollIntervalMs?: number;
+	pollJitterMs?: number;
+};
+
+type PendingNotify = AdaptiveActivationWindow & { executionKey: string };
+
+type LocalSession = SessionCaptureView & {
+	executionKey: string;
+	requestedCount: number;
+	admitted: number;
+};
+
+type CatalogEntry = { executionKey: string; lastSeenAtMs: number };
+
+const trimmed = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const unwrapPayload = (body: unknown): Record<string, unknown> | undefined => {
+	if (!isRecord(body)) return undefined;
+	if ('payload' in body && isRecord(body.payload)) return body.payload;
+	return body;
+};
+
+const classifyHttpFailure = (status: number): SendBatchFailureKind => {
+	if (status === 429) return 'rate_limited';
+	if (status >= 500) return 'server_error';
+	return 'non_retryable_http';
+};
+
+const backoffMs = (attempt: number) => Math.min(3_000, 250 * 2 ** attempt);
+
+export const createExecutionRecordingCoordinator = (
+	options: ExecutionRecordingCoordinatorOptions,
+): ExecutionRecordingCoordinator => {
+	const environment = trimmed(options.environment);
+	const nowMs = () => options.nowMs?.() ?? Date.now();
+	const fetchFn = options.fetch ?? defaultIngestFetch();
+	const networkEnabled = environment.length > 0;
+	const instanceId = crypto.randomUUID();
+	const startedAt = new Date();
+	const redactKeys = copyRedactKeys(options.recorderOptions?.redactKeys);
+	const scrubPii = options.scrubPII === true;
+	const serializers = createSerializerCache(options.recorderOptions);
+	const cache = new Map<string, number>();
+	const pending = new Map<string, PendingNotify>();
+	const catalog = new Map<string, number>();
+	const sessionsById = new Map<string, LocalSession>();
+	const completedSessionIds = new Set<string>();
+	const recordings: SessionRecordingPayload[] = [];
+	const capabilities = ['catalog', 'manual_sessions', 'settings_overrides'];
+	let closed = false;
+	let closing = false;
+	let sessionsDirty = true;
+	let sessionSnapshot: ReadonlyMap<string, SessionCaptureView> = new Map();
+	let syncFlight: Promise<void> | undefined;
+	let pollTimer: ReturnType<typeof setInterval> | undefined;
+	let pollStartTimer: ReturnType<typeof setTimeout> | undefined;
+	let pump: Promise<void> | undefined;
+	let pumpAgain = false;
+	let sendingKey: string | undefined;
+	let recordingPump: Promise<void> | undefined;
+	let notifyFailures = 0;
+	let refreshFailures = 0;
+	let lastFailureKind: SendBatchFailureKind | null = null;
+	let pollAbort: AbortController | undefined;
+	let notifyAbort: AbortController | undefined;
+	let recordingAbort: AbortController | undefined;
+	let cancelWork = new AbortController();
+
+	const rememberFailure = (kind: SendBatchFailureKind) => {
+		lastFailureKind = kind;
+	};
+
+	const dropExpiredCache = (atMs: number) => {
+		for (const [key, expiresAt] of cache) {
+			if (expiresAt <= atMs) cache.delete(key);
+		}
+	};
+
+	const trimCache = () => {
+		const atMs = nowMs();
+		dropExpiredCache(atMs);
+		while (cache.size > MAX_CACHE_ENTRIES) {
+			const oldest = cache.keys().next().value;
+			if (oldest === undefined) break;
+			cache.delete(oldest);
+		}
+	};
+
+	const peek = () => cache;
+
+	const sessionView = (session: LocalSession): SessionCaptureView => ({
+		sessionId: session.sessionId,
+		expiresAtMs: session.expiresAtMs,
+		serializer: session.serializer,
+		redactKeys: session.redactKeys,
+		excludeSources: session.excludeSources,
+		maxCapturedCallsPerFunction: session.maxCapturedCallsPerFunction,
+		maxExecutionHoldMs: session.maxExecutionHoldMs,
+		scrubPII: session.scrubPII,
+	});
+
+	const sessionHasRoom = (session: LocalSession, atMs: number) =>
+		session.admitted < session.requestedCount && session.expiresAtMs > atMs;
+
+	const rebuildSessionSnapshot = () => {
+		const atMs = nowMs();
+		const map = new Map<string, SessionCaptureView>();
+		for (const session of sessionsById.values()) {
+			if (!sessionHasRoom(session, atMs) || map.has(session.executionKey)) continue;
+			map.set(session.executionKey, sessionView(session));
+		}
+		sessionSnapshot = map;
+		sessionsDirty = false;
+	};
+
+	const markSessionsDirty = () => {
+		sessionsDirty = true;
+	};
+
+	const notifySignal = () => {
+		if (!notifyAbort || notifyAbort.signal.aborted) notifyAbort = new AbortController();
+		return notifyAbort.signal;
+	};
+
+	const recordingSignal = () => {
+		if (!recordingAbort || recordingAbort.signal.aborted) recordingAbort = new AbortController();
+		return recordingAbort.signal;
+	};
+
+	const pollSignal = () => {
+		if (!pollAbort || pollAbort.signal.aborted) pollAbort = new AbortController();
+		return pollAbort.signal;
+	};
+
+	const wait = (ms: number, signal: AbortSignal) =>
+		new Promise<void>((resolve) => {
+			if (signal.aborted) {
+				resolve();
+				return;
+			}
+			const timer = setTimeout(() => {
+				signal.removeEventListener('abort', onAbort);
+				resolve();
+			}, ms);
+			timer.unref?.();
+			const onAbort = () => {
+				clearTimeout(timer);
+				resolve();
+			};
+			signal.addEventListener('abort', onAbort, { once: true });
+		});
+
+	const joinUntil = async (work: Promise<void> | undefined, signal: AbortSignal) => {
+		if (!work || signal.aborted) return;
+		let onAbort: (() => void) | undefined;
+		const aborted = new Promise<void>((resolve) => {
+			onAbort = () => resolve();
+			signal.addEventListener('abort', onAbort, { once: true });
+		});
+		try {
+			await Promise.race([work, aborted]);
+		} finally {
+			if (onAbort) signal.removeEventListener('abort', onAbort);
+		}
+	};
+
+	const workSignal = (signal: AbortSignal) => AbortSignal.any([signal, cancelWork.signal]);
+
+	const interruptWork = () => {
+		cancelWork.abort();
+		cancelWork = new AbortController();
+		notifyAbort?.abort();
+		recordingAbort?.abort();
+		pollAbort?.abort();
+	};
+
+	type EncodedRequest = Pick<
+		Awaited<ReturnType<typeof encodeJsonRequestBodyAsync>>,
+		'body' | 'gzip'
+	>;
+
+	const fetchEncoded = (url: string, encoded: EncodedRequest, requestSignal: AbortSignal) => {
+		const headers: Record<string, string> = {
+			Authorization: `Bearer ${options.ingestToken}`,
+			'Content-Type': 'application/json',
+			Accept: 'application/json',
+		};
+		if (encoded.gzip) headers['Content-Encoding'] = 'gzip';
+		return fetchFn(url, {
+			method: 'POST',
+			headers,
+			body: encoded.body,
+			signal: requestSignal,
+		});
+	};
+
+	const withRequestTimeout = async <T>(
+		signal: AbortSignal,
+		run: (requestSignal: AbortSignal) => Promise<T>,
+	): Promise<T> => {
+		const combined = workSignal(signal);
+		const timeout = new AbortController();
+		const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
+		timer.unref?.();
+		const onAbort = () => timeout.abort();
+		combined.addEventListener('abort', onAbort, { once: true });
+		if (combined.aborted) timeout.abort();
+		const requestSignal = AbortSignal.any([combined, timeout.signal]);
+		try {
+			return await run(requestSignal);
+		} finally {
+			clearTimeout(timer);
+			combined.removeEventListener('abort', onAbort);
+		}
+	};
+
+	type JsonPayload = Record<string, unknown> | undefined;
+
+	const postEncoded = async <TBody>(
+		url: string,
+		encoded: EncodedRequest,
+		signal: AbortSignal,
+		readBody: (response: Response) => Promise<TBody>,
+	) =>
+		withRequestTimeout(signal, async (requestSignal) => {
+			const response = await fetchEncoded(url, encoded, requestSignal);
+			const body = await readBody(response);
+			return { response, body };
+		});
+
+	const postJson = async <TBody>(
+		url: string,
+		body: unknown,
+		signal: AbortSignal,
+		readBody: (response: Response) => Promise<TBody>,
+	) => postEncoded(url, { body: JSON.stringify(body), gzip: false }, signal, readBody);
+
+	const sendNotify = async (item: PendingNotify, signal: AbortSignal): Promise<boolean> => {
+		if (item.expiresAtMs <= nowMs()) return true;
+		for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+			if (signal.aborted) return false;
+			if (item.expiresAtMs <= nowMs()) return true;
+			try {
+				const { response, body: payload } = await postJson<JsonPayload>(
+					options.activateUrl,
+					{
+						environment,
+						execution_key: item.executionKey,
+						activated_at: new Date(item.activatedAtMs).toISOString(),
+						expires_at: new Date(item.expiresAtMs).toISOString(),
+						duration_ms: Math.max(1, item.expiresAtMs - item.activatedAtMs),
+					},
+					signal,
+					async (activateResponse) => {
+						if (!activateResponse.ok) return undefined;
+						try {
+							return unwrapPayload(await activateResponse.json());
+						} catch {
+							return undefined;
+						}
+					},
+				);
+				if (response.ok) {
+					const expiresAt = Date.parse(String(payload?.expires_at ?? ''));
+					if (Number.isFinite(expiresAt) && expiresAt > nowMs()) {
+						cache.set(item.executionKey, expiresAt);
+					}
+					return true;
+				}
+				const kind = classifyHttpFailure(response.status);
+				rememberFailure(kind);
+				if (kind === 'non_retryable_http') {
+					notifyFailures++;
+					return true;
+				}
+				if (attempt === MAX_RETRIES) {
+					notifyFailures++;
+					return false;
+				}
+				await wait(backoffMs(attempt), signal);
+			} catch (error) {
+				if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+					rememberFailure('aborted');
+					return false;
+				}
+				rememberFailure('network_error');
+				if (attempt === MAX_RETRIES) {
+					notifyFailures++;
+					return false;
+				}
+				await wait(backoffMs(attempt), signal);
+			}
+		}
+		return false;
+	};
+
+	const runPump = async (signal: AbortSignal) => {
+		do {
+			pumpAgain = false;
+			const queued = new Set(pending.keys());
+			for (const key of queued) {
+				if (signal.aborted) return;
+				const current = pending.get(key);
+				if (!current) continue;
+				sendingKey = key;
+				const done = await sendNotify(current, signal);
+				sendingKey = undefined;
+				if (pending.get(key) !== current) pumpAgain = true;
+				else if (done || !signal.aborted) pending.delete(key);
+			}
+			for (const key of pending.keys()) {
+				if (!queued.has(key)) {
+					pumpAgain = true;
+					break;
+				}
+			}
+		} while (pumpAgain && pending.size > 0 && !signal.aborted);
+	};
+
+	const drainNotifies = async (signal: AbortSignal) => {
+		while (pending.size > 0 && !signal.aborted) {
+			if (pump) {
+				pumpAgain = true;
+				await joinUntil(pump, signal);
+				continue;
+			}
+			const running = runPump(signal);
+			pump = running;
+			try {
+				await running;
+			} finally {
+				if (pump === running) pump = undefined;
+			}
+			break;
+		}
+	};
+
+	const kickNotify = () => {
+		if (!networkEnabled || closed || closing || pending.size === 0 || options.mode !== 'adaptive')
+			return;
+		void drainNotifies(notifySignal());
+	};
+
+	const rememberCatalog = (key: string, atMs: number) => {
+		if (key.length === 0 || key.length > MAX_EXECUTION_TYPE_KEY_LENGTH) return;
+		if (catalog.size >= MAX_CACHE_ENTRIES && !catalog.has(key)) {
+			const oldest = catalog.keys().next().value;
+			if (oldest !== undefined) catalog.delete(oldest);
+		}
+		catalog.set(key, atMs);
+	};
+
+	const applyCompletedSessionIds = (value: unknown) => {
+		if (!Array.isArray(value)) return;
+		for (const entry of value) {
+			const sessionId = trimmed(entry);
+			if (!sessionId) continue;
+			completedSessionIds.add(sessionId);
+			sessionsById.delete(sessionId);
+		}
+		markSessionsDirty();
+	};
+
+	const applySessions = (entries: unknown) => {
+		if (!Array.isArray(entries)) return;
+		const atMs = nowMs();
+		const next = new Map<string, LocalSession>();
+		for (const entry of entries) {
+			if (!isRecord(entry)) continue;
+			const sessionId = trimmed(entry.id);
+			const executionKeyValue = trimmed(entry.execution_key);
+			const status = trimmed(entry.status);
+			const expiresAtMs = Date.parse(String(entry.expires_at ?? ''));
+			const requestedCount =
+				typeof entry.requested_count === 'number' && Number.isFinite(entry.requested_count)
+					? Math.round(entry.requested_count)
+					: 0;
+			if (!sessionId || !executionKeyValue || status !== 'active') continue;
+			if (completedSessionIds.has(sessionId)) continue;
+			if (!Number.isFinite(expiresAtMs) || expiresAtMs <= atMs || requestedCount < 1) continue;
+			const existing = sessionsById.get(sessionId);
+			const overrides = parseSessionSettings(entry.overrides);
+			next.set(sessionId, {
+				sessionId,
+				executionKey: executionKeyValue,
+				expiresAtMs,
+				requestedCount,
+				admitted: existing?.admitted ?? 0,
+				serializer: serializers.serializerFor(overrides),
+				redactKeys: overrides?.redactKeys,
+				excludeSources: overrides?.excludeSources,
+				maxCapturedCallsPerFunction: overrides?.maxCapturedCallsPerFunction,
+				maxExecutionHoldMs: overrides?.maxExecutionHoldMs,
+				scrubPII: overrides?.scrubPII,
+			});
+		}
+		sessionsById.clear();
+		for (const [id, session] of next) sessionsById.set(id, session);
+		markSessionsDirty();
+	};
+
+	const applyActivations = (activations: unknown) => {
+		if (!Array.isArray(activations)) return;
+		const atMs = nowMs();
+		const seen = new Set<string>();
+		for (const entry of activations) {
+			if (!isRecord(entry)) continue;
+			const key = trimmed(entry.execution_key);
+			const expiresAt = Date.parse(String(entry.expires_at ?? ''));
+			if (!key || !Number.isFinite(expiresAt) || expiresAt <= atMs) continue;
+			cache.set(key, expiresAt);
+			seen.add(key);
+		}
+		trimCache();
+		for (const key of seen) pending.delete(key);
+	};
+
+	const catalogTypes = (): CatalogEntry[] => {
+		const entries: CatalogEntry[] = [];
+		for (const [executionKey, lastSeenAtMs] of catalog) {
+			entries.push({ executionKey, lastSeenAtMs });
+			if (entries.length >= MAX_PENDING_TYPES) break;
+		}
+		return entries;
+	};
+
+	const syncOnce = async (signal: AbortSignal) => {
+		if (!networkEnabled || closed) return;
+		const types = catalogTypes();
+		try {
+			const { response, body: payload } = await postJson<JsonPayload>(
+				options.syncUrl,
+				{
+					environment,
+					instance: {
+						id: instanceId,
+						sdk_name: options.sdkName,
+						sdk_version: options.sdkVersion,
+						release: options.release,
+						pid: process.pid,
+						started_at: startedAt.toISOString(),
+						reported_mode: options.mode,
+						reported_settings: reportedRecorderSettings(options.recorderOptions, options.scrubPII),
+						capabilities,
+					},
+					types: types.map((entry) => ({
+						execution_key: entry.executionKey,
+						last_seen_at: new Date(entry.lastSeenAtMs).toISOString(),
+					})),
+				},
+				signal,
+				async (syncResponse) => {
+					if (!syncResponse.ok) return undefined;
+					return unwrapPayload(await syncResponse.json());
+				},
+			);
+			if (!response.ok) {
+				rememberFailure(classifyHttpFailure(response.status));
+				refreshFailures++;
+				return;
+			}
+			applyActivations(payload?.activations);
+			applySessions(payload?.sessions);
+			for (const entry of types) {
+				const current = catalog.get(entry.executionKey);
+				if (current === undefined) continue;
+				catalog.delete(entry.executionKey);
+				if (current !== entry.lastSeenAtMs) {
+					catalog.set(entry.executionKey, current);
+				}
+			}
+		} catch (error) {
+			if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+				rememberFailure('aborted');
+			} else {
+				rememberFailure('network_error');
+			}
+			refreshFailures++;
+		}
+	};
+
+	const runSyncOnce = async (signal: AbortSignal) => {
+		if (syncFlight) {
+			await joinUntil(syncFlight, signal);
+			return;
+		}
+		const running = syncOnce(signal);
+		const flight = running.finally(() => {
+			if (syncFlight === flight) syncFlight = undefined;
+		});
+		syncFlight = flight;
+		await joinUntil(flight, signal);
+	};
+
+	const sendRecordings = async (batch: SessionRecordingPayload[], signal: AbortSignal) => {
+		const combined = workSignal(signal);
+		if (combined.aborted) return false;
+		let encoded: Awaited<ReturnType<typeof encodeJsonRequestBodyAsync>>;
+		try {
+			encoded = await encodeJsonRequestBodyAsync(
+				{
+					instance_id: instanceId,
+					recordings: batch.map((item) => ({
+						session_id: item.sessionId,
+						execution_id: item.executionId,
+						outcome: item.outcome,
+						runtime_state: item.runtimeState,
+						release: options.release,
+						redact_keys: copyRedactKeys([...(redactKeys ?? []), ...(item.redactKeys ?? [])])?.slice(
+							0,
+							MAX_REDACT_KEYS,
+						),
+						scrub_pii: item.scrubPii ?? scrubPii,
+					})),
+				},
+				undefined,
+				combined,
+			);
+		} catch (error) {
+			if (combined.aborted || (error instanceof Error && error.name === 'AbortError')) {
+				rememberFailure('aborted');
+				return false;
+			}
+			rememberFailure('network_error');
+			return false;
+		}
+		for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+			if (combined.aborted) return false;
+			try {
+				const { response, body } = await postEncoded<JsonPayload>(
+					options.recordingsUrl,
+					encoded,
+					combined,
+					async (uploadResponse) => {
+						if (!uploadResponse.ok) return undefined;
+						try {
+							return unwrapPayload(await uploadResponse.json());
+						} catch {
+							return undefined;
+						}
+					},
+				);
+				if (response.ok) {
+					applyCompletedSessionIds(body?.completed_session_ids);
+					return true;
+				}
+				const kind = classifyHttpFailure(response.status);
+				rememberFailure(kind);
+				if (kind === 'non_retryable_http') return true;
+				if (attempt === MAX_RETRIES) return false;
+				await wait(backoffMs(attempt), combined);
+			} catch (error) {
+				if (combined.aborted || (error instanceof Error && error.name === 'AbortError')) {
+					rememberFailure('aborted');
+					return false;
+				}
+				rememberFailure('network_error');
+				if (attempt === MAX_RETRIES) return false;
+				await wait(backoffMs(attempt), combined);
+			}
+		}
+		return false;
+	};
+
+	const drainRecordings = async (signal: AbortSignal) => {
+		while (recordings.length > 0 && !signal.aborted) {
+			const batch = recordings.splice(0, 8);
+			const ok = await sendRecordings(batch, signal);
+			if (!ok) {
+				recordings.unshift(...batch);
+				break;
+			}
+		}
+	};
+
+	const kickRecordings = () => {
+		if (!networkEnabled || closed || closing || recordings.length === 0) return;
+		if (recordingPump) return;
+		const running = drainRecordings(recordingSignal());
+		recordingPump = running;
+		void running.finally(() => {
+			if (recordingPump === running) recordingPump = undefined;
+			if (recordings.length > 0) kickRecordings();
+		});
+	};
+
+	const activate = (metadata: ExecutionMetadata, window: AdaptiveActivationWindow) => {
+		if (closed || options.mode !== 'adaptive') return;
+		const key = executionTypeKey(metadata);
+		if (!key) return;
+		const atMs = nowMs();
+		const existing = cache.get(key);
+		if (existing !== undefined && existing > atMs) return;
+		cache.set(key, window.expiresAtMs);
+		trimCache();
+		if (!networkEnabled || window.expiresAtMs <= atMs) return;
+		if (pending.size >= MAX_PENDING_NOTIFIES && !pending.has(key)) {
+			for (const oldest of pending.keys()) {
+				if (oldest !== sendingKey) {
+					pending.delete(oldest);
+					break;
+				}
+			}
+		}
+		pending.set(key, { executionKey: key, ...window });
+		kickNotify();
+	};
+
+	const peekSessions = (): ReadonlyMap<string, SessionCaptureView> => {
+		if (sessionsDirty) rebuildSessionSnapshot();
+		else {
+			const atMs = nowMs();
+			for (const session of sessionSnapshot.values()) {
+				if (session.expiresAtMs <= atMs) {
+					rebuildSessionSnapshot();
+					break;
+				}
+			}
+		}
+		return sessionSnapshot;
+	};
+
+	const consumeSession = (
+		executionKeyValue: string,
+		sessionId?: string,
+	): SessionCaptureView | undefined => {
+		const atMs = nowMs();
+		for (const session of sessionsById.values()) {
+			if (session.executionKey !== executionKeyValue) continue;
+			if (sessionId !== undefined && session.sessionId !== sessionId) continue;
+			if (!sessionHasRoom(session, atMs)) continue;
+			session.admitted += 1;
+			markSessionsDirty();
+			return sessionView(session);
+		}
+		return undefined;
+	};
+
+	const observeType = (executionKeyValue: string) => {
+		rememberCatalog(executionKeyValue, nowMs());
+	};
+
+	const enqueueRecording = (payload: SessionRecordingPayload) => {
+		if (closed || closing) return;
+		recordings.push(payload);
+		kickRecordings();
+	};
+
+	if (networkEnabled) {
+		const interval = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+		const jitterMax = Math.max(0, options.pollJitterMs ?? MAX_POLL_JITTER_MS);
+		const delay = interval + Math.floor(Math.random() * jitterMax);
+		pollStartTimer = setTimeout(() => {
+			pollStartTimer = undefined;
+			if (closed || closing) return;
+			void runSyncOnce(pollSignal());
+			pollTimer = setInterval(() => {
+				if (closed || closing) return;
+				void runSyncOnce(pollSignal());
+			}, interval);
+			pollTimer.unref?.();
+		}, delay);
+		pollStartTimer.unref?.();
+	}
+
+	const stopTimers = () => {
+		if (pollStartTimer) {
+			clearTimeout(pollStartTimer);
+			pollStartTimer = undefined;
+		}
+		if (pollTimer) {
+			clearInterval(pollTimer);
+			pollTimer = undefined;
+		}
+	};
+
+	return {
+		peek,
+		activate,
+		peekSessions,
+		consumeSession,
+		observeType,
+		enqueueRecording,
+		getStats: () => ({
+			adaptiveNotifyFailures: notifyFailures,
+			adaptiveRefreshFailures: refreshFailures,
+			lastAdaptiveFailureKind: lastFailureKind,
+		}),
+		flush: async (timeoutMs = 2_000) => {
+			if (!networkEnabled || closed || closing) return;
+			const flushAbort = new AbortController();
+			const onAbort = () => interruptWork();
+			flushAbort.signal.addEventListener('abort', onAbort, { once: true });
+			const timer = setTimeout(() => flushAbort.abort(), Math.max(0, timeoutMs));
+			try {
+				await runSyncOnce(flushAbort.signal);
+				if (!flushAbort.signal.aborted) await drainNotifies(flushAbort.signal);
+				await joinUntil(recordingPump, flushAbort.signal);
+				if (!flushAbort.signal.aborted) await drainRecordings(flushAbort.signal);
+			} finally {
+				clearTimeout(timer);
+				flushAbort.signal.removeEventListener('abort', onAbort);
+			}
+		},
+		close: async () => {
+			if (closed || closing) return;
+			closing = true;
+			stopTimers();
+			const deadline = new AbortController();
+			const timer = setTimeout(() => {
+				deadline.abort();
+				interruptWork();
+			}, 2_000);
+			try {
+				if (networkEnabled) await runSyncOnce(deadline.signal);
+				if (!deadline.signal.aborted) await drainNotifies(deadline.signal);
+				await joinUntil(recordingPump, deadline.signal);
+				if (!deadline.signal.aborted) await drainRecordings(deadline.signal);
+			} finally {
+				clearTimeout(timer);
+				closed = true;
+				interruptWork();
+				pending.clear();
+			}
+		},
+	};
+};

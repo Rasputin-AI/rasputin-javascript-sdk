@@ -11,7 +11,8 @@ import {
 } from '@rasputin-ai/core';
 import type { RasputinNodeOptions } from '@rasputin-ai/node';
 import {
-	createExecutionRecorder,
+	type AdaptiveRecordingPolicy,
+	bindAdaptiveRecorder,
 	type ExecutionRuntime,
 	inertErrorObservation,
 	installAutomaticExecutionRuntime,
@@ -84,6 +85,7 @@ const bindClient = (
 		logSuccess?: boolean;
 	},
 	uninstallHandlers: () => void,
+	policy?: AdaptiveRecordingPolicy,
 ): {
 	client: RasputinClient;
 	close: () => Promise<void>;
@@ -99,6 +101,7 @@ const bindClient = (
 		uninstallRuntime();
 		manifestUpload.disconnect();
 		const startedAt = Date.now();
+		await policy?.close();
 		await client.close();
 		await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 	};
@@ -114,9 +117,11 @@ const bindClient = (
 				const startedAt = Date.now();
 				await client.flush(timeoutMs);
 				if (timeoutMs === undefined) {
+					await policy?.flush();
 					await manifestUpload.wait();
 					return;
 				}
+				await policy?.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 				await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 			},
 			close: shutdown,
@@ -136,10 +141,22 @@ const createBoundRuntime = (
 } => {
 	const enabled = capture && isClientEnabled(options);
 	const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
-	const runtime = createExecutionRecorder({
-		...options.executionRecorder,
-		enabled: recorderEnabled,
+
+	const { runtime, policy } = bindAdaptiveRecorder({
+		executionRecorder: options.executionRecorder,
+		recorderEnabled,
+		dsn: options.dsn,
+		projectApiKey: options.projectApiKey,
+		apiUrl: options.apiUrl,
+		release: options.release,
+		environment: options.environment,
+		fetch: hooks.fetch,
+		enabled: options.enabled === false || !capture ? false : options.enabled,
+		sdkName: SDK_NAME,
+		sdkVersion: SDK_VERSION,
+		scrubPII: options.scrubPII,
 	});
+
 	const client = createClient(
 		{ ...options, enabled },
 		{
@@ -169,6 +186,7 @@ const createBoundRuntime = (
 			logSuccess: options.logSuccess,
 		},
 		() => uninstallHandlers(),
+		policy,
 	);
 	if (enabled && (hooks.installGlobalHandlers ?? options.installGlobalHandlers) === true) {
 		uninstallHandlers = installGlobalHandlers(bound.client);

@@ -13,6 +13,7 @@ import type {
 	SourcePosition,
 } from '@rasputin-ai/core';
 import type { EncodedFunctionPlan } from '@rasputin-ai/recorder';
+import type { ExecutionRecorderMode } from './adaptive-recording-options';
 import type { PreparedFunctionPlan } from './function-plan';
 
 /** A file glob (`src/logger/**`) or a regular expression matched against a function id. */
@@ -25,6 +26,19 @@ export type ExecutionSourceExclusion = string | RegExp;
 export type ExecutionRecorderOptions = {
 	/** Turn runtime recording off. RasputinInit leaves this on unless you set `false`. */
 	enabled?: boolean;
+	/**
+	 * `full` captures arguments and return values (the default).
+	 * `adaptive` records calls and timings without values until a qualifying
+	 * error activates full capture for matching executions.
+	 */
+	mode?: ExecutionRecorderMode;
+	adaptive?: {
+		/**
+		 * How long matching executions keep capturing values after the first
+		 * qualifying error. Default: 24 hours. Clamped to 1 second–7 days.
+		 */
+		fullCaptureDurationMs?: number;
+	};
 	/** How many call events one request or job may keep. Older events are dropped first. Default: 500. */
 	maxEventsPerExecution?: number;
 	/**
@@ -63,7 +77,7 @@ export type ExecutionRecorderOptions = {
 	 * How long a recording may hold process-wide memory budget, in milliseconds.
 	 * Covers unfinished work and finished work that still has in-flight instrumented
 	 * calls (SSE, WebSockets, abandoned promises). After this age the recording is
-	 * marked partial and releases its reservation so later requests can record.
+	 * marked partial and releases its memory budget so later requests can record.
 	 * Default: 60s.
 	 */
 	maxExecutionHoldMs?: number;
@@ -155,6 +169,27 @@ export type ExecutionRecorderStats = {
 	 * The affected execution's call tree is dropped so a wrong parent is never published.
 	 */
 	attributionDegradations: number;
+	/** Adaptive executions that started without argument/return capture. */
+	adaptiveLightExecutions: number;
+	/** Adaptive executions that started with argument/return capture. */
+	adaptiveFullExecutions: number;
+	/** Qualifying failures that opened a local full-capture window. */
+	adaptiveActivations: number;
+	/** Failed activation notifications to the server. */
+	adaptiveNotifyFailures: number;
+	/** Failed background policy refreshes. */
+	adaptiveRefreshFailures: number;
+	/**
+	 * Why the most recent adaptive coordination request failed, without URLs
+	 * or error text. `null` if nothing has failed yet.
+	 */
+	lastAdaptiveFailureKind:
+		| 'aborted'
+		| 'network_error'
+		| 'rate_limited'
+		| 'server_error'
+		| 'non_retryable_http'
+		| null;
 };
 
 /** One in-flight recording. Created by `execution.createScope()`. */
@@ -172,6 +207,8 @@ export type ExecutionScope = {
 
 export type ExecutionRuntimeScope = ExecutionScope & {
 	getErrorState: (observation: ErrorObservation) => ExecutionState | undefined;
+	/** Framework integrations only. Completes labels such as HTTP route. */
+	mergeMetadata: (metadata: Partial<ExecutionMetadata>) => void;
 };
 
 export type PreparedCallHandle = {

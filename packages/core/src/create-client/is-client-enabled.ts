@@ -7,7 +7,7 @@ type ClientActivationOptions = {
 	dsn?: string;
 	projectApiKey?: string;
 	apiUrl?: string;
-	release?: string;
+	release: string;
 };
 
 export type ClientActivation =

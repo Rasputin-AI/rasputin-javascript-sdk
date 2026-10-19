@@ -10,7 +10,12 @@ describe('frozen JSON-equivalent bytes', () => {
 	test('matches JSON.stringify of encodeFrozen for nested objects and reserved keys', () => {
 		const protoFree = Object.create(null) as Record<string, unknown>;
 		protoFree.visible = 1;
-		protoFree.__proto__ = 'not-the-prototype';
+		Object.defineProperty(protoFree, '__proto__', {
+			value: 'not-the-prototype',
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		});
 		const frozen = serializer.freeze({
 			0: 'zero',
 			nested: [1, { inner: true }, null],

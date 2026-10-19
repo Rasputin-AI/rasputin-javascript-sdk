@@ -7,5 +7,8 @@ export const resolveEndpointUrls = (apiUrl = DEFAULT_API_URL) => {
 		ingestUrl: `${base}/ingest`,
 		deployUrl: `${base}/deploy`,
 		instrumentationManifestUrl: `${base}/instrumentationManifest`,
+		executionRecordingActivateUrl: `${base}/ingest/executionRecording/activate`,
+		executionRecordingSyncUrl: `${base}/ingest/executionRecording/sync`,
+		executionRecordingRecordingsUrl: `${base}/ingest/executionRecording/recordings`,
 	};
 };

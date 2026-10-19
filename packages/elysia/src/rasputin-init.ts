@@ -17,13 +17,15 @@ import {
 } from '@rasputin-ai/core';
 import type {
 	ExecutionRecorderOptions,
-	ExecutionScope,
 	RasputinExecution,
 	RasputinNodeClient,
 } from '@rasputin-ai/node';
 import {
+	type AdaptiveRecordingPolicy,
+	bindAdaptiveRecorder,
 	createExecutionRecorder,
 	type ExecutionRuntime,
+	type ExecutionRuntimeScope,
 	installAutomaticExecutionRuntime,
 	installGlobalHandlers,
 	scheduleInstrumentationManifestUpload,
@@ -101,6 +103,7 @@ const withExecution = (
 		logSuccess?: boolean;
 	},
 	uninstallHandlers: () => void = () => {},
+	policy?: AdaptiveRecordingPolicy,
 ): { client: RasputinNodeClient; startManifestUpload: () => void } => {
 	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(runtime) : () => {};
 	const manifestUpload = scheduleInstrumentationManifestUpload({
@@ -123,9 +126,11 @@ const withExecution = (
 				const startedAt = Date.now();
 				await client.flush(timeoutMs);
 				if (timeoutMs === undefined) {
+					await policy?.flush();
 					await manifestUpload.wait();
 					return;
 				}
+				await policy?.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 				await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 			},
 			close: async () => {
@@ -133,6 +138,7 @@ const withExecution = (
 				uninstallRuntime();
 				manifestUpload.disconnect();
 				const startedAt = Date.now();
+				await policy?.close();
 				await client.close();
 				await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 			},
@@ -159,7 +165,7 @@ const isNativeResponsePromise = (value: unknown): value is Promise<Response> => 
 };
 
 const finishExecution = (
-	scope: ExecutionScope,
+	scope: ExecutionRuntimeScope,
 	metadata?: Partial<Parameters<RasputinExecution['createScope']>[0]>,
 ) => {
 	try {
@@ -169,9 +175,9 @@ const finishExecution = (
 	}
 };
 
-const requestScopes = new WeakMap<Request, ExecutionScope>();
+const requestScopes = new WeakMap<Request, ExecutionRuntimeScope>();
 
-const observeExecutionError = (scope: ExecutionScope, error: unknown) => {
+const observeExecutionError = (scope: ExecutionRuntimeScope, error: unknown) => {
 	try {
 		return scope.observeError(error);
 	} catch {
@@ -179,14 +185,26 @@ const observeExecutionError = (scope: ExecutionScope, error: unknown) => {
 	}
 };
 
+const mergeRequestMetadata = (
+	scope: ExecutionRuntimeScope | undefined,
+	request: { method?: string; route?: string; status?: number },
+) => {
+	if (!scope) return;
+	try {
+		scope.mergeMetadata({ request });
+	} catch {
+		// Label completion cannot affect the host request.
+	}
+};
+
 const buildPlugin = (
 	client: RasputinNodeClient,
-	execution: Pick<RasputinExecution, 'createScope'>,
+	runtime: ExecutionRuntime,
 	recorderEnabled: boolean,
 ) => {
 	const executionBoundary = ((handler: ElysiaRequestHandler, initialRequest: Request) => {
 		return (request: Request) => {
-			const scope = execution.createScope({
+			const scope = runtime.createScope({
 				kind: 'http',
 				request: { method: request.method || initialRequest.method },
 			});
@@ -197,28 +215,21 @@ const buildPlugin = (
 				// Scope lookup is best-effort; capture without it stays exception-only.
 			}
 			return scope.run(() => {
-				try {
-					const response = handler(request);
-					if (isNativeResponsePromise(response)) {
-						Promise.prototype.then.call(
-							response,
-							(value: Response) => {
-								finishExecution(scope, { request: { status: value.status } });
-							},
-							(error: unknown) => {
-								observeExecutionError(scope, error);
-								finishExecution(scope);
-							},
-						);
-						return response;
-					}
-					finishExecution(scope, { request: { status: response.status } });
+				const response = handler(request);
+				if (isNativeResponsePromise(response)) {
+					Promise.prototype.then.call(
+						response,
+						(value: Response) => {
+							finishExecution(scope, { request: { status: value.status } });
+						},
+						(_error: unknown) => {
+							// onError merges status, observes, and finishes.
+						},
+					);
 					return response;
-				} catch (error) {
-					observeExecutionError(scope, error);
-					finishExecution(scope);
-					throw error;
 				}
+				finishExecution(scope, { request: { status: response.status } });
+				return response;
 			});
 		};
 	}) as unknown as HigherOrderFunction;
@@ -228,25 +239,34 @@ const buildPlugin = (
 	// surrounds parsing, handlers, and error hooks without reading the body.
 	if (recorderEnabled) plugin.wrap(executionBoundary);
 
-	return plugin.onError({ as: 'global' }, ({ error, request, set, route }) => {
-		const requestContext = {
-			method: request.method,
-			route: route || undefined,
-			status: toStatus(set.status),
-		};
-		try {
-			const scope = requestScopes.get(request);
-			const observation = scope ? observeExecutionError(scope, error) : undefined;
-			client.captureException(error, {
-				request: requestContext,
-				...(observation ? { observation } : {}),
+	return plugin
+		.onBeforeHandle({ as: 'global' }, ({ request, route }) => {
+			mergeRequestMetadata(requestScopes.get(request), {
+				method: request.method,
+				route: route || undefined,
 			});
-		} catch {
-			// SDK must never throw into the host app.
-		}
-		// Never return a value — let the host's onError produce the HTTP response.
-		return;
-	});
+		})
+		.onError({ as: 'global' }, ({ error, request, set, route }) => {
+			const requestContext = {
+				method: request.method,
+				route: route || undefined,
+				status: toStatus(set.status),
+			};
+			try {
+				const scope = requestScopes.get(request);
+				mergeRequestMetadata(scope, requestContext);
+				const observation = scope ? observeExecutionError(scope, error) : undefined;
+				if (scope) finishExecution(scope, { request: requestContext });
+				client.captureException(error, {
+					request: requestContext,
+					...(observation ? { observation } : {}),
+				});
+			} catch {
+				// SDK must never throw into the host app.
+			}
+			// Never return a value — let the host's onError produce the HTTP response.
+			return;
+		});
 };
 
 /**
@@ -288,10 +308,19 @@ export function RasputinInit(
 
 		const enabled = isClientEnabled(options);
 		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
-
-		const runtime = createExecutionRecorder({
-			...options.executionRecorder,
-			enabled: recorderEnabled,
+		const { runtime, policy } = bindAdaptiveRecorder({
+			executionRecorder: options.executionRecorder,
+			recorderEnabled,
+			dsn: options.dsn,
+			projectApiKey: options.projectApiKey,
+			apiUrl: options.apiUrl,
+			release: options.release,
+			environment: options.environment,
+			fetch,
+			enabled: options.enabled,
+			sdkName: SDK_NAME,
+			sdkVersion: SDK_VERSION,
+			scrubPII: options.scrubPII,
 		});
 
 		const client = createClient(options, {
@@ -320,6 +349,7 @@ export function RasputinInit(
 				logSuccess: options.logSuccess,
 			},
 			() => uninstallHandlers(),
+			policy,
 		);
 
 		if (enabled && installProcessHandlers) {

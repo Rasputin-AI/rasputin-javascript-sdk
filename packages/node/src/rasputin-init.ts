@@ -23,7 +23,9 @@ import {
 	type ExecutionRuntime,
 	type RasputinExecution,
 } from './execution-recorder';
+import type { AdaptiveRecordingPolicy } from './execution-recorder/adaptive-recording-policy';
 import { installAutomaticExecutionRuntime } from './execution-recorder/automatic-runtime';
+import { bindAdaptiveRecorder } from './execution-recorder/bind-adaptive-recorder';
 import { installGlobalHandlers } from './install-global-handlers';
 import { SDK_NAME, SDK_VERSION } from './sdk-meta';
 
@@ -96,6 +98,7 @@ const withExecution = (
 		logSuccess?: boolean;
 	},
 	uninstallHandlers: () => void = () => {},
+	policy?: AdaptiveRecordingPolicy,
 ): RasputinNodeClient => {
 	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(runtime) : () => {};
 	const manifestUpload = scheduleInstrumentationManifestUpload(manifest);
@@ -114,9 +117,11 @@ const withExecution = (
 			const startedAt = Date.now();
 			await client.flush(timeoutMs);
 			if (timeoutMs === undefined) {
+				await policy?.flush();
 				await manifestUpload.wait();
 				return;
 			}
+			await policy?.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 			await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 		},
 		close: async () => {
@@ -124,6 +129,7 @@ const withExecution = (
 			uninstallRuntime();
 			manifestUpload.disconnect();
 			const startedAt = Date.now();
+			await policy?.close();
 			await client.close();
 			await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 		},
@@ -147,10 +153,18 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 	try {
 		const enabled = isClientEnabled(options);
 		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
-
-		const runtime = createExecutionRecorder({
-			...options.executionRecorder,
-			enabled: recorderEnabled,
+		const { runtime, policy } = bindAdaptiveRecorder({
+			executionRecorder: options.executionRecorder,
+			recorderEnabled,
+			dsn: options.dsn,
+			projectApiKey: options.projectApiKey,
+			apiUrl: options.apiUrl,
+			release: options.release,
+			environment: options.environment,
+			enabled: options.enabled,
+			sdkName: SDK_NAME,
+			sdkVersion: SDK_VERSION,
+			scrubPII: options.scrubPII,
 		});
 
 		const client = createClient(options, {
@@ -184,6 +198,7 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 				logSuccess: options.logSuccess,
 			},
 			() => uninstallHandlers(),
+			policy,
 		);
 
 		if (enabled && options.installGlobalHandlers !== false) {

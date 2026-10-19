@@ -1,0 +1,412 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { buildNodeProbe } from '../../../../scripts/build-node-probe';
+import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
+import type { AdaptivePolicySnapshot } from '../../src/execution-recorder/execution-recorder-hooks';
+import { errorState } from '../error-state';
+import { runScoped } from '../run-scoped';
+
+const enterArgs = (state: ReturnType<typeof errorState>, name: string) => {
+	const functionId = state?.functions.find((definition) => definition.name === name)?.functionId;
+	const enter = state?.events.find(
+		(event) => event.type === 'function_enter' && event.functionId === functionId,
+	);
+	return enter && enter.type === 'function_enter' ? enter : undefined;
+};
+
+describe('adaptive execution recording', () => {
+	test('full mode still captures arguments and returns', () => {
+		const execution = createExecutionRecorder({ enabled: true });
+		const boom = execution.trace('src/jobs.ts:boom', (id: string) => {
+			if (id) throw new Error('full-boom');
+			return id;
+		});
+		let thrown: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'full' }, () => boom('usr_1'));
+		} catch (error) {
+			thrown = error;
+		}
+		const enter = enterArgs(errorState(execution, thrown), 'boom');
+		expect(enter?.args).toEqual(['usr_1']);
+		expect(enter?.argsOmitted).toBeUndefined();
+	});
+
+	test('enabled false stays a no-op', () => {
+		const execution = createExecutionRecorder({ enabled: false, mode: 'adaptive' });
+		const boom = execution.trace('src/jobs.ts:boom', () => {
+			throw new Error('off');
+		});
+		expect(() => runScoped(execution, { kind: 'job', name: 'off' }, () => boom())).toThrow('off');
+		expect(execution.getStats().functionCallsObserved).toBe(0);
+	});
+
+	test('adaptive without a coordinator records calls and timings without values', () => {
+		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const inner = execution.trace('src/jobs.ts:inner', (payload: { n: number }) => payload.n + 1);
+		const outer = execution.trace('src/jobs.ts:outer', (payload: { n: number }) => {
+			inner(payload);
+			throw new Error('light-boom');
+		});
+		const live = { n: 1 };
+		let thrown: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'checkout' }, () => outer(live));
+		} catch (error) {
+			thrown = error;
+		}
+		live.n = 99;
+		const state = errorState(execution, thrown);
+		expect(state?.captureProfile.functionValues).toBe('none');
+		expect(state?.captureProfile.functionBoundaries).toBe('full');
+		expect(state?.captureProfile.timings).toBe('full');
+		const enter = enterArgs(state, 'outer');
+		expect(enter?.argsOmitted).toBe(true);
+		expect(enter?.args).toBeUndefined();
+		const innerEnter = enterArgs(state, 'inner');
+		expect(innerEnter?.parentCallId).toBe(enter?.callId);
+		const exit = state?.events.find((event) => event.type === 'function_exit');
+		expect(exit && 'returnValue' in exit).toBeFalse();
+		const thrownEvent = state?.events.find((event) => event.type === 'function_throw');
+		expect(thrownEvent).toMatchObject({
+			type: 'function_throw',
+			error: { __rasputin_type: 'Error', message: 'light-boom' },
+		});
+		expect(execution.getStats().serializedValues).toBe(1);
+		expect(execution.getStats().adaptiveLightExecutions).toBe(1);
+	});
+
+	test('a qualifying error activates later matching executions in this process', () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			mode: 'adaptive',
+			adaptive: { fullCaptureDurationMs: 60_000 },
+		});
+		const boom = execution.trace('src/jobs.ts:boom', (id: string) => {
+			throw new Error(`boom:${id}`);
+		});
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => boom('first'));
+		} catch {
+			// First failure stays light.
+		}
+		let thrown: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => boom('second'));
+		} catch (error) {
+			thrown = error;
+		}
+		const enter = enterArgs(errorState(execution, thrown), 'boom');
+		expect(enter?.args).toEqual(['second']);
+		expect(execution.getStats().adaptiveActivations).toBe(1);
+		expect(execution.getStats().adaptiveFullExecutions).toBe(1);
+	});
+
+	test('in-flight executions keep the policy frozen at createScope', () => {
+		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const first = execution.createScope({ kind: 'job', name: 'sync' });
+		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		let firstState: ReturnType<typeof errorState>;
+		try {
+			first.run(() => fail('a'));
+		} catch (error) {
+			firstState = execution.getErrorState(first.observeError(error));
+		}
+		first.finish();
+		const firstEnter = enterArgs(firstState, 'fail');
+		expect(firstEnter?.argsOmitted).toBe(true);
+
+		let secondThrown: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('b'));
+		} catch (error) {
+			secondThrown = error;
+		}
+		expect(enterArgs(errorState(execution, secondThrown), 'fail')?.args).toEqual(['b']);
+	});
+
+	test('an activation after createScope cannot flip an execution before its first call', () => {
+		const live = new Map<string, number>();
+		const execution = createExecutionRecorder(
+			{ enabled: true, mode: 'adaptive' },
+			{ policySnapshot: () => live, nowMs: () => 1_000 },
+		);
+		const scope = execution.createScope({ kind: 'job', name: 'sync' });
+		live.set('job:sync', 1_000 + 60_000);
+		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		let state: ReturnType<typeof errorState>;
+		try {
+			scope.run(() => fail('held'));
+		} catch (error) {
+			state = execution.getErrorState(scope.observeError(error));
+		}
+		scope.finish();
+		expect(enterArgs(state, 'fail')?.argsOmitted).toBe(true);
+	});
+
+	test('late route merge can select full only from the start-time snapshot', () => {
+		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
+		const execution = createExecutionRecorder(
+			{ enabled: true, mode: 'adaptive' },
+			{ policySnapshot: () => live, nowMs: () => 1_000 },
+		);
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		live.set('http:GET:/other', 2_000);
+		scope.mergeMetadata({ request: { route: '/orders/:id' } });
+		const fail = execution.trace('src/http.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		let state: ReturnType<typeof errorState>;
+		try {
+			scope.run(() => fail('ord_1'));
+		} catch (error) {
+			state = execution.getErrorState(scope.observeError(error));
+		}
+		scope.finish();
+		expect(enterArgs(state, 'fail')?.args).toEqual(['ord_1']);
+	});
+
+	test('late route merge uses start-time expiry, not merge-time now', () => {
+		let now = 1_000;
+		const live = new Map<string, number>([['http:GET:/orders/:id', 1_500]]);
+		const execution = createExecutionRecorder(
+			{ enabled: true, mode: 'adaptive' },
+			{ policySnapshot: () => live, nowMs: () => now },
+		);
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		now = 1_600;
+		scope.mergeMetadata({ request: { route: '/orders/:id' } });
+		const fail = execution.trace('src/http.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		let state: ReturnType<typeof errorState>;
+		try {
+			scope.run(() => fail('ord_1'));
+		} catch (error) {
+			state = execution.getErrorState(scope.observeError(error));
+		}
+		scope.finish();
+		expect(enterArgs(state, 'fail')?.args).toEqual(['ord_1']);
+	});
+
+	test('a call before the route is known still applies the start-time snapshot on merge', () => {
+		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
+		const execution = createExecutionRecorder(
+			{ enabled: true, mode: 'adaptive' },
+			{ policySnapshot: () => live, nowMs: () => 1_000 },
+		);
+		const mw = execution.trace('src/http.ts:mw', () => 'ok');
+		const fail = execution.trace('src/http.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		let state: ReturnType<typeof errorState>;
+		try {
+			scope.run(() => {
+				mw();
+				scope.mergeMetadata({ request: { route: '/orders/:id' } });
+				fail('ord_1');
+			});
+		} catch (error) {
+			state = execution.getErrorState(scope.observeError(error));
+		}
+		scope.finish();
+		expect(enterArgs(state, 'fail')?.args).toEqual(['ord_1']);
+	});
+
+	test('mixed omitted and captured values are labeled selective', () => {
+		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
+		const execution = createExecutionRecorder(
+			{ enabled: true, mode: 'adaptive' },
+			{ policySnapshot: () => live, nowMs: () => 1_000 },
+		);
+		const mw = execution.trace('src/http.ts:mw', () => 'ok');
+		const fail = execution.trace('src/http.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		let state: ReturnType<typeof errorState>;
+		try {
+			scope.run(() => {
+				mw();
+				scope.mergeMetadata({ request: { route: '/orders/:id' } });
+				fail('ord_1');
+			});
+		} catch (error) {
+			state = execution.getErrorState(scope.observeError(error));
+		}
+		scope.finish();
+		expect(enterArgs(state, 'mw')?.argsOmitted).toBe(true);
+		expect(enterArgs(state, 'fail')?.args).toEqual(['ord_1']);
+		expect(state?.captureProfile.functionValues).toBe('selective');
+	});
+
+	test('caught instrumented throws do not activate', () => {
+		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const inner = execution.trace('src/jobs.ts:inner', () => {
+			throw new Error('handled');
+		});
+		const outer = execution.trace('src/jobs.ts:outer', () => {
+			try {
+				inner();
+			} catch {
+				return 'ok';
+			}
+			return 'ok';
+		});
+		runScoped(execution, { kind: 'job', name: 'sync' }, () => outer());
+		expect(execution.getStats().adaptiveActivations).toBe(0);
+		let thrown: unknown;
+		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('later'));
+		} catch (error) {
+			thrown = error;
+		}
+		expect(enterArgs(errorState(execution, thrown), 'fail')?.argsOmitted).toBe(true);
+	});
+
+	test('HTTP 4xx does not activate', () => {
+		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const scope = execution.createScope({
+			kind: 'http',
+			request: { method: 'POST', route: '/login' },
+		});
+		scope.mergeMetadata({ request: { status: 400 } });
+		const err = new Error('bad request');
+		scope.observeError(err);
+		scope.finish();
+		expect(execution.getStats().adaptiveActivations).toBe(0);
+	});
+
+	test('incomplete HTTP identity does not activate a method-only key', () => {
+		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const fail = execution.trace('src/http.ts:fail', () => {
+			throw new Error('no-route');
+		});
+		try {
+			runScoped(execution, { kind: 'http', request: { method: 'GET' } }, () => fail());
+		} catch {
+			// Incomplete identity cannot open a window.
+		}
+		expect(execution.getStats().adaptiveActivations).toBe(0);
+	});
+
+	test('runFailed finish activates without observeError', () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			mode: 'adaptive',
+			adaptive: { fullCaptureDurationMs: 60_000 },
+		});
+		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		const first = execution.createScope({ kind: 'job', name: 'sync' });
+		try {
+			first.run(() => fail('escaped'));
+		} catch {
+			// Caller forgot observeError; finish still activates.
+		}
+		first.finish();
+		expect(execution.getStats().adaptiveActivations).toBe(1);
+		let thrown: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('after'));
+		} catch (error) {
+			thrown = error;
+		}
+		expect(enterArgs(errorState(execution, thrown), 'fail')?.args).toEqual(['after']);
+	});
+
+	test('expiry returns later executions to light recording', () => {
+		let now = 1_000;
+		const snapshot: AdaptivePolicySnapshot = new Map();
+		const live = snapshot as Map<string, number>;
+		const execution = createExecutionRecorder(
+			{ enabled: true, mode: 'adaptive', adaptive: { fullCaptureDurationMs: 1_000 } },
+			{
+				nowMs: () => now,
+				policySnapshot: () => live,
+				onQualifyingFailure: (_metadata, window) => {
+					live.set('job:sync', window.expiresAtMs);
+				},
+			},
+		);
+		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('one'));
+		} catch {
+			// activate
+		}
+		now = 1_500;
+		let during: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('two'));
+		} catch (error) {
+			during = error;
+		}
+		expect(enterArgs(errorState(execution, during), 'fail')?.args).toEqual(['two']);
+		now = 2_001;
+		let after: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('three'));
+		} catch (error) {
+			after = error;
+		}
+		expect(enterArgs(errorState(execution, after), 'fail')?.argsOmitted).toBe(true);
+	});
+});
+
+describe('adaptive recording on Node and Bun', () => {
+	const probe = resolve('packages/node/tests/execution-recorder/adaptive-recording-probe.ts');
+	let nodeProbe: string | undefined;
+
+	afterAll(async () => {
+		if (!nodeProbe) return;
+		try {
+			await Bun.file(nodeProbe).unlink();
+		} catch {
+			// Temp probe leftover is harmless.
+		}
+	});
+
+	test('light capture omits args on both runtimes', () => {
+		nodeProbe = buildNodeProbe(probe, join(tmpdir(), `rasputin-adaptive-probe-${process.pid}.mjs`));
+		const runtimes = [process.execPath, 'node'];
+		const scripts = [probe, nodeProbe];
+		for (let index = 0; index < runtimes.length; index++) {
+			const runtime = runtimes[index] as string;
+			const script = scripts[index] as string;
+			const result = spawnSync(runtime, [script], { encoding: 'utf8' });
+			if (result.status !== 0) {
+				throw new Error(`${runtime} adaptive probe failed: ${result.stderr || result.stdout}`);
+			}
+			const marker = result.stdout.indexOf('RASPUTIN_ADAPTIVE');
+			if (marker < 0) {
+				throw new Error(
+					`${runtime} adaptive probe produced no result: ${result.stderr || result.stdout}`,
+				);
+			}
+			const parsed = JSON.parse(result.stdout.slice(marker + 'RASPUTIN_ADAPTIVE'.length)) as {
+				argsOmitted?: boolean;
+				hasArgs: boolean;
+				functionValues?: string;
+				serializedValues: number;
+			};
+			expect(parsed.argsOmitted, runtime).toBe(true);
+			expect(parsed.hasArgs, runtime).toBe(false);
+			expect(parsed.functionValues, runtime).toBe('none');
+			expect(parsed.serializedValues, runtime).toBe(1);
+		}
+	});
+});

@@ -7,7 +7,7 @@ type AnnounceDeployOptions = {
 	projectApiKey: string;
 	environment?: string | null;
 	/** Commit SHA / release. Empty when it could not be detected. */
-	release?: string;
+	release: string;
 	/** When false, no-op. Default true. */
 	enabled?: boolean;
 	fetch?: TransportFetch;
