@@ -116,7 +116,7 @@ describe('uploadInstrumentationManifest', () => {
 			functions: [
 				{
 					functionId: 'rf_pad',
-					source: { packageRelativePath: `src/${'x'.repeat(12_000)}.ts` },
+					source: { packageRelativePath: `src/${'x'.repeat(40_000)}.ts` },
 					name: 'pad',
 					startLine: 1,
 					startColumn: 0,

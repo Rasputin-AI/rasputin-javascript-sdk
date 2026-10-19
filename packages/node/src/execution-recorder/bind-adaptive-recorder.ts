@@ -19,8 +19,8 @@ export const bindAdaptiveRecorder = (input: {
 	environment?: string;
 	fetch?: TransportFetch;
 	enabled?: boolean;
-	sdkName?: string;
-	sdkVersion?: string;
+	sdkName: string;
+	sdkVersion: string;
 	scrubPII?: boolean;
 }): { runtime: ExecutionRuntime; policy?: AdaptiveRecordingPolicy } => {
 	const options = input.executionRecorder;
@@ -42,8 +42,8 @@ export const bindAdaptiveRecorder = (input: {
 					activateUrl: resolveEndpointUrls(activation.apiUrl).executionRecordingActivateUrl,
 					syncUrl: resolveEndpointUrls(activation.apiUrl).executionRecordingSyncUrl,
 					recordingsUrl: resolveEndpointUrls(activation.apiUrl).executionRecordingRecordingsUrl,
-					sdkName: input.sdkName ?? '@rasputin-ai/node',
-					sdkVersion: input.sdkVersion ?? '0.0.0',
+					sdkName: input.sdkName,
+					sdkVersion: input.sdkVersion,
 					release: activation.release,
 					recorderOptions: options,
 					scrubPII: input.scrubPII,

@@ -5,6 +5,7 @@ import { defineConfig } from 'vite';
 import { rasputin } from '../../src/vite/index.ts';
 
 const sveltekitRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const packagesRoot = resolve(sveltekitRoot, '..');
 
 export default defineConfig({
 	plugins: [
@@ -18,6 +19,10 @@ export default defineConfig({
 	],
 	resolve: {
 		alias: [
+			{
+				find: /^@rasputin-ai\/node\/internal$/,
+				replacement: resolve(packagesRoot, 'node/src/internal.ts'),
+			},
 			{
 				find: /^@rasputin-ai\/sveltekit\/runtime\/node$/,
 				replacement: resolve(sveltekitRoot, 'src/runtime/node.ts'),

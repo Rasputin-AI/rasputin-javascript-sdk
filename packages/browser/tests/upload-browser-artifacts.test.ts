@@ -122,7 +122,7 @@ describe('uploadBrowserArtifacts', () => {
 		try {
 			const large: LocalArtifacts = {
 				...artifacts,
-				verificationFailed: [`pad-${'x'.repeat(12_000)}`],
+				verificationFailed: [`pad-${'x'.repeat(40_000)}`],
 			};
 			expect(
 				await uploadBrowserArtifacts({
