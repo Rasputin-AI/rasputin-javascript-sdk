@@ -24,6 +24,8 @@ const BOUNDS = {
 	maxArrayElements: { min: 1, max: 100 },
 	maxStringLength: { min: 32, max: 4000 },
 	maxSerializedValueBytes: { min: 1024, max: 64 * 1024 },
+	maxCapturedCallsPerFunction: { min: 1, max: 100 },
+	maxExecutionHoldMs: { min: 1_000, max: 5 * 60_000 },
 } as const;
 
 const MAX_SERIALIZER_CACHE = 32;
@@ -44,14 +46,17 @@ const optionalStringList = (value: unknown): string[] | undefined => {
 	return out.length > 0 ? out : undefined;
 };
 
-const clampAgainstProcess = (
+const bounded = (value: number, min: number, max: number) =>
+	Math.min(max, Math.max(min, Math.round(value)));
+
+const clampToBounds = (
 	requested: number | undefined,
-	processValue: number,
+	fallback: number,
 	min: number,
 	max: number,
 ) => {
-	if (requested === undefined || !Number.isFinite(requested)) return processValue;
-	return Math.min(processValue, Math.min(max, Math.max(min, Math.round(requested))));
+	if (requested === undefined || !Number.isFinite(requested)) return fallback;
+	return bounded(requested, min, max);
 };
 
 export const parseSessionSettings = (value: unknown): SessionSettingsOverrides | undefined => {
@@ -64,16 +69,50 @@ export const parseSessionSettings = (value: unknown): SessionSettingsOverrides |
 	const maxSerializedValueBytes = optionalFiniteNumber(value.maxSerializedValueBytes);
 	const maxCapturedCallsPerFunction = optionalFiniteNumber(value.maxCapturedCallsPerFunction);
 	const maxExecutionHoldMs = optionalFiniteNumber(value.maxExecutionHoldMs);
-	if (maxDepth !== undefined) overrides.maxDepth = maxDepth;
-	if (maxObjectKeys !== undefined) overrides.maxObjectKeys = maxObjectKeys;
-	if (maxArrayElements !== undefined) overrides.maxArrayElements = maxArrayElements;
-	if (maxStringLength !== undefined) overrides.maxStringLength = maxStringLength;
-	if (maxSerializedValueBytes !== undefined)
-		overrides.maxSerializedValueBytes = maxSerializedValueBytes;
-	if (maxCapturedCallsPerFunction !== undefined) {
-		overrides.maxCapturedCallsPerFunction = maxCapturedCallsPerFunction;
+	if (maxDepth !== undefined)
+		overrides.maxDepth = bounded(maxDepth, BOUNDS.maxDepth.min, BOUNDS.maxDepth.max);
+	if (maxObjectKeys !== undefined) {
+		overrides.maxObjectKeys = bounded(
+			maxObjectKeys,
+			BOUNDS.maxObjectKeys.min,
+			BOUNDS.maxObjectKeys.max,
+		);
 	}
-	if (maxExecutionHoldMs !== undefined) overrides.maxExecutionHoldMs = maxExecutionHoldMs;
+	if (maxArrayElements !== undefined) {
+		overrides.maxArrayElements = bounded(
+			maxArrayElements,
+			BOUNDS.maxArrayElements.min,
+			BOUNDS.maxArrayElements.max,
+		);
+	}
+	if (maxStringLength !== undefined) {
+		overrides.maxStringLength = bounded(
+			maxStringLength,
+			BOUNDS.maxStringLength.min,
+			BOUNDS.maxStringLength.max,
+		);
+	}
+	if (maxSerializedValueBytes !== undefined) {
+		overrides.maxSerializedValueBytes = bounded(
+			maxSerializedValueBytes,
+			BOUNDS.maxSerializedValueBytes.min,
+			BOUNDS.maxSerializedValueBytes.max,
+		);
+	}
+	if (maxCapturedCallsPerFunction !== undefined) {
+		overrides.maxCapturedCallsPerFunction = bounded(
+			maxCapturedCallsPerFunction,
+			BOUNDS.maxCapturedCallsPerFunction.min,
+			BOUNDS.maxCapturedCallsPerFunction.max,
+		);
+	}
+	if (maxExecutionHoldMs !== undefined) {
+		overrides.maxExecutionHoldMs = bounded(
+			maxExecutionHoldMs,
+			BOUNDS.maxExecutionHoldMs.min,
+			BOUNDS.maxExecutionHoldMs.max,
+		);
+	}
 	const excludeSources = optionalStringList(value.excludeSources);
 	const redactKeys = optionalStringList(value.redactKeys);
 	if (excludeSources) overrides.excludeSources = excludeSources;
@@ -86,31 +125,31 @@ const clampSessionFreezeLimits = (
 	overrides: SessionSettingsOverrides | undefined,
 	processLimits: FreezeLimits,
 ): FreezeLimits => ({
-	maxDepth: clampAgainstProcess(
+	maxDepth: clampToBounds(
 		overrides?.maxDepth,
 		processLimits.maxDepth,
 		BOUNDS.maxDepth.min,
 		BOUNDS.maxDepth.max,
 	),
-	maxObjectKeys: clampAgainstProcess(
+	maxObjectKeys: clampToBounds(
 		overrides?.maxObjectKeys,
 		processLimits.maxObjectKeys,
 		BOUNDS.maxObjectKeys.min,
 		BOUNDS.maxObjectKeys.max,
 	),
-	maxArrayElements: clampAgainstProcess(
+	maxArrayElements: clampToBounds(
 		overrides?.maxArrayElements,
 		processLimits.maxArrayElements,
 		BOUNDS.maxArrayElements.min,
 		BOUNDS.maxArrayElements.max,
 	),
-	maxStringLength: clampAgainstProcess(
+	maxStringLength: clampToBounds(
 		overrides?.maxStringLength,
 		processLimits.maxStringLength,
 		BOUNDS.maxStringLength.min,
 		BOUNDS.maxStringLength.max,
 	),
-	maxSerializedValueBytes: clampAgainstProcess(
+	maxSerializedValueBytes: clampToBounds(
 		overrides?.maxSerializedValueBytes,
 		processLimits.maxSerializedValueBytes,
 		BOUNDS.maxSerializedValueBytes.min,

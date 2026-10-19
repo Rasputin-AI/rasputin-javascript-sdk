@@ -521,14 +521,14 @@ export const createExecutionRecorder = (
 			recording.sessionExcludes = createSourceExclusionMatcher(session.excludeSources);
 		}
 		if (session.maxCapturedCallsPerFunction !== undefined) {
-			recording.sessionMaxCapturedCalls = Math.min(
-				maxCapturedCallsPerFunction,
-				Math.max(1, Math.round(session.maxCapturedCallsPerFunction)),
+			recording.sessionMaxCapturedCalls = Math.max(
+				1,
+				Math.round(session.maxCapturedCallsPerFunction),
 			);
 		}
 		if (session.maxExecutionHoldMs !== undefined) {
-			const requestedNs = BigInt(Math.max(1, Math.round(session.maxExecutionHoldMs))) * 1_000_000n;
-			recording.sessionHoldNs = requestedNs < maxExecutionHoldNs ? requestedNs : maxExecutionHoldNs;
+			recording.sessionHoldNs =
+				BigInt(Math.max(1, Math.round(session.maxExecutionHoldMs))) * 1_000_000n;
 		}
 		if (wasLight) {
 			stats.adaptiveLightExecutions = Math.max(0, stats.adaptiveLightExecutions - 1);

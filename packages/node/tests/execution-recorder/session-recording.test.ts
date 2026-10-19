@@ -205,6 +205,70 @@ describe('manual session admission', () => {
 		});
 	});
 
+	test('session maxDepth can exceed the process recorder default', () => {
+		const uploads: SessionRecordingPayload[] = [];
+		const sessions = new Map<string, SessionCaptureView>([
+			[
+				'job:sync',
+				capture({
+					serializer: createSafeSerializer({ maxDepth: 6 }),
+				}),
+			],
+		]);
+		let remaining = 1;
+		const execution = createExecutionRecorder(
+			{ enabled: true, mode: 'adaptive', maxDepth: 3 },
+			{
+				nowMs: () => 1_000,
+				sessionCaptureSnapshot: () => sessions,
+				consumeSession: () => {
+					if (remaining-- <= 0) return undefined;
+					return sessions.get('job:sync');
+				},
+				onSessionRecording: (payload) => uploads.push(payload),
+			},
+		);
+		const work = execution.trace('src/jobs.ts:work', (value: unknown) => value);
+		runScoped(execution, { kind: 'job', name: 'sync' }, () =>
+			work({ a: { b: { c: { d: { e: { f: 1 } } } } } }),
+		);
+		const enter = enterArgs(uploads[0]?.runtimeState, 'work');
+		expect(Array.isArray(enter?.args) ? enter.args[0] : undefined).toEqual({
+			a: { b: { c: { d: { e: { f: 1 } } } } },
+		});
+	});
+
+	test('session maxCapturedCallsPerFunction can exceed the process default', () => {
+		const uploads: SessionRecordingPayload[] = [];
+		const sessions = new Map<string, SessionCaptureView>([
+			['job:sync', capture({ maxCapturedCallsPerFunction: 6 })],
+		]);
+		let remaining = 1;
+		const execution = createExecutionRecorder(
+			{ enabled: true, mode: 'adaptive', maxCapturedCallsPerFunction: 3 },
+			{
+				nowMs: () => 1_000,
+				sessionCaptureSnapshot: () => sessions,
+				consumeSession: () => {
+					if (remaining-- <= 0) return undefined;
+					return sessions.get('job:sync');
+				},
+				onSessionRecording: (payload) => uploads.push(payload),
+			},
+		);
+		const work = execution.trace('src/jobs.ts:work', (value: number) => value);
+		runScoped(execution, { kind: 'job', name: 'sync' }, () => {
+			for (let index = 0; index < 6; index += 1) work(index);
+		});
+		const enters = uploads[0]?.runtimeState.events.filter(
+			(event) => event.type === 'function_enter',
+		);
+		expect(enters).toHaveLength(6);
+		expect(
+			uploads[0]?.runtimeState.events.some((event) => event.type === 'function_calls_suppressed'),
+		).toBe(false);
+	});
+
 	test('session exclude sources skip extra functions and redact keys ride the upload', () => {
 		const uploads: SessionRecordingPayload[] = [];
 		const sessions = new Map<string, SessionCaptureView>([

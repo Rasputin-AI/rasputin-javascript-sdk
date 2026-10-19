@@ -303,9 +303,10 @@ describe('execution recording sync', () => {
 						expires_at: new Date(Date.now() + 60_000).toISOString(),
 						requested_count: 1,
 						overrides: {
+							maxDepth: 6,
 							redactKeys: ['email'],
 							excludeSources: ['src/logger.ts'],
-							maxCapturedCallsPerFunction: 1,
+							maxCapturedCallsPerFunction: 6,
 							maxExecutionHoldMs: 2_000,
 							scrubPII: true,
 						},
@@ -315,12 +316,17 @@ describe('execution recording sync', () => {
 			}),
 		);
 		await coordinator.flush(1_000);
-		expect(coordinator.consumeSession('job:sync')).toMatchObject({
+		const session = coordinator.consumeSession('job:sync');
+		expect(session).toMatchObject({
 			redactKeys: ['email'],
 			excludeSources: ['src/logger.ts'],
-			maxCapturedCallsPerFunction: 1,
+			maxCapturedCallsPerFunction: 6,
 			maxExecutionHoldMs: 2_000,
 			scrubPII: true,
+		});
+		expect(session?.serializer).toBeDefined();
+		expect(session?.serializer?.serialize({ a: { b: { c: { d: 1 } } } })).toEqual({
+			a: { b: { c: { d: 1 } } },
 		});
 	});
 
