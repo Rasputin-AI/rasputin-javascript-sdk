@@ -82,6 +82,15 @@ const classifyHttpFailure = (status: number): SendBatchFailureKind => {
 
 const backoffMs = (attempt: number) => Math.min(3_000, 250 * 2 ** attempt);
 
+// AbortSignal.any() keeps a composite reachable from a process-lifetime parent.
+// A fresh controller can be dropped with its listeners when the call ends.
+const abortFrom = (parent: AbortSignal, child: AbortController) => {
+	const onAbort = () => child.abort();
+	parent.addEventListener('abort', onAbort, { once: true });
+	if (parent.aborted) onAbort();
+	return () => parent.removeEventListener('abort', onAbort);
+};
+
 export const createExecutionRecordingCoordinator = (
 	options: ExecutionRecordingCoordinatorOptions,
 ): ExecutionRecordingCoordinator => {
@@ -218,8 +227,6 @@ export const createExecutionRecordingCoordinator = (
 		}
 	};
 
-	const workSignal = (signal: AbortSignal) => AbortSignal.any([signal, cancelWork.signal]);
-
 	const interruptWork = () => {
 		cancelWork.abort();
 		cancelWork = new AbortController();
@@ -252,19 +259,17 @@ export const createExecutionRecordingCoordinator = (
 		signal: AbortSignal,
 		run: (requestSignal: AbortSignal) => Promise<T>,
 	): Promise<T> => {
-		const combined = workSignal(signal);
-		const timeout = new AbortController();
-		const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
+		const request = new AbortController();
+		const timer = setTimeout(() => request.abort(), REQUEST_TIMEOUT_MS);
 		timer.unref?.();
-		const onAbort = () => timeout.abort();
-		combined.addEventListener('abort', onAbort, { once: true });
-		if (combined.aborted) timeout.abort();
-		const requestSignal = AbortSignal.any([combined, timeout.signal]);
+		const stopParent = abortFrom(signal, request);
+		const stopCancel = abortFrom(cancelWork.signal, request);
 		try {
-			return await run(requestSignal);
+			return await run(request.signal);
 		} finally {
 			clearTimeout(timer);
-			combined.removeEventListener('abort', onAbort);
+			stopParent();
+			stopCancel();
 		}
 	};
 
@@ -547,73 +552,81 @@ export const createExecutionRecordingCoordinator = (
 	};
 
 	const sendRecordings = async (batch: SessionRecordingPayload[], signal: AbortSignal) => {
-		const combined = workSignal(signal);
-		if (combined.aborted) return false;
-		let encoded: Awaited<ReturnType<typeof encodeJsonRequestBodyAsync>>;
+		const followed = new AbortController();
+		const stopParent = abortFrom(signal, followed);
+		const stopCancel = abortFrom(cancelWork.signal, followed);
+		const combined = followed.signal;
 		try {
-			encoded = await encodeJsonRequestBodyAsync(
-				{
-					instance_id: instanceId,
-					recordings: batch.map((item) => ({
-						session_id: item.sessionId,
-						execution_id: item.executionId,
-						outcome: item.outcome,
-						runtime_state: item.runtimeState,
-						release: options.release,
-						redact_keys: copyRedactKeys([...(redactKeys ?? []), ...(item.redactKeys ?? [])])?.slice(
-							0,
-							MAX_REDACT_KEYS,
-						),
-						scrub_pii: item.scrubPii ?? scrubPii,
-					})),
-				},
-				undefined,
-				combined,
-			);
-		} catch (error) {
-			if (combined.aborted || (error instanceof Error && error.name === 'AbortError')) {
-				rememberFailure('aborted');
-				return false;
-			}
-			rememberFailure('network_error');
-			return false;
-		}
-		for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
 			if (combined.aborted) return false;
+			let encoded: Awaited<ReturnType<typeof encodeJsonRequestBodyAsync>>;
 			try {
-				const { response, body } = await postEncoded<JsonPayload>(
-					options.recordingsUrl,
-					encoded,
-					combined,
-					async (uploadResponse) => {
-						if (!uploadResponse.ok) return undefined;
-						try {
-							return unwrapPayload(await uploadResponse.json());
-						} catch {
-							return undefined;
-						}
+				encoded = await encodeJsonRequestBodyAsync(
+					{
+						instance_id: instanceId,
+						recordings: batch.map((item) => ({
+							session_id: item.sessionId,
+							execution_id: item.executionId,
+							outcome: item.outcome,
+							runtime_state: item.runtimeState,
+							release: options.release,
+							redact_keys: copyRedactKeys([
+								...(redactKeys ?? []),
+								...(item.redactKeys ?? []),
+							])?.slice(0, MAX_REDACT_KEYS),
+							scrub_pii: item.scrubPii ?? scrubPii,
+						})),
 					},
+					undefined,
+					combined,
 				);
-				if (response.ok) {
-					applyCompletedSessionIds(body?.completed_session_ids);
-					return true;
-				}
-				const kind = classifyHttpFailure(response.status);
-				rememberFailure(kind);
-				if (kind === 'non_retryable_http') return true;
-				if (attempt === MAX_RETRIES) return false;
-				await wait(backoffMs(attempt), combined);
 			} catch (error) {
 				if (combined.aborted || (error instanceof Error && error.name === 'AbortError')) {
 					rememberFailure('aborted');
 					return false;
 				}
 				rememberFailure('network_error');
-				if (attempt === MAX_RETRIES) return false;
-				await wait(backoffMs(attempt), combined);
+				return false;
 			}
+			for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+				if (combined.aborted) return false;
+				try {
+					const { response, body } = await postEncoded<JsonPayload>(
+						options.recordingsUrl,
+						encoded,
+						combined,
+						async (uploadResponse) => {
+							if (!uploadResponse.ok) return undefined;
+							try {
+								return unwrapPayload(await uploadResponse.json());
+							} catch {
+								return undefined;
+							}
+						},
+					);
+					if (response.ok) {
+						applyCompletedSessionIds(body?.completed_session_ids);
+						return true;
+					}
+					const kind = classifyHttpFailure(response.status);
+					rememberFailure(kind);
+					if (kind === 'non_retryable_http') return true;
+					if (attempt === MAX_RETRIES) return false;
+					await wait(backoffMs(attempt), combined);
+				} catch (error) {
+					if (combined.aborted || (error instanceof Error && error.name === 'AbortError')) {
+						rememberFailure('aborted');
+						return false;
+					}
+					rememberFailure('network_error');
+					if (attempt === MAX_RETRIES) return false;
+					await wait(backoffMs(attempt), combined);
+				}
+			}
+			return false;
+		} finally {
+			stopParent();
+			stopCancel();
 		}
-		return false;
 	};
 
 	const drainRecordings = async (signal: AbortSignal) => {

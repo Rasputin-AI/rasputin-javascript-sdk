@@ -137,27 +137,34 @@ export const defaultIngestFetch = (): TransportFetch => (input, init) =>
 		let settled = false;
 		let sent = false;
 		let connectTimer: ReturnType<typeof setTimeout> | undefined;
+		let buf = Buffer.alloc(0);
 
-		const finish = (error: Error | null, response?: Response) => {
+		// { once: true } only removes an abort listener when abort fires. A finished
+		// request would otherwise pin the socket and body on a long-lived signal.
+		function finish(error: Error | null, response?: Response) {
 			if (settled) return;
 			settled = true;
+			init?.signal?.removeEventListener('abort', onAbort);
 			if (connectTimer) {
 				clearTimeout(connectTimer);
 				connectTimer = undefined;
 			}
+			buf = Buffer.alloc(0);
+			socket.removeListener('secureConnect', onConnected);
+			socket.removeListener('connect', onConnected);
+			socket.removeListener('data', onData);
+			socket.removeListener('end', onEnd);
+			socket.removeListener('error', onError);
 			socket.destroy();
 			if (error) reject(error);
 			else if (response) resolve(response);
-		};
+		}
 
-		// Ref'd so this abort still runs when the socket is unref'd (Bun would skip it).
-		connectTimer = setTimeout(() => {
-			// Bun can deliver 'connect' before a due timer; don't kill a live request.
-			if (sent || settled) return;
-			finish(connectTimeoutError());
-		}, CONNECT_TIMEOUT_MS);
+		function onAbort() {
+			finish(abortError());
+		}
 
-		const onConnected = () => {
+		function onConnected() {
 			if (settled || sent) return;
 			sent = true;
 			if (connectTimer) {
@@ -169,7 +176,38 @@ export const defaultIngestFetch = (): TransportFetch => (input, init) =>
 			} catch (error) {
 				finish(error instanceof Error ? error : new Error(String(error)));
 			}
-		};
+		}
+
+		function onData(chunk: Buffer) {
+			buf = Buffer.concat([buf, chunk]);
+			try {
+				const response = tryParseHttpResponse(buf, false);
+				if (response) finish(null, response);
+			} catch (error) {
+				finish(error instanceof Error ? error : new Error(String(error)));
+			}
+		}
+
+		function onEnd() {
+			try {
+				const response = tryParseHttpResponse(buf, true);
+				if (response) finish(null, response);
+				else finish(new Error('incomplete HTTP response'));
+			} catch (error) {
+				finish(error instanceof Error ? error : new Error(String(error)));
+			}
+		}
+
+		function onError(error: Error) {
+			finish(error);
+		}
+
+		// Ref'd so this abort still runs when the socket is unref'd (Bun would skip it).
+		connectTimer = setTimeout(() => {
+			// Bun can deliver 'connect' before a due timer; don't kill a live request.
+			if (sent || settled) return;
+			finish(connectTimeoutError());
+		}, CONNECT_TIMEOUT_MS);
 
 		if (parsed.protocol === 'https:') {
 			socket.once('secureConnect', onConnected);
@@ -178,27 +216,10 @@ export const defaultIngestFetch = (): TransportFetch => (input, init) =>
 			if (socket.remoteAddress) onConnected();
 		}
 
-		init?.signal?.addEventListener('abort', () => finish(abortError()), { once: true });
+		init?.signal?.addEventListener('abort', onAbort);
 		if (init?.signal?.aborted) finish(abortError());
 
-		let buf = Buffer.alloc(0);
-		socket.on('data', (chunk: Buffer) => {
-			buf = Buffer.concat([buf, chunk]);
-			try {
-				const response = tryParseHttpResponse(buf, false);
-				if (response) finish(null, response);
-			} catch (error) {
-				finish(error instanceof Error ? error : new Error(String(error)));
-			}
-		});
-		socket.on('end', () => {
-			try {
-				const response = tryParseHttpResponse(buf, true);
-				if (response) finish(null, response);
-				else finish(new Error('incomplete HTTP response'));
-			} catch (error) {
-				finish(error instanceof Error ? error : new Error(String(error)));
-			}
-		});
-		socket.on('error', (error: Error) => finish(error));
+		socket.on('data', onData);
+		socket.on('end', onEnd);
+		socket.on('error', onError);
 	});

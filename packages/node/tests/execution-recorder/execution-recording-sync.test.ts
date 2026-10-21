@@ -379,6 +379,8 @@ describe('execution recording sync', () => {
 		const listeners = new Map<AbortSignal, number>();
 		const add = AbortSignal.prototype.addEventListener;
 		const remove = AbortSignal.prototype.removeEventListener;
+		const any = AbortSignal.any;
+		let compositeSignals = 0;
 		AbortSignal.prototype.addEventListener = function (type, listener, options) {
 			if (type === 'abort') listeners.set(this, (listeners.get(this) ?? 0) + 1);
 			return add.call(this, type, listener, options);
@@ -390,6 +392,10 @@ describe('execution recording sync', () => {
 				else listeners.set(this, next);
 			}
 			return remove.call(this, type, listener, options);
+		};
+		AbortSignal.any = (signals) => {
+			compositeSignals++;
+			return any.call(AbortSignal, signals);
 		};
 		const retained = () => Math.max(0, ...listeners.values());
 		try {
@@ -416,9 +422,11 @@ describe('execution recording sync', () => {
 			const afterFirst = retained();
 			while (syncs < 7) await Bun.sleep(1);
 			expect(retained() - afterFirst).toBe(0);
+			expect(compositeSignals).toBe(0);
 		} finally {
 			AbortSignal.prototype.addEventListener = add;
 			AbortSignal.prototype.removeEventListener = remove;
+			AbortSignal.any = any;
 		}
 	});
 

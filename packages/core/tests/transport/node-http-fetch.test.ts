@@ -78,6 +78,44 @@ describe('defaultIngestFetch', () => {
 		expect(Date.now() - started).toBeLessThan(4_000);
 	});
 
+	test('a finished request removes its abort listener', async () => {
+		const server = Bun.serve({
+			hostname: '127.0.0.1',
+			port: 0,
+			fetch() {
+				return Response.json({ ok: true });
+			},
+		});
+		const controller = new AbortController();
+		const signal = controller.signal;
+		let live = 0;
+		const add = AbortSignal.prototype.addEventListener;
+		const remove = AbortSignal.prototype.removeEventListener;
+		AbortSignal.prototype.addEventListener = function (type, listener, options) {
+			if (this === signal && type === 'abort') live++;
+			return add.call(this, type, listener, options);
+		};
+		AbortSignal.prototype.removeEventListener = function (type, listener, options) {
+			if (this === signal && type === 'abort') live--;
+			return remove.call(this, type, listener, options);
+		};
+		try {
+			const response = await defaultIngestFetch()(`http://127.0.0.1:${server.port}/`, {
+				method: 'POST',
+				body: '{}',
+				signal,
+			});
+			expect(response.ok).toBe(true);
+			expect(live).toBe(0);
+			controller.abort();
+			expect(live).toBe(0);
+		} finally {
+			AbortSignal.prototype.addEventListener = add;
+			AbortSignal.prototype.removeEventListener = remove;
+			server.stop();
+		}
+	});
+
 	test('a slow response after TCP connect is not killed by the connect timer', async () => {
 		const server = Bun.serve({
 			hostname: '127.0.0.1',
