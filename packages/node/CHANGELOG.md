@@ -1,5 +1,12 @@
 # @rasputin-ai/node
 
+## 0.11.1
+
+### Patch Changes
+
+- 289ec5e: Capture-session recorder overrides can go above or below process defaults for the duration of the session.
+  - @rasputin-ai/core@0.11.1
+
 ## 0.11.0
 
 ### Patch Changes
