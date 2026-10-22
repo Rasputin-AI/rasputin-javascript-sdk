@@ -941,6 +941,13 @@ export const createExecutionRecorder = (
 			}
 		}
 		detachLiveRecording(recording);
+		// finish() returns once this has set finished, so it cannot drop the map entry.
+		// A later error can still retain the recording; a success cannot.
+		if (!recording.hasError && !recording.retainedForError) {
+			recording.repeatedCalls = undefined;
+			recording.lateCapturedCallIds = undefined;
+			recordingsById.delete(recording.executionId);
+		}
 	};
 
 	const sweepLongLivedExecutions = (nowNs: bigint) => {
@@ -1231,7 +1238,12 @@ export const createExecutionRecorder = (
 	const finish = (store: ExecutionStore, metadata?: Partial<ExecutionMetadata>) => {
 		try {
 			const { recording } = store;
-			if (recording.finished) return;
+			if (recording.finished) {
+				if (!recording.hasError && !recording.retainedForError) {
+					discardSuccessfulEvidence(recording);
+				}
+				return;
+			}
 			const recorderStartedAtNs = process.hrtime.bigint();
 			recording.finished = true;
 			if (metadata) mergeExecutionMetadata(recording.execution, metadata);

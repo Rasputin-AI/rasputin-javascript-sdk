@@ -107,6 +107,56 @@ describe('retained error state', () => {
 		for (const scope of scopes) scope.finish();
 	});
 
+	test('expired non-error executions are not retained after finish', async () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxExecutionHoldMs: 15,
+		});
+		const refs: Array<WeakRef<object>> = [];
+		const scopes = [];
+		for (let index = 0; index < 50; index++) {
+			const marker = {};
+			const metadata = { kind: 'custom' as const, name: `hung-${index}` };
+			Object.assign(metadata, { marker });
+			refs.push(new WeakRef(marker));
+			scopes.push(execution.createScope(metadata));
+		}
+		await Bun.sleep(40);
+		execution.createScope({ kind: 'job', name: 'sweeper' }).finish();
+		for (const scope of scopes) scope.finish();
+		scopes.length = 0;
+		Bun.gc(true);
+		await Bun.sleep(0);
+		Bun.gc(true);
+		expect(refs.filter((ref) => ref.deref() !== undefined)).toEqual([]);
+		expect(execution.getStats().activeExecutions).toBe(0);
+		expect(execution.getStats().activeEstimatedBytes).toBe(0);
+	});
+
+	test('abandoned executions are dropped once they expire', async () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxExecutionHoldMs: 15,
+		});
+		const refs: Array<WeakRef<object>> = [];
+		const scopes = [];
+		for (let index = 0; index < 50; index++) {
+			const marker = {};
+			const metadata = { kind: 'custom' as const, name: `abandoned-${index}` };
+			Object.assign(metadata, { marker });
+			refs.push(new WeakRef(marker));
+			scopes.push(execution.createScope(metadata));
+		}
+		await Bun.sleep(40);
+		scopes.length = 0;
+		execution.createScope({ kind: 'job', name: 'sweeper' }).finish();
+		Bun.gc(true);
+		await Bun.sleep(0);
+		Bun.gc(true);
+		expect(refs.filter((ref) => ref.deref() !== undefined)).toEqual([]);
+		expect(execution.getStats().activeExecutions).toBe(0);
+	});
+
 	test('never-finishing executions release budget so later recordings recover', async () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
