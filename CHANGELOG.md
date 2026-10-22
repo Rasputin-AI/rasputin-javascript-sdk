@@ -1,5 +1,11 @@
 # @rasputin-ai/core
 
+## 0.11.2
+
+### Patch Changes
+
+- 4ca55fc: Release the socket, response body, and abort signal when an execution-recording sync finishes, so a long-running process no longer retains every successful sync.
+
 ## 0.11.1
 
 ## 0.11.0
