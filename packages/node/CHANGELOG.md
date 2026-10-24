@@ -1,5 +1,12 @@
 # @rasputin-ai/node
 
+## 0.11.4
+
+### Patch Changes
+
+- 51aade0: Skip execution-recording session sync when `executionRecorder.sessions` is `false`.
+  - @rasputin-ai/core@0.11.4
+
 ## 0.11.3
 
 ### Patch Changes
