@@ -1,5 +1,12 @@
 # @rasputin-ai/node
 
+## 0.11.3
+
+### Patch Changes
+
+- e60668e: Drop an execution that expires without failing, so a request that outlives the hold window is not retained for the life of the process.
+  - @rasputin-ai/core@0.11.3
+
 ## 0.11.2
 
 ### Patch Changes

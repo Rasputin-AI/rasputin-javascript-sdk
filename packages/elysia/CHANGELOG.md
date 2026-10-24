@@ -1,5 +1,13 @@
 # @rasputin-ai/elysia
 
+## 0.11.3
+
+### Patch Changes
+
+- Updated dependencies [e60668e]
+  - @rasputin-ai/node@0.11.3
+  - @rasputin-ai/core@0.11.3
+
 ## 0.11.2
 
 ### Patch Changes
