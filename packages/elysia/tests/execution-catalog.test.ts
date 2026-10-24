@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import type { ExecutionRecorderOptions } from '@rasputin-ai/node';
 import { Elysia } from 'elysia';
 import { RasputinInit } from '../src/rasputin-init';
 
@@ -34,7 +35,10 @@ describe('Elysia execution catalog', () => {
 		}
 	});
 
-	const init = (fetch: TestFetch) => {
+	const init = (
+		fetch: TestFetch,
+		executionRecorder: ExecutionRecorderOptions = { mode: 'full' },
+	) => {
 		const created = RasputinInit(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
@@ -43,7 +47,7 @@ describe('Elysia execution catalog', () => {
 				release: 'abcdef0',
 				apiUrl: LOCAL_API,
 				moduleUrl: import.meta.url,
-				executionRecorder: { mode: 'full' },
+				executionRecorder,
 			},
 			{
 				fetch,
@@ -71,6 +75,16 @@ describe('Elysia execution catalog', () => {
 		const sync = received.find((item) => item.url.endsWith('/sync'));
 		const types = (sync?.body as { types?: Array<{ execution_key?: string }> } | null)?.types ?? [];
 		expect(types.some((entry) => entry.execution_key === 'http:GET:/orders/:id')).toBe(true);
+		expect(received.some((item) => item.url.endsWith('/ingest'))).toBe(false);
+	});
+
+	test('sessions: false does not POST catalog sync', async () => {
+		const { fetch, received } = recordingFetch();
+		const { client, plugin } = init(fetch, { mode: 'full', sessions: false });
+		const app = new Elysia().use(plugin).get('/orders/:id', () => ({ ok: true }));
+		expect((await app.handle(new Request('http://localhost/orders/1'))).status).toBe(200);
+		await client.flush(5_000);
+		expect(received.some((item) => item.url.endsWith('/sync'))).toBe(false);
 		expect(received.some((item) => item.url.endsWith('/ingest'))).toBe(false);
 	});
 });

@@ -35,7 +35,7 @@ export const bindAdaptiveRecorder = (input: {
 	});
 
 	const coordinator =
-		input.recorderEnabled && activation.enabled
+		input.recorderEnabled && activation.enabled && options?.sessions !== false
 			? createExecutionRecordingCoordinator({
 					environment: input.environment ?? '',
 					ingestToken: activation.ingestToken,

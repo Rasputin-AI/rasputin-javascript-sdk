@@ -87,6 +87,7 @@ export type ExecutionRecorderOptions = {
 	 * `retained_state_evicted`. Default: 32.
 	 */
 	maxRetainedErrorRecordings?: number;
+	sessions?: boolean;
 };
 
 /** Labels you pass to `execution.createScope()`: kind of work, optional name, HTTP details. */

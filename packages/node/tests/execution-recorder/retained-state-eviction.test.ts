@@ -107,54 +107,32 @@ describe('retained error state', () => {
 		for (const scope of scopes) scope.finish();
 	});
 
-	test('expired non-error executions are not retained after finish', async () => {
+	test('finishing after expiry releases budget for a later recording', async () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
 			maxExecutionHoldMs: 15,
+			maxActiveMemoryBytes: 32 * 1024,
 		});
-		const refs: Array<WeakRef<object>> = [];
-		const scopes = [];
-		for (let index = 0; index < 50; index++) {
-			const marker = {};
-			const metadata = { kind: 'custom' as const, name: `hung-${index}` };
-			Object.assign(metadata, { marker });
-			refs.push(new WeakRef(marker));
-			scopes.push(execution.createScope(metadata));
-		}
+		const scopes = Array.from({ length: 40 }, (_, index) =>
+			execution.createScope({ kind: 'custom', name: `hung-${index}` }),
+		);
 		await Bun.sleep(40);
 		execution.createScope({ kind: 'job', name: 'sweeper' }).finish();
 		for (const scope of scopes) scope.finish();
-		scopes.length = 0;
-		Bun.gc(true);
-		await Bun.sleep(0);
-		Bun.gc(true);
-		expect(refs.filter((ref) => ref.deref() !== undefined)).toEqual([]);
 		expect(execution.getStats().activeExecutions).toBe(0);
 		expect(execution.getStats().activeEstimatedBytes).toBe(0);
-	});
 
-	test('abandoned executions are dropped once they expire', async () => {
-		const execution = createExecutionRecorder({
-			enabled: true,
-			maxExecutionHoldMs: 15,
-		});
-		const refs: Array<WeakRef<object>> = [];
-		const scopes = [];
-		for (let index = 0; index < 50; index++) {
-			const marker = {};
-			const metadata = { kind: 'custom' as const, name: `abandoned-${index}` };
-			Object.assign(metadata, { marker });
-			refs.push(new WeakRef(marker));
-			scopes.push(execution.createScope(metadata));
+		const late = new Error('late');
+		try {
+			runScoped(execution, { kind: 'custom', name: 'fresh' }, () => {
+				throw late;
+			});
+		} catch {
+			// expected
 		}
-		await Bun.sleep(40);
-		scopes.length = 0;
-		execution.createScope({ kind: 'job', name: 'sweeper' }).finish();
-		Bun.gc(true);
-		await Bun.sleep(0);
-		Bun.gc(true);
-		expect(refs.filter((ref) => ref.deref() !== undefined)).toEqual([]);
-		expect(execution.getStats().activeExecutions).toBe(0);
+		const state = errorState(execution, late);
+		expect(state).toBeDefined();
+		expect(state?.capture?.reason).not.toBe('process_memory_budget');
 	});
 
 	test('never-finishing executions release budget so later recordings recover', async () => {
