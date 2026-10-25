@@ -1,5 +1,14 @@
 # @rasputin-ai/sveltekit
 
+## 0.11.4
+
+### Patch Changes
+
+- Updated dependencies [51aade0]
+  - @rasputin-ai/node@0.11.4
+  - @rasputin-ai/core@0.11.4
+  - @rasputin-ai/browser@0.11.4
+
 ## 0.11.3
 
 ### Patch Changes
