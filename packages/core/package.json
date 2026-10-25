@@ -1,6 +1,6 @@
 {
 	"name": "@rasputin-ai/core",
-	"version": "0.11.3",
+	"version": "0.11.4",
 	"description": "Core error capture, stack parsing, and ingest transport for Rasputin AI.",
 	"type": "module",
 	"exports": {
