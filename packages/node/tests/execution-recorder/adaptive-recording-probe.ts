@@ -2,7 +2,7 @@ import { createExecutionRecorder } from '../../src/execution-recorder/execution-
 import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
-const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
 const boom = execution.trace('src/jobs.ts:boom', (id: string) => {
 	throw new Error(id);
 });

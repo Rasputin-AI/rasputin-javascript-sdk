@@ -79,11 +79,17 @@ describe('repeated-call suppression', () => {
 			'function_throw',
 		]);
 		if (summary?.type === 'function_calls_suppressed') {
-			if (summary.lastTimestampMs === undefined || summary.totalDurationMs === undefined) {
+			if (
+				summary.timestampMs === undefined ||
+				summary.lastTimestampMs === undefined ||
+				summary.totalDurationMs === undefined
+			) {
 				throw new Error('expected measured suppression timings');
 			}
 			if (lastCapturedExit?.type === 'function_exit') {
-				expect(summary.timestampMs).toBeGreaterThanOrEqual(lastCapturedExit.timestampMs);
+				const exitAt = lastCapturedExit.timestampMs;
+				if (exitAt === undefined) throw new Error('expected measured suppression timings');
+				expect(summary.timestampMs).toBeGreaterThanOrEqual(exitAt);
 				expect(summary.lastTimestampMs).toBeGreaterThanOrEqual(summary.timestampMs);
 				expect(summary.totalDurationMs).toBeGreaterThanOrEqual(0);
 				expect(summary.totalDurationMs).toBe(Number(summary.totalDurationMs.toFixed(4)));

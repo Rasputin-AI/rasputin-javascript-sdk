@@ -4,6 +4,7 @@ import {
 	ExecutionJournalPool,
 	KIND_EXIT,
 	KIND_THROW,
+	TIMING_UNAVAILABLE,
 } from '../../src/execution-recorder/execution-journal';
 import {
 	estimatedCallBytesFor,
@@ -36,7 +37,10 @@ describe('execution journal', () => {
 			count: 4,
 			firstTimestampNs: 10n,
 			lastTimestampNs: 40n,
-			totalDurationNs: 12n,
+			sampledDurationNs: 12n,
+			sampledDurationCount: 4,
+			firstTimed: true,
+			lastTimed: true,
 			functionId: inner.functionId,
 			runtimePlanId: 2,
 			parentCallId: 1,
@@ -74,7 +78,10 @@ describe('execution journal', () => {
 			count: 2,
 			firstTimestampNs: 5n,
 			lastTimestampNs: 6n,
-			totalDurationNs: 2n,
+			sampledDurationNs: 2n,
+			sampledDurationCount: 2,
+			firstTimed: true,
+			lastTimed: true,
 			functionId: 'child',
 			runtimePlanId: 1,
 			storageIndex: -1,
@@ -156,5 +163,59 @@ describe('execution journal', () => {
 		journal.finishCall(KIND_THROW, 1, 2n, 1n, 'err');
 		expect(journal.hasOpenCalls).toBeFalse();
 		expect(journal.eventCount).toBe(2);
+	});
+
+	test('omits unmeasured timestamps instead of writing zero', () => {
+		const journal = new ExecutionJournal(16);
+		journal.notePlan(1);
+		journal.startCall(1, 1, undefined, TIMING_UNAVAILABLE, []);
+		journal.finishCall(KIND_EXIT, 1, TIMING_UNAVAILABLE, TIMING_UNAVAILABLE, 'ok');
+		journal.startCall(1, 2, undefined, TIMING_UNAVAILABLE, ['late']);
+		journal.finishCall(KIND_THROW, 2, 5_000_000n, TIMING_UNAVAILABLE, 'err');
+		const group = {
+			count: 3,
+			firstTimestampNs: 0n,
+			lastTimestampNs: 0n,
+			sampledDurationNs: 0n,
+			sampledDurationCount: 0,
+			firstTimed: false,
+			lastTimed: false,
+			functionId: plan(1, 'child').functionId,
+			runtimePlanId: 1,
+			storageIndex: -1,
+			retainedIndex: -1,
+		};
+		expect(journal.appendSuppressed(group)).toBeTrue();
+
+		const { events } = journal.materialize([undefined, plan(1, 'child')], 0n);
+		expect(events[0]).toEqual({
+			type: 'function_enter',
+			callId: 1,
+			functionId: plan(1, 'child').functionId,
+			args: [],
+		});
+		expect(events[1]).toEqual({
+			type: 'function_exit',
+			callId: 1,
+			returnValue: 'ok',
+		});
+		expect(events[2]).toEqual({
+			type: 'function_enter',
+			callId: 2,
+			functionId: plan(1, 'child').functionId,
+			args: ['late'],
+		});
+		expect(events[3]).toEqual({
+			type: 'function_throw',
+			callId: 2,
+			error: 'err',
+			timestampMs: 5,
+		});
+		expect(events[4]).toEqual({
+			type: 'function_calls_suppressed',
+			functionId: plan(1, 'child').functionId,
+			suppressedCallCount: 3,
+			sampledDurationCount: 0,
+		});
 	});
 });

@@ -3,7 +3,7 @@ import { runScoped } from '../run-scoped';
 
 const uploads: Array<{ outcome: string; args: unknown }> = [];
 const execution = createExecutionRecorder(
-	{ enabled: true, mode: 'adaptive' },
+	{ enabled: true, adaptive: { enabled: true } },
 	{
 		nowMs: () => 1_000,
 		sessionCaptureSnapshot: () => new Map([['job:probe', { sessionId: 's1', expiresAtMs: 2_000 }]]),

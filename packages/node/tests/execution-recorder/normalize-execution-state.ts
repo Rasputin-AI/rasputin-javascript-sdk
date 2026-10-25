@@ -8,16 +8,13 @@ import type { ExecutionState } from '../../src/execution-recorder/execution-reco
 type NormalizedEvent = Record<string, unknown>;
 
 const stripTime = (event: ExecutionState['events'][number]): NormalizedEvent => {
-	const { timestampMs: _timestampMs, ...rest } = event as NormalizedEvent & {
-		timestampMs: number;
-		durationMs?: number;
-		lastTimestampMs?: number;
-		totalDurationMs?: number;
-	};
-	const normalized: NormalizedEvent = { ...rest };
+	const normalized: NormalizedEvent = { ...event };
+	delete normalized.timestampMs;
 	delete normalized.durationMs;
 	delete normalized.lastTimestampMs;
 	delete normalized.totalDurationMs;
+	delete normalized.sampledDurationCount;
+	delete normalized.sampledDurationMs;
 	return normalized;
 };
 
@@ -36,6 +33,7 @@ export const normalizeExecutionState = (state: ExecutionState | undefined) => {
 		events: state.events.map(stripTime),
 		...(state.truncated ? { truncated: state.truncated } : {}),
 		...(state.capture ? { capture: state.capture } : {}),
+		...(state.durationSampling ? { durationSampling: state.durationSampling } : {}),
 	};
 };
 

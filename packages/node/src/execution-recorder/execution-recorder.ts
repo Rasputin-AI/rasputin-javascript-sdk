@@ -8,6 +8,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
 	type ErrorObservation,
 	type RuntimeCaptureProfile,
+	type RuntimeExecutionEvent,
 	type RuntimeFunctionDefinition,
 	rasputinOmitted,
 	rasputinTagKind,
@@ -20,7 +21,11 @@ import {
 	passthroughHandle,
 	runExactlyOnce,
 } from '@rasputin-ai/recorder';
-import { sanitizeFullCaptureDurationMs, sanitizeRecorderMode } from './adaptive-recording-options';
+import {
+	sanitizeDynamicDurationSampling,
+	sanitizeFullCaptureDurationMs,
+} from './adaptive-recording-options';
+import { createDynamicDurationSampleBuckets } from './dynamic-duration-sampling';
 import {
 	bindingForObservation,
 	inertErrorObservation,
@@ -36,10 +41,10 @@ import {
 	KIND_EXIT,
 	KIND_THROW,
 	sanitizeJournalCapacity,
+	TIMING_UNAVAILABLE,
 } from './execution-journal';
 import type { ExecutionRecorderHooks, SessionCaptureView } from './execution-recorder-hooks';
 import type {
-	ExecutionEvent,
 	ExecutionMetadata,
 	ExecutionRecorderOptions,
 	ExecutionRuntime,
@@ -47,6 +52,11 @@ import type {
 	PreparedCallHandle,
 } from './execution-recorder-types';
 import { estimatedCallBytesFor, type PreparedFunctionPlan } from './function-plan';
+import {
+	asFullyTimedEvents,
+	eventsAreFullyTimed,
+	retainedTimingsCoverage,
+} from './publish-runtime-state';
 import { type RecorderMemoryAllocation, RecorderMemoryBudget } from './recorder-memory-budget';
 import { enforceRuntimeStateSizeBudget } from './runtime-state-size-budget';
 import { createSafeSerializer, type SafeSerializer } from './safe-serialize';
@@ -68,7 +78,7 @@ type RepeatedCallPlanSlot = {
 };
 
 type CachedRuntimeState = {
-	events: ExecutionEvent[];
+	events: RuntimeExecutionEvent[];
 	functions: RuntimeFunctionDefinition[];
 	truncated?: { eventsDropped: number };
 	capture?: ExecutionState['capture'];
@@ -121,6 +131,7 @@ type ActiveExecution = {
 type ExecutionStore = {
 	recording: ActiveExecution;
 	currentCallId?: number;
+	currentFunctionId?: string;
 	suppressCapture?: boolean;
 };
 
@@ -268,6 +279,7 @@ const noOpExecution: ExecutionRuntime = {
 	}),
 	trace: (_functionId, fn) => fn,
 	getStats: () => ({ ...emptyStats }),
+	close: () => {},
 };
 
 const mergeExecutionMetadata = (
@@ -290,17 +302,24 @@ const newSuppression = (
 	parentCallId: number | undefined,
 	startedAtNs: bigint,
 	endedAtNs: bigint,
-): CompactSuppression => ({
-	count: 1,
-	firstTimestampNs: startedAtNs,
-	lastTimestampNs: endedAtNs,
-	totalDurationNs: endedAtNs - startedAtNs,
-	functionId: group.functionId,
-	runtimePlanId: group.runtimePlanId,
-	...(parentCallId === undefined ? {} : { parentCallId }),
-	storageIndex: -1,
-	retainedIndex: -1,
-});
+	timed: boolean,
+): CompactSuppression => {
+	const durationNs = timed ? endedAtNs - startedAtNs : 0n;
+	return {
+		count: 1,
+		firstTimestampNs: timed ? startedAtNs : 0n,
+		lastTimestampNs: timed ? endedAtNs : 0n,
+		sampledDurationNs: durationNs,
+		sampledDurationCount: timed ? 1 : 0,
+		firstTimed: timed,
+		lastTimed: timed,
+		functionId: group.functionId,
+		runtimePlanId: group.runtimePlanId,
+		...(parentCallId === undefined ? {} : { parentCallId }),
+		storageIndex: -1,
+		retainedIndex: -1,
+	};
+};
 
 const EMPTY_POLICY_SNAPSHOT: ReadonlyMap<string, number> = new Map();
 const EMPTY_SESSION_SNAPSHOT: ReadonlyMap<string, SessionCaptureView> = new Map();
@@ -312,12 +331,18 @@ export const createExecutionRecorder = (
 ): ExecutionRuntime => {
 	if (!options?.enabled) return noOpExecution;
 	warnIfMissingAsyncContextFrame();
-	const recorderMode = sanitizeRecorderMode(options.mode);
+	const adaptiveEnabled = options.adaptive?.enabled === true;
 	const fullCaptureDurationMs = sanitizeFullCaptureDurationMs(
 		options.adaptive?.fullCaptureDurationMs,
 	);
-	const localActivations = new Map<string, number>();
+	const durationSamplingEnabled =
+		adaptiveEnabled && sanitizeDynamicDurationSampling(options.adaptive?.dynamicDurationSampling);
+	const readCallClock = (): bigint => process.hrtime.bigint();
 	const nowMs = () => hooks.nowMs?.() ?? Date.now();
+	const durationSamples = durationSamplingEnabled
+		? createDynamicDurationSampleBuckets({ nowMs })
+		: undefined;
+	const localActivations = new Map<string, number>();
 	const policySnapshotFor = (): ReadonlyMap<string, number> =>
 		hooks.policySnapshot?.() ?? localActivations;
 	const keyIsActive = (snapshot: ReadonlyMap<string, number>, key: string, atMs: number) => {
@@ -329,7 +354,7 @@ export const createExecutionRecorder = (
 		snapshot: ReadonlyMap<string, number>,
 		atMs: number,
 	) => {
-		if (recorderMode !== 'adaptive') return true;
+		if (!adaptiveEnabled) return true;
 		const key = executionTypeKey(metadata);
 		if (!key) return false;
 		return keyIsActive(snapshot, key, atMs);
@@ -466,8 +491,8 @@ export const createExecutionRecorder = (
 
 	const encodeEventValues = (
 		recording: ActiveExecution,
-		events: ExecutionEvent[],
-	): ExecutionEvent[] =>
+		events: RuntimeExecutionEvent[],
+	): RuntimeExecutionEvent[] =>
 		events.map((event) => {
 			const encode = (recording.serializer ?? serializer).encode;
 			if (event.type === 'function_enter') {
@@ -510,7 +535,7 @@ export const createExecutionRecorder = (
 	};
 
 	const admitSession = (recording: ActiveExecution, session: SessionCaptureView) => {
-		const wasLight = recorderMode === 'adaptive' && !recording.captureValues;
+		const wasLight = adaptiveEnabled && !recording.captureValues;
 		recording.retainSuccess = true;
 		recording.sessionId = session.sessionId;
 		recording.captureValues = true;
@@ -541,6 +566,33 @@ export const createExecutionRecorder = (
 		plan.excluded ||
 		Boolean(store.recording.sessionExcludes?.(plan.definition));
 
+	const durationSamplingApplies = (recording: ActiveExecution) =>
+		durationSamplingEnabled &&
+		recording.identityResolved === true &&
+		!recording.captureValues &&
+		!recording.retainSuccess;
+
+	const callerStore = (
+		store: ExecutionStore,
+		functionId: string,
+		callId?: number,
+	): ExecutionStore => ({
+		...store,
+		currentFunctionId: functionId,
+		...(callId === undefined ? {} : { currentCallId: callId }),
+	});
+
+	const decideCallTiming = (
+		recording: ActiveExecution,
+		plan: PreparedFunctionPlan,
+		callerFunctionId: string | undefined,
+	): boolean => {
+		if (!durationSamplingApplies(recording) || !durationSamples) return true;
+		const typeKey = executionTypeKey(recording.execution);
+		if (!typeKey) return true;
+		return durationSamples.take(typeKey, callerFunctionId ?? '', plan.functionId);
+	};
+
 	const capturedCallLimitFor = (recording: ActiveExecution) =>
 		recording.sessionMaxCapturedCalls ?? maxCapturedCallsPerFunction;
 
@@ -570,7 +622,7 @@ export const createExecutionRecorder = (
 		if (!key) return;
 		recording.identityResolved = true;
 		tryAdmitFromStartSnapshot(recording);
-		if (recording.captureValues || recorderMode !== 'adaptive') return;
+		if (recording.captureValues || !adaptiveEnabled) return;
 		if (keyIsActive(recording.policySnapshot, key, recording.startedAtMs)) {
 			recording.captureValues = true;
 			stats.adaptiveLightExecutions = Math.max(0, stats.adaptiveLightExecutions - 1);
@@ -579,7 +631,7 @@ export const createExecutionRecorder = (
 	};
 
 	const maybeActivateAdaptive = (recording: ActiveExecution) => {
-		if (recorderMode !== 'adaptive' || recording.adaptiveActivated) return;
+		if (!adaptiveEnabled || recording.adaptiveActivated) return;
 		if (isHttpClientErrorStatus(recording.execution.request?.status)) return;
 		const key = executionTypeKey(recording.execution);
 		if (!key) return;
@@ -636,7 +688,7 @@ export const createExecutionRecorder = (
 		return prepared;
 	};
 
-	const eventsHaveOmittedValues = (events: ExecutionEvent[]): boolean => {
+	const eventsHaveOmittedValues = (events: RuntimeExecutionEvent[]): boolean => {
 		for (const event of events) {
 			if (event.type === 'function_enter') {
 				if (
@@ -655,7 +707,7 @@ export const createExecutionRecorder = (
 
 	const resolveCaptureProfile = (
 		recording: ActiveExecution,
-		events: ExecutionEvent[],
+		events: RuntimeExecutionEvent[],
 		truncated: ExecutionState['truncated'],
 		capture: ExecutionState['capture'],
 	): RuntimeCaptureProfile => {
@@ -701,6 +753,7 @@ export const createExecutionRecorder = (
 			};
 		}
 		const droppedEvents = Boolean(truncated?.eventsDropped || capture?.eventsDropped);
+		const evidence = retainedTimingsCoverage(events);
 		return {
 			source,
 			functionBoundaries: droppedEvents ? 'partial' : 'full',
@@ -709,7 +762,7 @@ export const createExecutionRecorder = (
 					? 'selective'
 					: 'full'
 				: 'none',
-			timings: droppedEvents ? 'partial' : 'full',
+			timings: droppedEvents && evidence === 'full' ? 'partial' : evidence,
 		};
 	};
 
@@ -718,7 +771,7 @@ export const createExecutionRecorder = (
 		endedAtNs = process.hrtime.bigint(),
 	): ExecutionState => {
 		const recorderStartedAtNs = process.hrtime.bigint();
-		let events: ExecutionEvent[] = [];
+		let events: RuntimeExecutionEvent[] = [];
 		let functions: RuntimeFunctionDefinition[] = [];
 		let truncated: ExecutionState['truncated'];
 		let capture: ExecutionState['capture'];
@@ -772,9 +825,11 @@ export const createExecutionRecorder = (
 			}
 		}
 
+		const captureProfile = resolveCaptureProfile(recording, events, truncated, capture);
+		const fullyTimed = eventsAreFullyTimed(events);
 		const state: ExecutionState = {
 			version: 4,
-			captureProfile: resolveCaptureProfile(recording, events, truncated, capture),
+			captureProfile,
 			executionId: recording.executionId,
 			startedAt: new Date(recording.startedAtMs).toISOString(),
 			durationMs: elapsedMs(recording.startedAtNs, endedAtNs),
@@ -784,7 +839,10 @@ export const createExecutionRecorder = (
 				...(recording.execution.request ? { request: { ...recording.execution.request } } : {}),
 			},
 			functions: functions.slice(),
-			events: events.slice(),
+			events: fullyTimed ? asFullyTimedEvents(events) : events.slice(),
+			...(fullyTimed || !durationSamplingEnabled
+				? {}
+				: { durationSampling: { policy: 'progressive' } }),
 			...(truncated ? { truncated: { ...truncated } } : {}),
 			...(capture ? { capture: { ...capture } } : {}),
 		};
@@ -1109,6 +1167,7 @@ export const createExecutionRecorder = (
 		parentCallId: number | undefined,
 		startedAtNs: bigint,
 		error: unknown,
+		timed: boolean,
 		capturedArgs?: unknown[] | typeof ARGS_OMITTED,
 	) => {
 		if (!recording.journal) {
@@ -1125,17 +1184,17 @@ export const createExecutionRecorder = (
 			(recording.captureValues
 				? mapArrayLike(args, (argument) => captureValue(recording, argument))
 				: ARGS_OMITTED);
-		const endedAtNs = process.hrtime.bigint();
+		const endedAtNs = readCallClock();
 		const droppedBefore = recording.journal.dropped;
 		const retained = recording.journal.forceCompletedCall(
 			plan.runtimePlanId,
 			callId,
 			parentCallId,
-			startedAtNs - recording.startedAtNs,
+			timed ? startedAtNs - recording.startedAtNs : TIMING_UNAVAILABLE,
 			recordedArgs,
 			KIND_THROW,
 			endedAtNs - recording.startedAtNs,
-			endedAtNs - startedAtNs,
+			timed ? endedAtNs - startedAtNs : TIMING_UNAVAILABLE,
 			capturedError.value,
 		);
 		if (retained) {
@@ -1153,18 +1212,25 @@ export const createExecutionRecorder = (
 		parentCallId: number | undefined,
 		startedAtNs: bigint,
 		endedAtNs: bigint,
+		timed: boolean,
 	) => {
 		stats.repeatedCallsSuppressed++;
 		if (!group.suppressed) {
-			group.suppressed = newSuppression(group, parentCallId, startedAtNs, endedAtNs);
+			group.suppressed = newSuppression(group, parentCallId, startedAtNs, endedAtNs, timed);
 			appendSuppressedPlaceholder(recording, group.suppressed);
 			return;
 		}
 
 		const suppressed = group.suppressed;
 		suppressed.count++;
-		suppressed.lastTimestampNs = endedAtNs;
-		suppressed.totalDurationNs += endedAtNs - startedAtNs;
+		if (timed) {
+			suppressed.lastTimestampNs = endedAtNs;
+			suppressed.lastTimed = true;
+			suppressed.sampledDurationCount++;
+			suppressed.sampledDurationNs += endedAtNs - startedAtNs;
+		} else {
+			suppressed.lastTimed = false;
+		}
 		if (suppressed.retainedIndex < 0) {
 			appendSuppressedPlaceholder(recording, suppressed);
 		}
@@ -1289,14 +1355,12 @@ export const createExecutionRecorder = (
 			const identityComplete = executionTypeKey(execution) !== undefined;
 			const captureValues = captureValuesFor(execution, livePolicy, startedAtMs);
 			const policySnapshot =
-				recorderMode === 'adaptive' && !identityComplete
-					? new Map(livePolicy)
-					: EMPTY_POLICY_SNAPSHOT;
+				adaptiveEnabled && !identityComplete ? new Map(livePolicy) : EMPTY_POLICY_SNAPSHOT;
 			const liveSessions = hooks.sessionCaptureSnapshot?.() ?? EMPTY_SESSION_SNAPSHOT;
 			const sessionCaptureSnapshot = identityComplete
 				? EMPTY_SESSION_SNAPSHOT
 				: new Map(liveSessions);
-			if (recorderMode === 'adaptive') {
+			if (adaptiveEnabled) {
 				if (captureValues) stats.adaptiveFullExecutions++;
 				else stats.adaptiveLightExecutions++;
 			}
@@ -1462,26 +1526,43 @@ export const createExecutionRecorder = (
 			// Journal metadata must not prevent the application callback from running.
 		}
 
+		const timed = durationSamplingEnabled
+			? decideCallTiming(recording, plan, store.currentFunctionId)
+			: true;
+
 		if (group.observedCalls > capturedCallLimitFor(recording)) {
-			const startedAtNs = process.hrtime.bigint();
+			const startedAtNs = timed ? readCallClock() : 0n;
 			try {
-				const result = runStore(store, function __rasputinHandleRun__() {
-					return callback();
-				});
-				recordSuppressedCall(recording, group, parentCallId, startedAtNs, process.hrtime.bigint());
+				const result = runStore(
+					callerStore(store, plan.functionId),
+					function __rasputinHandleRun__() {
+						return callback();
+					},
+				);
+
+				recordSuppressedCall(
+					recording,
+					group,
+					parentCallId,
+					startedAtNs,
+					timed ? readCallClock() : 0n,
+					timed,
+				);
+
 				settleInFlight(recording);
+
 				return result;
 			} catch (error) {
-				captureCompletedThrow(recording, plan, args, parentCallId, startedAtNs, error);
+				captureCompletedThrow(recording, plan, args, parentCallId, startedAtNs, error, timed);
 				settleInFlight(recording);
 				throw error;
 			}
 		}
 
-		const startedAtNs = process.hrtime.bigint();
+		const startedAtNs = timed ? readCallClock() : 0n;
 		if (!journal) {
 			memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes);
-			return runStore(store, function __rasputinHandleRun__() {
+			return runStore(callerStore(store, plan.functionId), function __rasputinHandleRun__() {
 				return observeRecordedCallback(
 					recording,
 					recorderStartedAtNs,
@@ -1501,14 +1582,14 @@ export const createExecutionRecorder = (
 				countDroppedEvents(recording, droppedBefore);
 				settleInFlight(recording);
 			};
-			return runStore(store, function __rasputinHandleRun__() {
+			return runStore(callerStore(store, plan.functionId), function __rasputinHandleRun__() {
 				return observeRecordedCallback(
 					recording,
 					recorderStartedAtNs,
 					callback,
 					captureSuccess,
 					(error) => {
-						captureCompletedThrow(recording, plan, args, parentCallId, startedAtNs, error);
+						captureCompletedThrow(recording, plan, args, parentCallId, startedAtNs, error, timed);
 						settleInFlight(recording);
 					},
 				);
@@ -1516,25 +1597,7 @@ export const createExecutionRecorder = (
 		}
 
 		if (!memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes)) {
-			return observeRecordedCallback(
-				recording,
-				recorderStartedAtNs,
-				callback,
-				() => settleInFlight(recording),
-				(_error) => {
-					settleInFlight(recording);
-				},
-			);
-		}
-
-		const callId = ++recording.nextCallId;
-		const enterTimestampNs = process.hrtime.bigint() - recording.startedAtNs;
-		const capturedArgs = enterPayload(recording, omitCallValues, args);
-		try {
-			journal.startCall(plan.runtimePlanId, callId, parentCallId, enterTimestampNs, capturedArgs);
-		} catch {
-			journal.dropCall();
-			return runStore(store, function __rasputinHandleRun__() {
+			return runStore(callerStore(store, plan.functionId), function __rasputinHandleRun__() {
 				return observeRecordedCallback(
 					recording,
 					recorderStartedAtNs,
@@ -1546,7 +1609,27 @@ export const createExecutionRecorder = (
 				);
 			});
 		}
-		const callStore: ExecutionStore = { recording, currentCallId: callId };
+
+		const callId = ++recording.nextCallId;
+		const enterTimestampNs = timed ? readCallClock() - recording.startedAtNs : TIMING_UNAVAILABLE;
+		const capturedArgs = enterPayload(recording, omitCallValues, args);
+		try {
+			journal.startCall(plan.runtimePlanId, callId, parentCallId, enterTimestampNs, capturedArgs);
+		} catch {
+			journal.dropCall();
+			return runStore(callerStore(store, plan.functionId), function __rasputinHandleRun__() {
+				return observeRecordedCallback(
+					recording,
+					recorderStartedAtNs,
+					callback,
+					() => settleInFlight(recording),
+					(_error) => {
+						settleInFlight(recording);
+					},
+				);
+			});
+		}
+		const callStore = callerStore(store, plan.functionId, callId);
 
 		return runStore(callStore, function __rasputinHandleRun__() {
 			return observeRecordedCallback(
@@ -1555,15 +1638,25 @@ export const createExecutionRecorder = (
 				callback,
 				(value) => {
 					if (recording.journal) {
-						const endedAtNs = process.hrtime.bigint();
+						const endedAtNs = timed ? readCallClock() : undefined;
 						const returnValue = exitPayload(recording, omitCallValues, value);
-						recording.journal.finishCall(
-							KIND_EXIT,
-							callId,
-							endedAtNs - recording.startedAtNs,
-							endedAtNs - startedAtNs,
-							returnValue,
-						);
+						if (endedAtNs !== undefined) {
+							recording.journal.finishCall(
+								KIND_EXIT,
+								callId,
+								endedAtNs - recording.startedAtNs,
+								endedAtNs - startedAtNs,
+								returnValue,
+							);
+						} else {
+							recording.journal.finishCall(
+								KIND_EXIT,
+								callId,
+								TIMING_UNAVAILABLE,
+								TIMING_UNAVAILABLE,
+								returnValue,
+							);
+						}
 						stats.functionCallsCaptured++;
 					}
 					settleInFlight(recording);
@@ -1574,12 +1667,12 @@ export const createExecutionRecorder = (
 						return;
 					}
 					const capturedError = serializedError(recording, error, callId);
-					const endedAtNs = process.hrtime.bigint();
+					const endedAtNs = readCallClock();
 					recording.journal.finishCall(
 						KIND_THROW,
 						callId,
 						endedAtNs - recording.startedAtNs,
-						endedAtNs - startedAtNs,
+						timed ? endedAtNs - startedAtNs : TIMING_UNAVAILABLE,
 						capturedError.value,
 					);
 					stats.functionCallsCaptured++;
@@ -1601,6 +1694,7 @@ export const createExecutionRecorder = (
 		declare ended: boolean;
 		declare suspended: boolean;
 		declare startedAtNs: bigint;
+		declare timed: boolean;
 		declare callId: number;
 		declare recording: ActiveExecution;
 		declare plan: PreparedFunctionPlan | undefined;
@@ -1622,6 +1716,7 @@ export const createExecutionRecorder = (
 			omitCallValues: boolean,
 			parentCallId: number | undefined,
 			startedAtNs: bigint,
+			timed: boolean,
 			callId: number,
 			group: RepeatedCallGroup | undefined,
 			captureDroppedThrow: boolean,
@@ -1632,14 +1727,15 @@ export const createExecutionRecorder = (
 			this.ended = false;
 			this.suspended = false;
 			this.startedAtNs = startedAtNs;
+			this.timed = timed;
 			this.callId = callId;
 			this.recording = recording;
 			this.plan = plan;
 			this.args = args;
 			this.omitCallValues = omitCallValues;
 			this.parentCallId = parentCallId;
-			this.parentStore = parentStore;
 			this.activeStore = activeStore;
+			this.parentStore = parentStore;
 			this.group = group;
 			this.captureDroppedThrow = captureDroppedThrow;
 		}
@@ -1669,6 +1765,7 @@ export const createExecutionRecorder = (
 						this.parentCallId,
 						this.startedAtNs,
 						error,
+						this.timed,
 						this.recording.captureValues ? undefined : ARGS_OMITTED,
 					);
 				} else if (this.mode === 'dropped' && this.captureDroppedThrow && this.plan) {
@@ -1679,6 +1776,7 @@ export const createExecutionRecorder = (
 						this.parentCallId,
 						this.startedAtNs,
 						error,
+						this.timed,
 						this.recording.captureValues ? undefined : ARGS_OMITTED,
 					);
 				}
@@ -1699,7 +1797,8 @@ export const createExecutionRecorder = (
 							this.group,
 							this.parentCallId,
 							this.startedAtNs,
-							process.hrtime.bigint(),
+							this.timed ? readCallClock() : 0n,
+							this.timed,
 						);
 					} else if (this.mode === 'dropped') {
 						const droppedBefore = this.recording.journal?.dropped ?? 0;
@@ -1779,27 +1878,37 @@ export const createExecutionRecorder = (
 
 	const writeCapturedExit = (frame: CallFrame, value: unknown) => {
 		if (!frame.recording.journal) return;
-		const endedAtNs = process.hrtime.bigint();
+		const endedAtNs = frame.timed ? readCallClock() : undefined;
 		const returnValue = exitPayload(frame.recording, frame.omitCallValues, value);
-		frame.recording.journal.finishCall(
-			KIND_EXIT,
-			frame.callId,
-			endedAtNs - frame.recording.startedAtNs,
-			endedAtNs - frame.startedAtNs,
-			returnValue,
-		);
+		if (endedAtNs !== undefined) {
+			frame.recording.journal.finishCall(
+				KIND_EXIT,
+				frame.callId,
+				endedAtNs - frame.recording.startedAtNs,
+				endedAtNs - frame.startedAtNs,
+				returnValue,
+			);
+		} else {
+			frame.recording.journal.finishCall(
+				KIND_EXIT,
+				frame.callId,
+				TIMING_UNAVAILABLE,
+				TIMING_UNAVAILABLE,
+				returnValue,
+			);
+		}
 		stats.functionCallsCaptured++;
 	};
 
 	const writeCapturedThrow = (frame: CallFrame, error: unknown) => {
 		if (!frame.recording.journal) return;
-		const endedAtNs = process.hrtime.bigint();
+		const endedAtNs = readCallClock();
 		const capturedError = serializedError(frame.recording, error, frame.callId);
 		frame.recording.journal.finishCall(
 			KIND_THROW,
 			frame.callId,
 			endedAtNs - frame.recording.startedAtNs,
-			endedAtNs - frame.startedAtNs,
+			frame.timed ? endedAtNs - frame.startedAtNs : TIMING_UNAVAILABLE,
 			capturedError.value,
 		);
 		stats.functionCallsCaptured++;
@@ -1815,24 +1924,29 @@ export const createExecutionRecorder = (
 		omitCallValues: boolean,
 		parentCallId: number | undefined,
 		startedAtNs: bigint,
+		timed: boolean,
 		group: RepeatedCallGroup,
 		captureDroppedThrow: boolean,
 	): CallFrame => {
+		const activeStore = callerStore(parentStore, plan.functionId);
+
 		const frame = new CallFrame(
 			mode,
 			recording,
 			parentStore,
-			parentStore,
+			activeStore,
 			plan,
 			args,
 			omitCallValues,
 			parentCallId,
 			startedAtNs,
+			timed,
 			0,
 			group,
 			captureDroppedThrow,
 		);
-		enterStore(frame, parentStore);
+
+		enterStore(frame, activeStore);
 		return frame;
 	};
 
@@ -1860,6 +1974,7 @@ export const createExecutionRecorder = (
 				false,
 				undefined,
 				0n,
+				true,
 				0,
 				undefined,
 				false,
@@ -1883,6 +1998,7 @@ export const createExecutionRecorder = (
 				false,
 				undefined,
 				0n,
+				true,
 				0,
 				undefined,
 				false,
@@ -1901,7 +2017,10 @@ export const createExecutionRecorder = (
 			// Journal metadata must not prevent the application body from running.
 		}
 
-		const startedAtNs = process.hrtime.bigint();
+		const timed = durationSamplingEnabled
+			? decideCallTiming(recording, plan, store.currentFunctionId)
+			: true;
+		const startedAtNs = timed ? readCallClock() : 0n;
 		const parentStore = store;
 		const retainedArgs = recording.captureValues ? args : EMPTY_ARGS;
 
@@ -1915,6 +2034,7 @@ export const createExecutionRecorder = (
 				omitCallValues,
 				parentCallId,
 				startedAtNs,
+				timed,
 				group,
 				false,
 			);
@@ -1931,6 +2051,7 @@ export const createExecutionRecorder = (
 				omitCallValues,
 				parentCallId,
 				startedAtNs,
+				timed,
 				group,
 				false,
 			);
@@ -1946,6 +2067,7 @@ export const createExecutionRecorder = (
 				omitCallValues,
 				parentCallId,
 				startedAtNs,
+				timed,
 				group,
 				true,
 			);
@@ -1961,13 +2083,14 @@ export const createExecutionRecorder = (
 				omitCallValues,
 				parentCallId,
 				startedAtNs,
+				timed,
 				group,
 				false,
 			);
 		}
 
 		const callId = ++recording.nextCallId;
-		const enterTimestampNs = process.hrtime.bigint() - recording.startedAtNs;
+		const enterTimestampNs = timed ? readCallClock() - recording.startedAtNs : TIMING_UNAVAILABLE;
 		const capturedArgs = enterPayload(recording, omitCallValues, args);
 		try {
 			journal.startCall(plan.runtimePlanId, callId, parentCallId, enterTimestampNs, capturedArgs);
@@ -1982,12 +2105,13 @@ export const createExecutionRecorder = (
 				omitCallValues,
 				parentCallId,
 				startedAtNs,
+				timed,
 				group,
 				false,
 			);
 		}
 
-		const callStore: ExecutionStore = { recording, currentCallId: callId };
+		const callStore = callerStore(store, plan.functionId, callId);
 		const captured = new CallFrame(
 			'captured',
 			recording,
@@ -1998,6 +2122,7 @@ export const createExecutionRecorder = (
 			omitCallValues,
 			parentCallId,
 			startedAtNs,
+			timed,
 			callId,
 			group,
 			false,
@@ -2097,6 +2222,9 @@ export const createExecutionRecorder = (
 		runPreparedFunction,
 		enterPreparedFunction,
 		trace,
+		close: () => {
+			durationSamples?.stop();
+		},
 		getStats: () => ({
 			...stats,
 			...memoryBudget.getStats(),

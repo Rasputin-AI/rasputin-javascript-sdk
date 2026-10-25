@@ -136,6 +136,7 @@ const withExecution = (
 			close: async () => {
 				uninstallHandlers();
 				uninstallRuntime();
+				runtime.close();
 				manifestUpload.disconnect();
 				const startedAt = Date.now();
 				await policy?.close();

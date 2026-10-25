@@ -35,7 +35,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('enabled false stays a no-op', () => {
-		const execution = createExecutionRecorder({ enabled: false, mode: 'adaptive' });
+		const execution = createExecutionRecorder({ enabled: false, adaptive: { enabled: true } });
 		const boom = execution.trace('src/jobs.ts:boom', () => {
 			throw new Error('off');
 		});
@@ -44,7 +44,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('adaptive without a coordinator records calls and timings without values', () => {
-		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
 		const inner = execution.trace('src/jobs.ts:inner', (payload: { n: number }) => payload.n + 1);
 		const outer = execution.trace('src/jobs.ts:outer', (payload: { n: number }) => {
 			inner(payload);
@@ -81,8 +81,7 @@ describe('adaptive execution recording', () => {
 	test('a qualifying error activates later matching executions in this process', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
-			mode: 'adaptive',
-			adaptive: { fullCaptureDurationMs: 60_000 },
+			adaptive: { enabled: true, fullCaptureDurationMs: 60_000 },
 		});
 		const boom = execution.trace('src/jobs.ts:boom', (id: string) => {
 			throw new Error(`boom:${id}`);
@@ -105,7 +104,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('in-flight executions keep the policy frozen at createScope', () => {
-		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
 		const first = execution.createScope({ kind: 'job', name: 'sync' });
 		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
 			throw new Error(id);
@@ -132,7 +131,7 @@ describe('adaptive execution recording', () => {
 	test('an activation after createScope cannot flip an execution before its first call', () => {
 		const live = new Map<string, number>();
 		const execution = createExecutionRecorder(
-			{ enabled: true, mode: 'adaptive' },
+			{ enabled: true, adaptive: { enabled: true } },
 			{ policySnapshot: () => live, nowMs: () => 1_000 },
 		);
 		const scope = execution.createScope({ kind: 'job', name: 'sync' });
@@ -153,7 +152,7 @@ describe('adaptive execution recording', () => {
 	test('late route merge can select full only from the start-time snapshot', () => {
 		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
 		const execution = createExecutionRecorder(
-			{ enabled: true, mode: 'adaptive' },
+			{ enabled: true, adaptive: { enabled: true } },
 			{ policySnapshot: () => live, nowMs: () => 1_000 },
 		);
 		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
@@ -176,7 +175,7 @@ describe('adaptive execution recording', () => {
 		let now = 1_000;
 		const live = new Map<string, number>([['http:GET:/orders/:id', 1_500]]);
 		const execution = createExecutionRecorder(
-			{ enabled: true, mode: 'adaptive' },
+			{ enabled: true, adaptive: { enabled: true } },
 			{ policySnapshot: () => live, nowMs: () => now },
 		);
 		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
@@ -198,7 +197,7 @@ describe('adaptive execution recording', () => {
 	test('a call before the route is known still applies the start-time snapshot on merge', () => {
 		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
 		const execution = createExecutionRecorder(
-			{ enabled: true, mode: 'adaptive' },
+			{ enabled: true, adaptive: { enabled: true } },
 			{ policySnapshot: () => live, nowMs: () => 1_000 },
 		);
 		const mw = execution.trace('src/http.ts:mw', () => 'ok');
@@ -223,7 +222,7 @@ describe('adaptive execution recording', () => {
 	test('mixed omitted and captured values are labeled selective', () => {
 		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
 		const execution = createExecutionRecorder(
-			{ enabled: true, mode: 'adaptive' },
+			{ enabled: true, adaptive: { enabled: true } },
 			{ policySnapshot: () => live, nowMs: () => 1_000 },
 		);
 		const mw = execution.trace('src/http.ts:mw', () => 'ok');
@@ -248,7 +247,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('caught instrumented throws do not activate', () => {
-		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
 		const inner = execution.trace('src/jobs.ts:inner', () => {
 			throw new Error('handled');
 		});
@@ -275,7 +274,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('HTTP 4xx does not activate', () => {
-		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
 		const scope = execution.createScope({
 			kind: 'http',
 			request: { method: 'POST', route: '/login' },
@@ -288,7 +287,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('incomplete HTTP identity does not activate a method-only key', () => {
-		const execution = createExecutionRecorder({ enabled: true, mode: 'adaptive' });
+		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
 		const fail = execution.trace('src/http.ts:fail', () => {
 			throw new Error('no-route');
 		});
@@ -303,8 +302,7 @@ describe('adaptive execution recording', () => {
 	test('runFailed finish activates without observeError', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
-			mode: 'adaptive',
-			adaptive: { fullCaptureDurationMs: 60_000 },
+			adaptive: { enabled: true, fullCaptureDurationMs: 60_000 },
 		});
 		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
 			throw new Error(id);
@@ -331,7 +329,7 @@ describe('adaptive execution recording', () => {
 		const snapshot: AdaptivePolicySnapshot = new Map();
 		const live = snapshot as Map<string, number>;
 		const execution = createExecutionRecorder(
-			{ enabled: true, mode: 'adaptive', adaptive: { fullCaptureDurationMs: 1_000 } },
+			{ enabled: true, adaptive: { enabled: true, fullCaptureDurationMs: 1_000 } },
 			{
 				nowMs: () => now,
 				policySnapshot: () => live,

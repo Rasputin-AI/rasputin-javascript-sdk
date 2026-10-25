@@ -35,10 +35,7 @@ describe('Elysia execution catalog', () => {
 		}
 	});
 
-	const init = (
-		fetch: TestFetch,
-		executionRecorder: ExecutionRecorderOptions = { mode: 'full' },
-	) => {
+	const init = (fetch: TestFetch, executionRecorder: ExecutionRecorderOptions = {}) => {
 		const created = RasputinInit(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
@@ -80,7 +77,7 @@ describe('Elysia execution catalog', () => {
 
 	test('sessions: false does not POST catalog sync', async () => {
 		const { fetch, received } = recordingFetch();
-		const { client, plugin } = init(fetch, { mode: 'full', sessions: false });
+		const { client, plugin } = init(fetch, { sessions: false });
 		const app = new Elysia().use(plugin).get('/orders/:id', () => ({ ok: true }));
 		expect((await app.handle(new Request('http://localhost/orders/1'))).status).toBe(200);
 		await client.flush(5_000);

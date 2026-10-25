@@ -13,7 +13,6 @@ import type {
 	SourcePosition,
 } from '@rasputin-ai/core';
 import type { EncodedFunctionPlan } from '@rasputin-ai/recorder';
-import type { ExecutionRecorderMode } from './adaptive-recording-options';
 import type { PreparedFunctionPlan } from './function-plan';
 
 /** A file glob (`src/logger/**`) or a regular expression matched against a function id. */
@@ -26,18 +25,27 @@ export type ExecutionSourceExclusion = string | RegExp;
 export type ExecutionRecorderOptions = {
 	/** Turn runtime recording off. RasputinInit leaves this on unless you set `false`. */
 	enabled?: boolean;
-	/**
-	 * `full` captures arguments and return values (the default).
-	 * `adaptive` records calls and timings without values until a qualifying
-	 * error activates full capture for matching executions.
-	 */
-	mode?: ExecutionRecorderMode;
 	adaptive?: {
+		/**
+		 * Record calls and timings without values until a qualifying error
+		 * activates full capture for matching executions. Default: false,
+		 * which captures arguments and returns from the start.
+		 */
+		enabled?: boolean;
 		/**
 		 * How long matching executions keep capturing values after the first
 		 * qualifying error. Default: 24 hours. Clamped to 1 second–7 days.
 		 */
 		fullCaptureDurationMs?: number;
+		/**
+		 * Inactive adaptive only. Default false: every eligible invocation is
+		 * timed. True turns on progressive duration sampling per function,
+		 * direct caller, and execution type, with counters reset each hour.
+		 * Invalid values are treated as false. Full capture and selected
+		 * sessions or activations ignore this and stay fully timed. Sampling
+		 * never drops calls, exceptions, or retained history.
+		 */
+		dynamicDurationSampling?: boolean;
 	};
 	/** How many call events one request or job may keep. Older events are dropped first. Default: 500. */
 	maxEventsPerExecution?: number;
@@ -98,6 +106,7 @@ export type ExecutionEvent = RuntimeExecutionEvent;
 /**
  * Snapshot of the request or job that failed: which functions ran, with what
  * arguments and return values. Attached to the error automatically.
+ * Version 4 may omit timings for inactive-adaptive calls that were not sampled.
  */
 export type ExecutionState = RuntimeExecutionState;
 
@@ -274,4 +283,5 @@ export type ExecutionRuntime = {
 		args: ArrayLike<unknown>,
 		omitValues?: boolean,
 	) => PreparedCallHandle;
+	close: () => void;
 };

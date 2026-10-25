@@ -569,7 +569,7 @@ describe('execution recording sync', () => {
 		await coordinator.flush(1_000);
 		const uploads: SessionRecordingPayload[] = [];
 		const runtime = createExecutionRecorder(
-			{ enabled: true, mode: 'adaptive' },
+			{ enabled: true, adaptive: { enabled: true } },
 			{
 				nowMs: () => Date.now(),
 				sessionCaptureSnapshot: coordinator.peekSessions,

@@ -3,8 +3,7 @@
  * journal keeps fixed fields in typed arrays and materializes public events only when error state is
  * requested. Pooled storage is bounded and drops every application-value reference before reuse.
  */
-import type { RuntimeFunctionDefinition } from '@rasputin-ai/core';
-import type { ExecutionEvent } from './execution-recorder-types';
+import type { RuntimeExecutionEvent, RuntimeFunctionDefinition } from '@rasputin-ai/core';
 import type { PreparedFunctionPlan } from './function-plan';
 
 const KIND_ENTER = 1;
@@ -17,6 +16,7 @@ export const ARGS_OMITTED = Symbol('rasputin.argsOmitted');
 
 const NO_PARENT = 0xffffffff;
 const NO_SUPPRESSION = 0xffffffff;
+export const TIMING_UNAVAILABLE = -1n;
 
 const MAX_POOLED_JOURNALS = 8;
 const MAX_POOLED_JOURNAL_CAPACITY = 4_096;
@@ -33,7 +33,10 @@ export type CompactSuppression = {
 	count: number;
 	firstTimestampNs: bigint;
 	lastTimestampNs: bigint;
-	totalDurationNs: bigint;
+	sampledDurationNs: bigint;
+	sampledDurationCount: number;
+	firstTimed: boolean;
+	lastTimed: boolean;
 	functionId: string;
 	runtimePlanId: number;
 	parentCallId?: number;
@@ -42,7 +45,7 @@ export type CompactSuppression = {
 };
 
 type MaterializedJournal = {
-	events: ExecutionEvent[];
+	events: RuntimeExecutionEvent[];
 	functions: RuntimeFunctionDefinition[];
 };
 
@@ -53,6 +56,9 @@ const roundedMilliseconds = (nanoseconds: bigint) =>
 	Math.round((Number(nanoseconds) / 1_000_000) * 10_000) / 10_000;
 
 const relativeMs = (relativeNs: bigint) => Number(relativeNs) / 1_000_000;
+
+const measuredRelativeMs = (relativeNs: bigint) =>
+	relativeNs === TIMING_UNAVAILABLE ? undefined : relativeMs(relativeNs);
 
 export const sanitizeJournalCapacity = (value: number | undefined) => {
 	const requested = value ?? DEFAULT_MAX_EVENTS_PER_EXECUTION;
@@ -240,7 +246,7 @@ export class ExecutionJournal {
 		plansByRuntimeId: Array<PreparedFunctionPlan | undefined>,
 		executionStartedAtNs: bigint,
 	): MaterializedJournal {
-		const events: ExecutionEvent[] = [];
+		const events: RuntimeExecutionEvent[] = [];
 		const referencedFunctionIds = new Set<string>();
 
 		for (let index = 0; index < this.length; index++) {
@@ -285,18 +291,19 @@ export class ExecutionJournal {
 		index: number,
 		plansByRuntimeId: Array<PreparedFunctionPlan | undefined>,
 		executionStartedAtNs: bigint,
-	): ExecutionEvent | undefined {
+	): RuntimeExecutionEvent | undefined {
 		const kind = this.kind[index];
 		if (kind === KIND_ENTER) {
 			const functionId = plansByRuntimeId[this.planId[index] ?? 0]?.functionId;
 			if (!functionId) return undefined;
 			const parentCallId = this.parentCallId[index] ?? NO_PARENT;
 			const payload = this.payloads[index];
+			const timestampMs = measuredRelativeMs(this.timestampNs[index] ?? TIMING_UNAVAILABLE);
 			return {
 				type: 'function_enter',
 				callId: this.callId[index] ?? 0,
 				functionId,
-				timestampMs: relativeMs(this.timestampNs[index] ?? 0n),
+				...(timestampMs === undefined ? {} : { timestampMs }),
 				...(payload === ARGS_OMITTED
 					? { argsOmitted: true as const }
 					: { args: Array.isArray(payload) ? payload : [] }),
@@ -305,33 +312,47 @@ export class ExecutionJournal {
 		}
 		if (kind === KIND_EXIT) {
 			const payload = this.payloads[index];
+			const timestampMs = measuredRelativeMs(this.timestampNs[index] ?? TIMING_UNAVAILABLE);
+			const durationMs = measuredRelativeMs(this.durationNs[index] ?? TIMING_UNAVAILABLE);
 			return {
 				type: 'function_exit',
 				callId: this.callId[index] ?? 0,
-				timestampMs: relativeMs(this.timestampNs[index] ?? 0n),
-				durationMs: relativeMs(this.durationNs[index] ?? 0n),
+				...(timestampMs === undefined ? {} : { timestampMs }),
+				...(durationMs === undefined ? {} : { durationMs }),
 				...(payload === ARGS_OMITTED ? {} : { returnValue: payload }),
 			};
 		}
 		if (kind === KIND_THROW) {
+			const timestampMs = measuredRelativeMs(this.timestampNs[index] ?? TIMING_UNAVAILABLE);
+			const durationMs = measuredRelativeMs(this.durationNs[index] ?? TIMING_UNAVAILABLE);
 			return {
 				type: 'function_throw',
 				callId: this.callId[index] ?? 0,
-				timestampMs: relativeMs(this.timestampNs[index] ?? 0n),
-				durationMs: relativeMs(this.durationNs[index] ?? 0n),
+				...(timestampMs === undefined ? {} : { timestampMs }),
+				...(durationMs === undefined ? {} : { durationMs }),
 				error: this.payloads[index],
 			};
 		}
 		if (kind === KIND_SUPPRESSED) {
 			const group = this.suppressions[this.suppressionIndex[index] ?? 0];
 			if (!group) return undefined;
+			const sampledDurationCount = group.sampledDurationCount;
+			const allTimed = sampledDurationCount === group.count && group.count > 0;
 			return {
 				type: 'function_calls_suppressed',
 				functionId: group.functionId,
-				timestampMs: elapsedMs(executionStartedAtNs, group.firstTimestampNs),
-				lastTimestampMs: elapsedMs(executionStartedAtNs, group.lastTimestampNs),
 				suppressedCallCount: group.count,
-				totalDurationMs: roundedMilliseconds(group.totalDurationNs),
+				sampledDurationCount,
+				...(group.firstTimed
+					? { timestampMs: elapsedMs(executionStartedAtNs, group.firstTimestampNs) }
+					: {}),
+				...(group.lastTimed
+					? { lastTimestampMs: elapsedMs(executionStartedAtNs, group.lastTimestampNs) }
+					: {}),
+				...(allTimed ? { totalDurationMs: roundedMilliseconds(group.sampledDurationNs) } : {}),
+				...(sampledDurationCount > 0
+					? { sampledDurationMs: roundedMilliseconds(group.sampledDurationNs) }
+					: {}),
 				...(group.parentCallId === undefined ? {} : { parentCallId: group.parentCallId }),
 			};
 		}

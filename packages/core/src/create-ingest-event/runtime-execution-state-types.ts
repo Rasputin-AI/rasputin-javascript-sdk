@@ -49,8 +49,11 @@ export type RuntimeFunctionEnterEvent = {
 	functionId: string;
 	/** `callId` of the function that called this one, when it is also recorded. */
 	parentCallId?: number;
-	/** Milliseconds from the start of this request or job. */
-	timestampMs: number;
+	/**
+	 * Milliseconds from the start of this request or job.
+	 * Omitted when this call was not timed.
+	 */
+	timestampMs?: number;
 	/** Arguments as captured (redacted and size-limited). Absent when not retained. */
 	args?: unknown[];
 	/** True when arguments were not retained. Distinct from `args: []` (called with none). */
@@ -69,8 +72,8 @@ export type RuntimeFunctionExitEvent = {
 	type: 'function_exit';
 	/** Matches the earlier `function_enter` for this call. */
 	callId: number;
-	/** Milliseconds from the start of this request or job. */
-	timestampMs: number;
+	/** Milliseconds from the start of this request or job. Omitted when this call was not timed. */
+	timestampMs?: number;
 	/** How long this call ran, in milliseconds. Omitted when not measured. */
 	durationMs?: number;
 	/** Return value as captured (redacted and size-limited). */
@@ -96,8 +99,8 @@ export type RuntimeFunctionThrowEvent = {
 	type: 'function_throw';
 	/** Matches the earlier `function_enter` for this call. */
 	callId: number;
-	/** Milliseconds from the start of this request or job. */
-	timestampMs: number;
+	/** Milliseconds from the start of this request or job. Omitted when this call was not timed. */
+	timestampMs?: number;
 	/** How long this call ran before it threw, in milliseconds. Omitted when not measured. */
 	durationMs?: number;
 	/** The thrown value, captured the same way as other values. */
@@ -114,13 +117,21 @@ export type RuntimeFunctionCallsSuppressedEvent = {
 	type: 'function_calls_suppressed';
 	functionId: string;
 	parentCallId?: number;
-	/** When the first extra call happened, in milliseconds from execution start. */
-	timestampMs: number;
-	/** When the most recent extra call finished. Omitted when not measured. */
+	/** When the first timed extra call happened. Omitted when none of these calls were timed. */
+	timestampMs?: number;
+	/** When the most recent timed extra call finished. Omitted when not measured. */
 	lastTimestampMs?: number;
 	/** How many extra successful calls this row stands in for. */
 	suppressedCallCount: number;
-	/** Combined run time of those extra calls, in milliseconds. Omitted when not measured. */
+	/**
+	 * How many of those calls had a measured duration.
+	 * Equal to `suppressedCallCount` when the group is fully timed.
+	 * Omitted when every suppressed call was timed, because `totalDurationMs` already says that.
+	 */
+	sampledDurationCount?: number;
+	/** Sum of the measured durations only. Never a stand-in for the whole group. */
+	sampledDurationMs?: number;
+	/** Combined run time of every extra call. Present only when each one was timed. */
 	totalDurationMs?: number;
 };
 
@@ -128,7 +139,8 @@ export type RuntimeFunctionCallsSuppressedEvent = {
 export type RuntimeAwaitedEvent = {
 	type: 'awaited';
 	callId: number;
-	timestampMs: number;
+	/** Omitted when this await was not timed. */
+	timestampMs?: number;
 	value?: unknown;
 	omitted?: true;
 };
@@ -138,7 +150,8 @@ export type RuntimeExpressionObservedEvent = {
 	type: 'expression_observed';
 	siteId: string | number;
 	callId?: number;
-	timestampMs: number;
+	/** Omitted when this observation was not timed. */
+	timestampMs?: number;
 	value: unknown;
 };
 
@@ -195,7 +208,11 @@ export type RuntimeCaptureProfile = {
 	 * `selective` means some helper calls omitted values to stay under the size budget.
 	 */
 	functionValues: 'full' | 'selective' | 'none';
-	/** Whether call timings were kept. */
+	/**
+	 * Whether retained calls have measured timings.
+	 * `full` means every retained call was timed, including sample-every-1.
+	 * `partial` or `none` means some or all durations were not measured and were omitted.
+	 */
 	timings: RuntimeCaptureCoverage;
 };
 
@@ -210,9 +227,16 @@ export type RuntimeHistoryLink = {
  * arguments and return values, up to the recorder's size and redaction limits.
  * Captured values are bounded JSON snapshots (special numbers are tagged), not
  * live JavaScript objects. Successful calls may be summarized.
+ * Call timestamps and durations are omitted when they were not measured.
  */
+
 export type RuntimeExecutionState = {
 	version: 4;
+	/**
+	 * Set when inactive adaptive left some retained call timings unmeasured.
+	 * Absent when every retained call was timed.
+	 */
+	durationSampling?: { policy: 'progressive' };
 	/** How complete this snapshot is, and whether wrapping was automatic or manual. */
 	captureProfile: RuntimeCaptureProfile;
 	/** Id of this recording. Unique within the process. */
@@ -227,7 +251,7 @@ export type RuntimeExecutionState = {
 	execution: RuntimeExecutionMetadata;
 	/** Functions that appear in `events`, stored once each. */
 	functions: RuntimeFunctionDefinition[];
-	/** Call history in time order. */
+	/** Call history in recorded order. Missing timestamps are not zeros and are not sorted. */
 	events: RuntimeExecutionEvent[];
 	/** Present when the event cap or size limit dropped data. */
 	truncated?: {

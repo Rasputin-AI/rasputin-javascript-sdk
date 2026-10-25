@@ -1,4 +1,5 @@
 import {
+	type RuntimeCaptureProfile,
 	type RuntimeExecutionEvent,
 	type RuntimeExecutionState,
 	type RuntimeStateSizeTruncation,
@@ -12,11 +13,13 @@ const RUNTIME_STATE_ENCODED_BYTES = Symbol.for('rasputin.runtime_state_encoded_b
 
 const encodedBytes = (state: RuntimeExecutionState) => {
 	const bytes = Buffer.byteLength(JSON.stringify(state), 'utf8');
+
 	Object.defineProperty(state, RUNTIME_STATE_ENCODED_BYTES, {
 		value: bytes,
 		enumerable: false,
 		configurable: true,
 	});
+
 	return bytes;
 };
 
@@ -53,12 +56,14 @@ const settleFinalBytes = (state: RuntimeExecutionState): RuntimeExecutionState =
 	return state;
 };
 
-const dropEventValues = (events: RuntimeExecutionEvent[]) => {
+const dropEventValues = (
+	events: RuntimeExecutionEvent[],
+): { events: RuntimeExecutionEvent[]; dropped: number } => {
 	let dropped = 0;
 	const marker = () => rasputinUnavailable(VALUE_OMITTED_REASON);
-	const bounded = events.map((event): RuntimeExecutionEvent => {
+	const bounded = events.map((event) => {
 		if (event.type === 'function_enter') {
-			if (event.args === undefined) return { ...event };
+			if (event.args === undefined) return event;
 			dropped += event.args.length;
 			return { ...event, args: event.args.map(marker) };
 		}
@@ -70,7 +75,7 @@ const dropEventValues = (events: RuntimeExecutionEvent[]) => {
 			dropped++;
 			return { ...event, error: marker() };
 		}
-		return { ...event };
+		return event;
 	});
 	return { events: bounded, dropped };
 };
@@ -120,9 +125,10 @@ const minimalState = (
 			startedAt: truncateUtf8(state.startedAt, 128) ?? '',
 			durationMs: Number.isFinite(state.durationMs) ? state.durationMs : 0,
 			recorder: {
-				inlineWallTimeMs: Number.isFinite(state.recorder?.inlineWallTimeMs)
-					? state.recorder!.inlineWallTimeMs
-					: 0,
+				inlineWallTimeMs:
+					state.recorder && Number.isFinite(state.recorder.inlineWallTimeMs)
+						? state.recorder.inlineWallTimeMs
+						: 0,
 			},
 			execution,
 			functions: [],
@@ -150,21 +156,18 @@ export const enforceRuntimeStateSizeBudget = (
 	const size = sizeMetadata(originalBytes);
 	let state = input;
 
+	const captureProfile: RuntimeCaptureProfile = {
+		...state.captureProfile,
+		functionValues: state.captureProfile.functionValues === 'none' ? 'none' : 'selective',
+	};
+
 	const stripped = dropEventValues(state.events);
+
 	size.eventValuesDropped += stripped.dropped;
 	state = settleFinalBytes(
-		withSizeMetadata(
-			{
-				...state,
-				captureProfile: {
-					...state.captureProfile,
-					functionValues: state.captureProfile.functionValues === 'none' ? 'none' : 'selective',
-				},
-				events: stripped.events,
-			},
-			size,
-		),
+		withSizeMetadata({ ...state, captureProfile, events: stripped.events }, size),
 	);
+
 	if (encodedBytes(state) <= MAX_RUNTIME_STATE_BYTES) return state;
 
 	size.eventsDropped += state.events.length;

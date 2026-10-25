@@ -3,7 +3,6 @@ import {
 	resolveEndpointUrls,
 	type TransportFetch,
 } from '@rasputin-ai/core';
-import { sanitizeRecorderMode } from './adaptive-recording-options';
 import type { AdaptiveRecordingPolicy } from './adaptive-recording-policy';
 import { createExecutionRecorder } from './execution-recorder';
 import type { ExecutionRecorderOptions, ExecutionRuntime } from './execution-recorder-types';
@@ -24,7 +23,7 @@ export const bindAdaptiveRecorder = (input: {
 	scrubPII?: boolean;
 }): { runtime: ExecutionRuntime; policy?: AdaptiveRecordingPolicy } => {
 	const options = input.executionRecorder;
-	const mode = sanitizeRecorderMode(options?.mode);
+	const adaptiveEnabled = options?.adaptive?.enabled === true;
 
 	const activation = resolveClientActivation({
 		enabled: input.enabled,
@@ -47,7 +46,7 @@ export const bindAdaptiveRecorder = (input: {
 					release: activation.release,
 					recorderOptions: options,
 					scrubPII: input.scrubPII,
-					mode,
+					mode: adaptiveEnabled ? 'adaptive' : 'full',
 					fetch: input.fetch,
 				})
 			: undefined;
@@ -57,7 +56,7 @@ export const bindAdaptiveRecorder = (input: {
 		coordinator
 			? {
 					policySnapshot: coordinator.peek,
-					onQualifyingFailure: mode === 'adaptive' ? coordinator.activate : undefined,
+					onQualifyingFailure: adaptiveEnabled ? coordinator.activate : undefined,
 					getStats: coordinator.getStats,
 					sessionCaptureSnapshot: coordinator.peekSessions,
 					consumeSession: coordinator.consumeSession,
