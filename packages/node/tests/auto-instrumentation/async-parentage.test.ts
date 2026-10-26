@@ -72,7 +72,10 @@ async function parent() {
 }
 `;
 		const parent = load<() => Promise<never>>(source, 'parentage-siblings.ts', 'parent');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxCapturedCallsPerFunction: 8,
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -112,6 +115,7 @@ async function parent() {
 		const parent = load<() => Promise<never>>(source, 'parentage-excluded.ts', 'parent');
 		const execution = createExecutionRecorder({
 			enabled: true,
+			maxCapturedCallsPerFunction: 8,
 			excludeSources: [/excludedAsync/],
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -149,7 +153,10 @@ async function parent() {
 }
 `;
 		const parent = load<() => Promise<never>>(source, 'parentage-fanout.ts', 'parent');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxCapturedCallsPerFunction: 8,
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const overlapping = async (label: string) => {
 			try {
@@ -222,7 +229,10 @@ async function parentFinally() {
 			parentBareReject: () => Promise<never>;
 			parentFinally: () => Promise<never>;
 		}>(source, 'parentage-rejected-await.ts', '{ parentCatch, parentBareReject, parentFinally }');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxCapturedCallsPerFunction: 8,
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const check = async (fn: () => Promise<never>, siblingArgs: string[]) => {
 			let thrown: unknown;
@@ -262,7 +272,10 @@ async function walk(n) {
 }
 `;
 		const walk = load<(n: number) => Promise<never>>(source, 'parentage-recursion.ts', 'walk');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxCapturedCallsPerFunction: 8,
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -304,7 +317,10 @@ async function parent() {
 }
 `;
 		const parent = load<() => Promise<never>>(source, 'parentage-finally-await.ts', 'parent');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxCapturedCallsPerFunction: 8,
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -337,7 +353,10 @@ async function parent(read) {
 			'parentage-user-als.ts',
 			'parent',
 		);
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxCapturedCallsPerFunction: 8,
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			const run = (label: string) =>

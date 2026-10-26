@@ -188,7 +188,10 @@ export const runDifferentialProgram = async (
 	}
 
 	resetAutomaticExecutionRuntime();
-	const execution = createExecutionRecorder({ enabled: true });
+	const execution = createExecutionRecorder({
+		enabled: true,
+		maxCapturedCallsPerFunction: 8,
+	});
 	const uninstall = installAutomaticExecutionRuntime(execution);
 	try {
 		const marker = new Error(`diff:${program.id}`);
