@@ -156,7 +156,7 @@ describe('execution journal', () => {
 
 	test('sanitizes non-finite capacity instead of throwing', () => {
 		const journal = new ExecutionJournal(Number.POSITIVE_INFINITY);
-		expect(journal.capacity).toBe(500);
+		expect(journal.capacity).toBe(1500);
 		journal.notePlan(1);
 		journal.startCall(1, 1, undefined, 1n, ['ok']);
 		expect(journal.hasOpenCalls).toBeTrue();

@@ -136,6 +136,7 @@ type ExecutionStore = {
 };
 
 const DEFAULT_MAX_ACTIVE_MEMORY_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_CAPTURED_CALLS_PER_FUNCTION = 1;
 const DEFAULT_MAX_EXECUTION_HOLD_MS = 60_000;
 const DEFAULT_MAX_RETAINED_ERROR_RECORDINGS = 32;
 const EMPTY_ARGS: ArrayLike<unknown> = [];
@@ -399,7 +400,7 @@ export const createExecutionRecorder = (
 	const maxEventsPerExecution = sanitizeJournalCapacity(options.maxEventsPerExecution);
 	const maxCapturedCallsPerFunction = Math.max(
 		1,
-		Math.floor(options.maxCapturedCallsPerFunction ?? 3),
+		Math.floor(options.maxCapturedCallsPerFunction ?? DEFAULT_MAX_CAPTURED_CALLS_PER_FUNCTION),
 	);
 	const maxActiveMemoryBytes = Math.max(
 		0,

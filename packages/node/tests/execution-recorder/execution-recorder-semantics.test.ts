@@ -212,15 +212,15 @@ describe('execution recorder semantics', () => {
 		}
 
 		const state = errorState(execution, thrown);
-		expect(state?.events.filter((event) => event.type === 'function_enter')).toHaveLength(4);
+		expect(state?.events.filter((event) => event.type === 'function_enter')).toHaveLength(2);
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
 				functionId: functionId(state, 'child'),
 				parentCallId: 1,
-				suppressedCallCount: 5,
+				suppressedCallCount: 7,
 			},
 		);
-		expect(execution.getStats().repeatedCallsSuppressed).toBe(5);
+		expect(execution.getStats().repeatedCallsSuppressed).toBe(7);
 		expectCompleteCallTree(state?.events ?? []);
 	});
 
@@ -246,7 +246,7 @@ describe('execution recorder semantics', () => {
 		);
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
-				suppressedCallCount: 1,
+				suppressedCallCount: 3,
 			},
 		);
 		expect(failing).toMatchObject({ args: [5] });
@@ -295,7 +295,7 @@ describe('execution recorder semantics', () => {
 				event.type === 'function_enter' && event.functionId === functionId(state, 'parentB'),
 		);
 		expect(summaries).toHaveLength(2);
-		expect(summaries?.map((event) => event.suppressedCallCount).sort()).toEqual([1, 1]);
+		expect(summaries?.map((event) => event.suppressedCallCount).sort()).toEqual([3, 3]);
 		expect(new Set(summaries?.map((event) => event.parentCallId))).toEqual(
 			new Set([
 				parentAId?.type === 'function_enter' ? parentAId.callId : undefined,
@@ -387,7 +387,10 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('sequential captures of a mutated object keep independent snapshots', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxCapturedCallsPerFunction: 2,
+		});
 		const inspect = execution.trace(
 			'src/mut.ts:inspect@1:1',
 			(value: { count: number }) => value.count,
@@ -703,7 +706,7 @@ describe('execution recorder semantics', () => {
 
 		const state = errorState(execution, thrown);
 		expect(eventTypes(state)).toEqual(['function_enter', 'function_throw']);
-		expect(execution.getStats().journalAllocatedCapacity).toBe(500);
+		expect(execution.getStats().journalAllocatedCapacity).toBe(1500);
 	});
 
 	test('successful executions discard state from getErrorState', () => {

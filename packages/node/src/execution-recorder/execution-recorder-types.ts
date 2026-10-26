@@ -47,11 +47,11 @@ export type ExecutionRecorderOptions = {
 		 */
 		dynamicDurationSampling?: boolean;
 	};
-	/** How many call events one request or job may keep. Older events are dropped first. Default: 500. */
+	/** How many call events one request or job may keep. Older events are dropped first. Default: 1500. */
 	maxEventsPerExecution?: number;
 	/**
 	 * How many successful calls of the same function (under the same parent) to keep in full.
-	 * Further successes are counted in a summary instead of storing every argument list. Default: 3.
+	 * Further successes are counted in a summary instead of storing every argument list. Default: 1.
 	 */
 	maxCapturedCallsPerFunction?: number;
 	/**

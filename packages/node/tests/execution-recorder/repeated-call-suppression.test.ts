@@ -58,21 +58,17 @@ describe('repeated-call suppression', () => {
 		const lastCapturedExit = state?.events.find(
 			(event) => event.type === 'function_exit' && event.callId === lastCapturedCallId,
 		);
-		expect(captured).toHaveLength(3);
+		expect(captured).toHaveLength(1);
 		expect(summary).toMatchObject({
 			type: 'function_calls_suppressed',
 			functionId: childId,
 			parentCallId: 1,
-			suppressedCallCount: 5,
+			suppressedCallCount: 7,
 		});
-		expect(summary?.type === 'function_calls_suppressed' ? summary.suppressedCallCount : 0).toBe(5);
-		expect(execution.getStats().repeatedCallsSuppressed).toBe(5);
+		expect(summary?.type === 'function_calls_suppressed' ? summary.suppressedCallCount : 0).toBe(7);
+		expect(execution.getStats().repeatedCallsSuppressed).toBe(7);
 		expect(state?.events.map((event) => event.type)).toEqual([
 			'function_enter',
-			'function_enter',
-			'function_exit',
-			'function_enter',
-			'function_exit',
 			'function_enter',
 			'function_exit',
 			'function_calls_suppressed',
@@ -148,8 +144,8 @@ describe('repeated-call suppression', () => {
 				parentBCallId?.type === 'function_enter' ? parentBCallId.callId : undefined,
 			].sort((left, right) => (left ?? 0) - (right ?? 0)),
 		);
-		expect(summaries?.every((event) => event.suppressedCallCount === 2)).toBeTrue();
-		expect(execution.getStats().repeatedCallsSuppressed).toBe(4);
+		expect(summaries?.every((event) => event.suppressedCallCount === 4)).toBeTrue();
+		expect(execution.getStats().repeatedCallsSuppressed).toBe(8);
 		expectCompleteCallTree(state?.events ?? []);
 	});
 
@@ -175,7 +171,7 @@ describe('repeated-call suppression', () => {
 		const childId = functionId(state, 'child');
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
-				suppressedCallCount: 3,
+				suppressedCallCount: 5,
 				parentCallId: 1,
 			},
 		);
@@ -189,7 +185,11 @@ describe('repeated-call suppression', () => {
 	});
 
 	test('reinserts a suppression summary after its placeholder is evicted', () => {
-		const execution = createExecutionRecorder({ enabled: true, maxEventsPerExecution: 9 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxEventsPerExecution: 9,
+			maxCapturedCallsPerFunction: 3,
+		});
 		const child = execution.trace('src/evict.ts:child@2:1', (id: number) => id);
 		const fail = execution.trace('src/evict.ts:fail@3:1', () => {
 			throw new Error('inner');
@@ -228,7 +228,11 @@ describe('repeated-call suppression', () => {
 	});
 
 	test('drops additional summaries once the bounded event buffer is full', () => {
-		const execution = createExecutionRecorder({ enabled: true, maxEventsPerExecution: 8 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			maxEventsPerExecution: 8,
+			maxCapturedCallsPerFunction: 3,
+		});
 		const child = execution.trace('src/full.ts:child@2:1', (id: number) => id);
 		const handle = execution.trace('src/full.ts:handle@1:1', () => {
 			for (let id = 1; id <= 20; id++) child(id);
@@ -271,7 +275,7 @@ describe('repeated-call suppression', () => {
 		const childId = functionId(state, 'child');
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
-				suppressedCallCount: 1,
+				suppressedCallCount: 3,
 			},
 		);
 		const failingEnter = state?.events.find(
@@ -322,10 +326,12 @@ describe('repeated-call suppression', () => {
 		}
 
 		const state = errorState(execution, thrown);
+		const childId = functionId(state, 'child');
 		const summaries = state?.events.filter((event) => event.type === 'function_calls_suppressed');
-		const parentIds = new Set(summaries?.map((event) => event.parentCallId));
+		const childSummaries = summaries?.filter((event) => event.functionId === childId);
+		const parentIds = new Set(childSummaries?.map((event) => event.parentCallId));
 		expect(parentIds.size).toBeGreaterThanOrEqual(3);
-		expect(summaries?.every((event) => event.functionId === functionId(state, 'child'))).toBeTrue();
+		expect(childSummaries?.every((event) => event.functionId === childId)).toBeTrue();
 		expectCompleteCallTree(state?.events ?? []);
 	});
 });

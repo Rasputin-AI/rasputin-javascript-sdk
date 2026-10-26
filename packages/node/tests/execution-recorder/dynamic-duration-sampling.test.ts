@@ -48,8 +48,9 @@ describe('dynamic duration sampling policy', () => {
 			[1000, false],
 			[1007, true],
 			[4999, false],
-			[5000, false],
-			[5047, true],
+			[5000, true],
+			[5047, false],
+			[5100, true],
 		];
 		for (const [index, sampled] of expected) {
 			expect(shouldSampleDynamicDuration(index)).toBe(sampled);

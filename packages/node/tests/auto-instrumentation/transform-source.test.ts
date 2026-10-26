@@ -231,7 +231,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 			type: 'function_calls_suppressed',
 			functionId: callback?.functionId,
 			parentCallId: 1,
-			suppressedCallCount: 998,
+			suppressedCallCount: 1000,
 		});
 		const parentExit = state?.events.find(
 			(event) => event.type === 'function_exit' && event.callId === 1,
@@ -240,7 +240,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 			type: 'function_exit',
 			returnValue: expect.arrayContaining([expect.objectContaining({ id: 0, balance_units: 2 })]),
 		});
-		expect(state?.events).toHaveLength(9);
+		expect(state?.events).toHaveLength(5);
 		expect(Buffer.byteLength(JSON.stringify(state), 'utf8')).toBeLessThan(30_000);
 	});
 

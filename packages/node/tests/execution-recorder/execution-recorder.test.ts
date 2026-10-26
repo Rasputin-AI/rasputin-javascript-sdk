@@ -206,19 +206,19 @@ describe('execution recorder', () => {
 		const capturedCalls = state?.events.filter(
 			(event) => event.type === 'function_enter' && event.functionId === transformItemId,
 		);
-		expect(capturedCalls).toHaveLength(3);
+		expect(capturedCalls).toHaveLength(1);
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
 				type: 'function_calls_suppressed',
 				functionId: transformItemId,
 				parentCallId: 1,
-				suppressedCallCount: 997,
+				suppressedCallCount: 999,
 				lastTimestampMs: expect.any(Number),
 				totalDurationMs: expect.any(Number),
 			},
 		);
-		expect(execution.getStats().repeatedCallsSuppressed).toBe(997);
-		expect(state?.events).toHaveLength(9);
+		expect(execution.getStats().repeatedCallsSuppressed).toBe(999);
+		expect(state?.events).toHaveLength(5);
 	});
 
 	test('counts a traced async throw after suppression as another successful Promise return', async () => {
@@ -241,7 +241,7 @@ describe('execution recorder', () => {
 		const state = errorState(execution, thrown);
 		const processItemId = functionId(state, 'processItem');
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
-			{ suppressedCallCount: 2 },
+			{ suppressedCallCount: 4 },
 		);
 		expect(
 			state?.events.some(

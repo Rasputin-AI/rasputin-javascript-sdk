@@ -69,7 +69,7 @@ const suppressedSampledDurationMs = (event: ExecutionState['events'][number] | u
 const productionTimestampsPresent = (state: ExecutionState) =>
 	state.events.filter(isBoundary).every(measuredTimestamp);
 
-const skippedCallClocks = (start: number, count: number, detailedLimit = 3) => {
+const skippedCallClocks = (start: number, count: number, detailedLimit = 1) => {
 	let clocks = 0;
 	for (let offset = 0; offset < count; offset++) {
 		if (shouldSampleDynamicDuration(start + offset)) continue;
@@ -103,7 +103,7 @@ describe('inactive-adaptive duration sampling', () => {
 		expect(state?.durationSampling).toBeUndefined();
 		expect(state?.captureProfile.timings).toBe('full');
 		expect(state && productionTimestampsPresent(state)).toBe(true);
-		expect(execution.getStats().repeatedCallsSuppressed).toBe(5);
+		expect(execution.getStats().repeatedCallsSuppressed).toBe(7);
 		expectCompleteCallTree(state?.events ?? []);
 	});
 
@@ -175,8 +175,8 @@ describe('inactive-adaptive duration sampling', () => {
 			(event: { sampledDurationCount?: number; suppressedCallCount?: number; type: string }) =>
 				event.type === 'function_calls_suppressed',
 		);
-		expect(summary?.suppressedCallCount).toBe(9);
-		expect(summary?.sampledDurationCount).toBe(8);
+		expect(summary?.suppressedCallCount).toBe(11);
+		expect(summary?.sampledDurationCount).toBe(10);
 		expect(summary?.totalDurationMs).toBeUndefined();
 		await client.close();
 	});
@@ -222,19 +222,19 @@ describe('inactive-adaptive duration sampling', () => {
 			repeatedChild(runtime, 32)(),
 		);
 		expect(execution.getStats().functionCallsObserved).toBe(33);
-		expect(execution.getStats().functionCallsCaptured).toBe(4);
-		expect(execution.getStats().repeatedCallsSuppressed).toBe(29);
+		expect(execution.getStats().functionCallsCaptured).toBe(2);
+		expect(execution.getStats().repeatedCallsSuppressed).toBe(31);
 		const childEnters = state?.events.filter(
 			(event) => event.type === 'function_enter' && event.functionId === functionId(state, 'child'),
 		);
 		const summary = state?.events.find((event) => event.type === 'function_calls_suppressed');
-		expect(childEnters).toHaveLength(3);
+		expect(childEnters).toHaveLength(1);
 		expect(childEnters?.every(measuredTimestamp)).toBe(true);
 		expect(summary).toMatchObject({
 			type: 'function_calls_suppressed',
 			parentCallId: 1,
-			suppressedCallCount: 29,
-			sampledDurationCount: 18,
+			suppressedCallCount: 31,
+			sampledDurationCount: 20,
 		});
 		if (summary?.type === 'function_calls_suppressed') {
 			expect(summary.totalDurationMs).toBeUndefined();
@@ -275,7 +275,7 @@ describe('inactive-adaptive duration sampling', () => {
 		const suppressed = captureThrown(sampled(), (runtime) => repeatedChild(runtime, 12, 12)());
 		expect(
 			suppressed.state?.events.find((event) => event.type === 'function_calls_suppressed'),
-		).toMatchObject({ suppressedCallCount: 8, sampledDurationCount: 8 });
+		).toMatchObject({ suppressedCallCount: 10, sampledDurationCount: 10 });
 		const suppressedThrow = suppressed.state?.events.find(
 			(event) => event.type === 'function_throw',
 		);
@@ -511,6 +511,7 @@ describe('inactive-adaptive duration sampling', () => {
 		const tight = createExecutionRecorder({
 			...sampled(),
 			maxEventsPerExecution: 8,
+			maxCapturedCallsPerFunction: 3,
 		});
 		const child = tight.trace('src/cap.ts:child@2:1', (id: number) => id);
 		const handle = tight.trace('src/cap.ts:handle@1:1', () => {
@@ -617,13 +618,11 @@ describe('inactive-adaptive duration sampling', () => {
 		const otherEnter = state?.events.find(
 			(event) => event.type === 'function_enter' && event.functionId === functionId(state, 'other'),
 		);
-		expect(sampledEnters).toHaveLength(3);
+		expect(sampledEnters).toHaveLength(1);
 		expect(measuredTimestamp(sampledEnters?.[0])).toBe(true);
-		expect(measuredTimestamp(sampledEnters?.[1])).toBe(true);
-		expect(measuredTimestamp(sampledEnters?.[2])).toBe(true);
 		expect(measuredTimestamp(otherEnter)).toBe(true);
 		const summary = state?.events.find((event) => event.type === 'function_calls_suppressed');
-		expect(summary).toMatchObject({ suppressedCallCount: 9, sampledDurationCount: 8 });
+		expect(summary).toMatchObject({ suppressedCallCount: 11, sampledDurationCount: 10 });
 	});
 
 	test('automatic instrumentation samples the same way as trace()', () => {
@@ -653,12 +652,12 @@ function parent() {
 		const childEnters = state?.events.filter(
 			(event) => event.type === 'function_enter' && event.functionId === functionId(state, 'child'),
 		);
-		expect(childEnters).toHaveLength(3);
+		expect(childEnters).toHaveLength(1);
 		expect(childEnters?.every(measuredTimestamp)).toBe(true);
 		expect(state?.events.find((event) => event.type === 'function_calls_suppressed')).toMatchObject(
 			{
-				suppressedCallCount: 9,
-				sampledDurationCount: 8,
+				suppressedCallCount: 11,
+				sampledDurationCount: 10,
 			},
 		);
 		expect(state?.durationSampling).toEqual({ policy: 'progressive' });

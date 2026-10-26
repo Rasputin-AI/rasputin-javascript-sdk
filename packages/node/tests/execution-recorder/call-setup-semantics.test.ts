@@ -156,7 +156,7 @@ async function parent() {
 		).toHaveLength(1);
 		expect(
 			stateA?.events.find((event) => event.type === 'function_calls_suppressed'),
-		).toMatchObject({ suppressedCallCount: 2 });
+		).toMatchObject({ suppressedCallCount: 4 });
 		expectCompleteCallTree(stateA?.events ?? []);
 		expectCompleteCallTree(stateB?.events ?? []);
 	});
