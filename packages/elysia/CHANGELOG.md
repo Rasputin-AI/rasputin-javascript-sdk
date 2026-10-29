@@ -1,5 +1,23 @@
 # @rasputin-ai/elysia
 
+## 0.12.0
+
+### Minor Changes
+
+- fc1f1ee: Replace `executionRecorder.mode` with `adaptive.enabled`. Set `adaptive.enabled: true` to record calls and timings without values until a qualifying error activates full capture. The default stays full-value capture.
+
+  Inactive adaptive can skip some call clocks with `adaptive.dynamicDurationSampling`. It defaults to `false`: enabling adaptive still times every eligible invocation. Set it to `true` to time each function more often at first, then less often as that function is called more from the same caller on the same execution type. Counters reset every hour. Invalid values are treated as `false`. Selected sessions and activations stay fully timed. Counts and call history are retained.
+
+  Unsampled calls omit `timestampMs` and `durationMs`. Incomplete snapshots stay at version 4 and include `durationSampling: { policy: "progressive" }`. Fully timed recordings omit that field. The first unexpected error includes the recorded call history, including untimed calls.
+
+  Node recorder defaults keep one detailed successful call per function under the same parent (`maxCapturedCallsPerFunction: 1`) and up to 1500 events per execution (`maxEventsPerExecution: 1500`). Further successful repeats are summarized. The browser recorder is unchanged.
+
+### Patch Changes
+
+- Updated dependencies [fc1f1ee]
+  - @rasputin-ai/core@0.12.0
+  - @rasputin-ai/node@0.12.0
+
 ## 0.11.4
 
 ### Patch Changes
