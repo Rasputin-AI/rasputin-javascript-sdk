@@ -573,15 +573,23 @@ export const createExecutionRecorder = (
 		!recording.captureValues &&
 		!recording.retainSuccess;
 
-	const callerStore = (
+	// A new store is only for a new call id. Sampling reads the caller from the
+	// store the call is already in, so repeated calls do not enter async context.
+	const callStoreFor = (
 		store: ExecutionStore,
 		functionId: string,
-		callId?: number,
-	): ExecutionStore => ({
-		...store,
-		currentFunctionId: functionId,
-		...(callId === undefined ? {} : { currentCallId: callId }),
-	});
+		callId: number,
+	): ExecutionStore => {
+		const next: ExecutionStore = { ...store, currentCallId: callId };
+		if (durationSamplingEnabled) next.currentFunctionId = functionId;
+		return next;
+	};
+
+	// trace() callbacks can await without a suspend handle. The caller id has to
+	// live on the async scope run() already opens, and only while sampling is on.
+	const samplingStore = (store: ExecutionStore, functionId: string): ExecutionStore => {
+		return durationSamplingEnabled ? { ...store, currentFunctionId: functionId } : store;
+	};
 
 	const decideCallTiming = (
 		recording: ActiveExecution,
@@ -1535,7 +1543,7 @@ export const createExecutionRecorder = (
 			const startedAtNs = timed ? readCallClock() : 0n;
 			try {
 				const result = runStore(
-					callerStore(store, plan.functionId),
+					samplingStore(store, plan.functionId),
 					function __rasputinHandleRun__() {
 						return callback();
 					},
@@ -1563,7 +1571,7 @@ export const createExecutionRecorder = (
 		const startedAtNs = timed ? readCallClock() : 0n;
 		if (!journal) {
 			memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes);
-			return runStore(callerStore(store, plan.functionId), function __rasputinHandleRun__() {
+			return runStore(samplingStore(store, plan.functionId), function __rasputinHandleRun__() {
 				return observeRecordedCallback(
 					recording,
 					recorderStartedAtNs,
@@ -1583,7 +1591,7 @@ export const createExecutionRecorder = (
 				countDroppedEvents(recording, droppedBefore);
 				settleInFlight(recording);
 			};
-			return runStore(callerStore(store, plan.functionId), function __rasputinHandleRun__() {
+			return runStore(samplingStore(store, plan.functionId), function __rasputinHandleRun__() {
 				return observeRecordedCallback(
 					recording,
 					recorderStartedAtNs,
@@ -1598,7 +1606,7 @@ export const createExecutionRecorder = (
 		}
 
 		if (!memoryBudget.reserveCall(recording.memory, plan.estimatedCallBytes)) {
-			return runStore(callerStore(store, plan.functionId), function __rasputinHandleRun__() {
+			return runStore(samplingStore(store, plan.functionId), function __rasputinHandleRun__() {
 				return observeRecordedCallback(
 					recording,
 					recorderStartedAtNs,
@@ -1618,7 +1626,7 @@ export const createExecutionRecorder = (
 			journal.startCall(plan.runtimePlanId, callId, parentCallId, enterTimestampNs, capturedArgs);
 		} catch {
 			journal.dropCall();
-			return runStore(callerStore(store, plan.functionId), function __rasputinHandleRun__() {
+			return runStore(samplingStore(store, plan.functionId), function __rasputinHandleRun__() {
 				return observeRecordedCallback(
 					recording,
 					recorderStartedAtNs,
@@ -1630,7 +1638,7 @@ export const createExecutionRecorder = (
 				);
 			});
 		}
-		const callStore = callerStore(store, plan.functionId, callId);
+		const callStore = callStoreFor(store, plan.functionId, callId);
 
 		return runStore(callStore, function __rasputinHandleRun__() {
 			return observeRecordedCallback(
@@ -1706,6 +1714,8 @@ export const createExecutionRecorder = (
 		declare activeStore: ExecutionStore;
 		declare group: RepeatedCallGroup | undefined;
 		declare captureDroppedThrow: boolean;
+		declare callerClaimed: boolean;
+		declare previousFunctionId: string | undefined;
 
 		constructor(
 			mode: CallMode,
@@ -1739,6 +1749,28 @@ export const createExecutionRecorder = (
 			this.parentStore = parentStore;
 			this.group = group;
 			this.captureDroppedThrow = captureDroppedThrow;
+			this.callerClaimed = false;
+		}
+
+		claimCaller() {
+			if (this.callerClaimed || !durationSamplingEnabled || !this.plan) return;
+			if (this.activeStore !== this.parentStore) return;
+			this.previousFunctionId = this.parentStore.currentFunctionId;
+			this.parentStore.currentFunctionId = this.plan.functionId;
+			this.callerClaimed = true;
+		}
+
+		reclaimCaller() {
+			if (!durationSamplingEnabled || !this.plan || this.activeStore !== this.parentStore) return;
+			this.parentStore.currentFunctionId = this.plan.functionId;
+			this.callerClaimed = true;
+		}
+
+		releaseCaller() {
+			if (!this.callerClaimed) return;
+			this.callerClaimed = false;
+			if (this.previousFunctionId === undefined) delete this.parentStore.currentFunctionId;
+			else this.parentStore.currentFunctionId = this.previousFunctionId;
 		}
 
 		leave(value?: unknown) {
@@ -1813,6 +1845,7 @@ export const createExecutionRecorder = (
 			try {
 				if (this.ended) return;
 				this.ended = true;
+				this.releaseCaller();
 				if (this.mode !== 'excluded') settleInFlight(this.recording);
 				expectStore(this, this.activeStore);
 				enterStore(this, this.parentStore);
@@ -1840,6 +1873,7 @@ export const createExecutionRecorder = (
 			try {
 				expectStore(this, this.activeStore);
 				this.suspended = true;
+				this.releaseCaller();
 				enterStore(this, this.parentStore);
 				return value;
 			} catch {
@@ -1854,6 +1888,7 @@ export const createExecutionRecorder = (
 					expectStore(this, this.parentStore);
 					this.suspended = false;
 					enterStore(this, this.activeStore);
+					this.reclaimCaller();
 				} else {
 					expectStore(this, this.activeStore);
 				}
@@ -1929,13 +1964,11 @@ export const createExecutionRecorder = (
 		group: RepeatedCallGroup,
 		captureDroppedThrow: boolean,
 	): CallFrame => {
-		const activeStore = callerStore(parentStore, plan.functionId);
-
 		const frame = new CallFrame(
 			mode,
 			recording,
 			parentStore,
-			activeStore,
+			parentStore,
 			plan,
 			args,
 			omitCallValues,
@@ -1946,8 +1979,8 @@ export const createExecutionRecorder = (
 			group,
 			captureDroppedThrow,
 		);
-
-		enterStore(frame, activeStore);
+		frame.claimCaller();
+		enterStore(frame, parentStore);
 		return frame;
 	};
 
@@ -2112,7 +2145,7 @@ export const createExecutionRecorder = (
 			);
 		}
 
-		const callStore = callerStore(store, plan.functionId, callId);
+		const callStore = callStoreFor(store, plan.functionId, callId);
 		const captured = new CallFrame(
 			'captured',
 			recording,

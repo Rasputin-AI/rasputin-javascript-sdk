@@ -687,6 +687,49 @@ function parent() {
 		expect(measuredTimestamp(childEnter)).toBe(true);
 	});
 
+	test('a repeated enter keeps its caller across suspend', () => {
+		const execution = createExecutionRecorder(sampled());
+		const plans = execution.prepareFunctionPlans([
+			['rf_parent', 'parent', null, null, 1, 1],
+			['rf_child', 'child', null, null, 2, 1],
+		]);
+		const parentPlan = plans[0];
+		const childPlan = plans[1];
+		if (!parentPlan || !childPlan) throw new Error('missing plans');
+		const enterChild = (throwError: boolean) => {
+			const parent = execution.enterPreparedFunction(parentPlan, []);
+			parent.suspend();
+			parent.resume();
+			const child = execution.enterPreparedFunction(childPlan, [throwError ? 0 : 1]);
+			if (throwError) {
+				const error = new Error('after-resume');
+				child.fail(error, [0]);
+				child.end();
+				parent.fail(error);
+				parent.end();
+				throw error;
+			}
+			child.leave(1);
+			child.end();
+			parent.leave(undefined);
+			parent.end();
+		};
+		runScoped(execution, { kind: 'job', name: 'sync' }, () => {
+			for (let id = 0; id < 11; id++) enterChild(false);
+		});
+		let thrown: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => enterChild(true));
+		} catch (error) {
+			thrown = error;
+		}
+		const state = errorState(execution, thrown);
+		const childEnter = state?.events.find(
+			(event) => event.type === 'function_enter' && event.functionId === functionId(state, 'child'),
+		);
+		expect(measuredTimestamp(childEnter)).toBe(false);
+	});
+
 	test('independent execution types keep separate sampling progress', () => {
 		const execution = createExecutionRecorder(sampled());
 		const work = execution.trace('src/types.ts:work@1:1', (id: number) => {
