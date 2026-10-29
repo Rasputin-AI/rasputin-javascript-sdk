@@ -1,5 +1,12 @@
 # @rasputin-ai/node
 
+## 0.12.1
+
+### Patch Changes
+
+- 1506267: Keep duration-sampling caller tracking on the current async store. Repeated calls no longer enter a new async context just to remember the caller, whether or not sampling is enabled.
+  - @rasputin-ai/core@0.12.1
+
 ## 0.12.0
 
 ### Minor Changes
