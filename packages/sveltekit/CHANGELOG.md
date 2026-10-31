@@ -1,5 +1,18 @@
 # @rasputin-ai/sveltekit
 
+## 0.13.0
+
+### Minor Changes
+
+- f5a44c2: Uploaded instrumentation manifests and browser artifacts no longer include function `params`, call-site `argIdentifiers`, or `destructures`. Recordings attach parameter names on `runtime_state.functions` instead. Browser artifact uploads also omit local remapping and classification fields that stay in the Vite build cache.
+
+### Patch Changes
+
+- Updated dependencies [f5a44c2]
+  - @rasputin-ai/core@0.13.0
+  - @rasputin-ai/node@0.13.0
+  - @rasputin-ai/browser@0.13.0
+
 ## 0.12.1
 
 ### Patch Changes
