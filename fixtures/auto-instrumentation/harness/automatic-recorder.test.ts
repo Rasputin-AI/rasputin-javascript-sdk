@@ -39,6 +39,7 @@ type RuntimeState = {
 		functionId: string;
 		name: string;
 		source?: { packageName?: string; packageRelativePath: string; line?: number; column?: number };
+		params?: Array<{ kind: string; name?: string }>;
 	}>;
 	execution: {
 		kind: string;
@@ -60,7 +61,6 @@ type ManifestUpload = {
 		functions?: Array<{
 			functionId?: string;
 			name?: string;
-			params?: unknown[];
 			source?: { packageName?: string; packageRelativePath?: string };
 		}>;
 	};
@@ -432,6 +432,19 @@ const assertGeneric = (capture: Capture) => {
 		type: 'function_throw',
 		error: { name: 'Error', message: 'AUTO_GENERIC_PROBE:42' },
 	});
+	expect(
+		state.functions.find(
+			(fn) => fn.name === 'loadUser' && fn.source?.packageRelativePath === 'src/generic.ts',
+		)?.params,
+	).toEqual([{ kind: 'identifier', name: 'id' }]);
+	expect(
+		state.functions.find(
+			(fn) => fn.name === 'calculateTotal' && fn.source?.packageRelativePath === 'src/generic.ts',
+		)?.params,
+	).toEqual([
+		{ kind: 'identifier', name: 'user' },
+		{ kind: 'identifier', name: 'quantity' },
+	]);
 };
 
 const assertGenericManifest = (capture: Capture) => {
@@ -444,8 +457,6 @@ const assertGenericManifest = (capture: Capture) => {
 			),
 		).toBeTrue();
 	}
-	const checkout = functions.find((fn) => fn.name === 'checkout');
-	expect(checkout?.params).toEqual([]);
 };
 
 const assertElysia = (capture: Capture) => {
@@ -472,6 +483,11 @@ const assertElysia = (capture: Capture) => {
 		type: 'function_throw',
 		error: { name: 'Error', message: 'AUTO_ELYSIA_PROBE:84' },
 	});
+	expect(
+		state.functions.find(
+			(fn) => fn.name === 'failWallet' && fn.source?.packageRelativePath === 'src/elysia.ts',
+		)?.params,
+	).toEqual([{ kind: 'identifier', name: 'id' }]);
 };
 
 const assertDecorators = (capture: Capture) => {
