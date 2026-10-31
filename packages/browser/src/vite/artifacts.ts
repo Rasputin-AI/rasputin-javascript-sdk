@@ -151,6 +151,33 @@ export const summarizeClassification = (
 	return counts;
 };
 
+export const toBrowserArtifact = (artifacts: LocalArtifacts) => ({
+	schema_version: artifacts.schema_version,
+	buildId: artifacts.buildId,
+	functions: artifacts.functions.map((fn) => {
+		const { filePath: _filePath, ...rest } = fn;
+		return rest;
+	}),
+	identities: artifacts.identities.map((identity) => ({
+		compactId: identity.compactId,
+		functionId: identity.functionId,
+		moduleIndex: identity.moduleIndex,
+		planIndex: identity.planIndex,
+	})),
+	callSites: artifacts.callSites.map((site) => ({
+		callerFunctionId: site.callerFunctionId,
+		calleeName: site.calleeName,
+		calleeText: site.calleeText,
+		line: site.line,
+		column: site.column,
+		endLine: site.endLine,
+		endColumn: site.endColumn,
+		resultBinding: site.resultBinding,
+	})),
+	debugImages: artifacts.debugImages,
+	...(artifacts.provenance ? { provenance: artifacts.provenance } : {}),
+});
+
 export const writeLocalArtifacts = (directory: string, artifacts: LocalArtifacts) => {
 	mkdirSync(directory, { recursive: true });
 	writeFileSync(join(directory, 'artifacts.json'), `${JSON.stringify(artifacts, null, '\t')}\n`);

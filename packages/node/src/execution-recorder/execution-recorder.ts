@@ -21,6 +21,7 @@ import {
 	passthroughHandle,
 	runExactlyOnce,
 } from '@rasputin-ai/recorder';
+import { paramsForRuntimeFunction } from '../auto-instrumentation/instrumentation-manifest-registry';
 import {
 	sanitizeDynamicDurationSampling,
 	sanitizeFullCaptureDurationMs,
@@ -684,12 +685,15 @@ export const createExecutionRecorder = (
 		if (cached) return cached;
 		const prepared = plans.map((encoded) => {
 			const definition = definitionFromEncodedPlan(encoded);
+			const params = paramsForRuntimeFunction(definition.functionId);
+			const withParams = params && params.length > 0 ? { ...definition, params } : definition;
+
 			return storePlan({
 				runtimePlanId: nextRuntimePlanId++,
-				definition,
-				functionId: definition.functionId,
-				excluded: excludesSource(definition),
-				estimatedCallBytes: estimatedCallBytesFor(definition.functionId),
+				definition: withParams,
+				functionId: withParams.functionId,
+				excluded: excludesSource(withParams),
+				estimatedCallBytes: estimatedCallBytesFor(withParams.functionId),
 				omitCallValues: encodedPlanOmitsCallValues(encoded),
 			});
 		});

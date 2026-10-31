@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { InstrumentationManifestDelta } from '@rasputin-ai/instrumentation';
 import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import {
+	paramsForRuntimeFunction,
 	recordInstrumentationManifestDelta,
 	recordPrebuiltInstrumentationManifest,
 	resetInstrumentationManifestRegistry,
@@ -66,18 +67,12 @@ describe('instrumentation manifest registry', () => {
 			source: {
 				packageName: '@rasputin-ai/node',
 				packageRelativePath: 'src/orders.ts',
-				line: 4,
-				column: 19,
 			},
 			name: 'fail',
 		});
 		expect(snapshot?.callSites[0]).toMatchObject({
 			id: expect.stringMatching(/^cs_/),
 			callerFunctionId: snapshot?.functions[0]?.functionId,
-			source: {
-				packageName: '@rasputin-ai/node',
-				packageRelativePath: 'src/orders.ts',
-			},
 			calleeName: 'load',
 		});
 	});
@@ -110,13 +105,22 @@ describe('instrumentation manifest registry', () => {
 					startColumn: 1,
 					endLine: 4,
 					endColumn: 2,
-					params: [],
 				},
 			],
 			callSites: [],
-			destructures: [],
 		});
 
 		expect(snapshotInstrumentationManifest()?.functions[0]?.functionId).toBe('rf_prebuilt');
+	});
+
+	test('looks up Node params from the registry for recordings', () => {
+		const filePath = resolve('packages/node/src/orders.ts');
+		const fail = functionDelta(filePath, 'fail', 4, 19);
+		recordInstrumentationManifestDelta(filePath, {
+			functions: [fail],
+			callSites: [],
+			destructures: [],
+		});
+		expect(paramsForRuntimeFunction(fail.functionId)).toEqual([{ kind: 'identifier', name: 'id' }]);
 	});
 });

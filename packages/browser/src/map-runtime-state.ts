@@ -24,6 +24,7 @@ const mapFunction = (
 	}
 	if (fn.moduleIndex !== undefined) definition.moduleIndex = fn.moduleIndex;
 	if (fn.planIndex !== undefined) definition.planIndex = fn.planIndex;
+	if (fn.params && fn.params.length > 0) definition.params = fn.params;
 	return definition;
 };
 

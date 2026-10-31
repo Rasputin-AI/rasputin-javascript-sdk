@@ -9,8 +9,8 @@ import {
 	INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
 	type InstrumentationManifestCallSite,
 	type InstrumentationManifestContent,
-	type InstrumentationManifestDestructure,
 	type InstrumentationManifestFunction,
+	type InstrumentationParamBinding,
 	type SourcePosition,
 	sourceLocatorFromFile,
 } from '@rasputin-ai/core';
@@ -36,6 +36,10 @@ type InstrumentationManifestRegistry = {
 	alreadyInstrumented: number;
 	onDirty?: () => void;
 	snapshotCache?: SnapshotCache;
+	paramsCache?: {
+		generation: number;
+		params: Map<string, InstrumentationParamBinding[]>;
+	};
 };
 
 type SnapshotOptions = {
@@ -187,7 +191,6 @@ export const snapshotInstrumentationManifest = (
 
 	const functions: InstrumentationManifestFunction[] = [];
 	const callSites: InstrumentationManifestCallSite[] = [];
-	const destructures: InstrumentationManifestDestructure[] = [];
 
 	const remember = (manifest: InstrumentationManifestContent | undefined) => {
 		registry.snapshotCache = {
@@ -204,13 +207,18 @@ export const snapshotInstrumentationManifest = (
 			if (!definition.source) continue;
 			functions.push({
 				functionId: definition.functionId,
-				source: definition.source,
+				source: {
+					packageRelativePath: definition.source.packageRelativePath,
+					...(definition.source.packageName ? { packageName: definition.source.packageName } : {}),
+					...(definition.source.repositoryPath
+						? { repositoryPath: definition.source.repositoryPath }
+						: {}),
+				},
 				name: fn.name,
 				startLine: fn.startLine,
 				startColumn: fn.startColumn,
 				endLine: fn.endLine,
 				endColumn: fn.endColumn,
-				params: fn.params,
 				...(fn.instrumented === false ? { instrumented: false, skipReason: fn.skipReason } : {}),
 			});
 		}
@@ -230,35 +238,19 @@ export const snapshotInstrumentationManifest = (
 				callerFunctionId: site.callerFunctionId,
 				calleeName: site.calleeName,
 				calleeText: site.calleeText,
-				source,
 				line: site.line,
 				column: site.column,
 				endLine: site.endLine,
 				endColumn: site.endColumn,
 				resultBinding: site.resultBinding,
-				argIdentifiers: site.argIdentifiers,
-			});
-		}
-
-		for (const destructure of delta.destructures) {
-			const source = sourceAt(destructure.filePath, destructure.line, destructure.column);
-			if (!source) continue;
-			destructures.push({
-				callerFunctionId: destructure.callerFunctionId,
-				sourceParam: destructure.sourceParam,
-				source,
-				line: destructure.line,
-				column: destructure.column,
-				binding: destructure.binding,
 			});
 		}
 	}
 
 	if (registry.prebuilt && registry.files.size === 0) {
-		const prebuilt = registry.prebuilt;
-		if (!options.sourceRoot && !options.sourceRoots) return remember(prebuilt);
+		if (!options.sourceRoot && !options.sourceRoots) return remember(registry.prebuilt);
 		return remember({
-			...prebuilt,
+			...registry.prebuilt,
 			sourceRoots: {
 				...(options.sourceRoot ? { default: options.sourceRoot } : {}),
 				packages: { ...(options.sourceRoots ?? {}) },
@@ -266,7 +258,7 @@ export const snapshotInstrumentationManifest = (
 		});
 	}
 
-	if (functions.length === 0 && callSites.length === 0 && destructures.length === 0) {
+	if (functions.length === 0 && callSites.length === 0) {
 		return remember(undefined);
 	}
 
@@ -283,8 +275,30 @@ export const snapshotInstrumentationManifest = (
 			: {}),
 		functions,
 		callSites,
-		destructures,
 	});
+};
+
+const collectParamsByFunctionId = (): Map<string, InstrumentationParamBinding[]> => {
+	const registry = getRegistry();
+	if (registry.paramsCache?.generation === registry.generation) return registry.paramsCache.params;
+
+	const params = new Map<string, InstrumentationParamBinding[]>();
+	for (const delta of registry.files.values()) {
+		for (const fn of delta.functions) {
+			if (!fn.params || fn.params.length === 0) continue;
+			const definition = definitionFromEncodedPlan(fn.plan);
+			params.set(definition.functionId, fn.params);
+		}
+	}
+	registry.paramsCache = { generation: registry.generation, params };
+	return params;
+};
+
+export const paramsForRuntimeFunction = (
+	functionId: string,
+): InstrumentationParamBinding[] | undefined => {
+	const params = collectParamsByFunctionId().get(functionId);
+	return params && params.length > 0 ? params : undefined;
 };
 
 export const markInstrumentationManifestUploaded = (generation: number): void => {

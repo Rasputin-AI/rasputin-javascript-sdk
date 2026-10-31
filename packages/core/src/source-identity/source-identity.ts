@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { InstrumentationParamBinding } from '../instrumentation-manifest/instrumentation-manifest-types';
 
 /** Where a recorded file lives in your package, without using a container filesystem path. */
 export type SourceLocator = {
@@ -35,6 +36,7 @@ export type RuntimeFunctionDefinition = {
 	/** Compact browser emit indices. The build artifact owns the verbose identity. */
 	moduleIndex?: number;
 	planIndex?: number;
+	params?: InstrumentationParamBinding[];
 };
 
 type PackageBoundary = {

@@ -25,8 +25,7 @@ export const hashInstrumentationManifest = (manifest: InstrumentationManifestCon
 		canonicalJson({
 			schema_version: manifest.schema_version,
 			functions: hashableLocated(manifest.functions),
-			callSites: hashableLocated(manifest.callSites),
-			destructures: hashableLocated(manifest.destructures),
+			callSites: manifest.callSites,
 		}),
 	);
 	hashCache.set(manifest, hash);

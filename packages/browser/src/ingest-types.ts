@@ -1,3 +1,5 @@
+import type { InstrumentationParamBinding } from '@rasputin-ai/core';
+
 export type BrowserIngestEvent = {
 	type: string;
 	message: string;
@@ -45,6 +47,7 @@ export type BrowserIngestRuntimeState = {
 		};
 		moduleIndex?: number;
 		planIndex?: number;
+		params?: InstrumentationParamBinding[];
 	}>;
 	events: Array<Record<string, unknown> & { type: string }>;
 	truncated?: { eventsDropped: number };

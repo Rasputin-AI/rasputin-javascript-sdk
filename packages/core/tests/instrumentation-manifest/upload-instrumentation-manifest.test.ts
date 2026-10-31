@@ -22,7 +22,6 @@ describe('uploadInstrumentationManifest', () => {
 			schema_version: 3 as const,
 			functions: [],
 			callSites: [],
-			destructures: [],
 		};
 
 		expect(
@@ -56,7 +55,6 @@ describe('uploadInstrumentationManifest', () => {
 					schema_version: 3,
 					functions: [],
 					callSites: [],
-					destructures: [],
 				},
 			}),
 		).toEqual({ ok: false });
@@ -70,7 +68,6 @@ describe('uploadInstrumentationManifest', () => {
 					schema_version: 3,
 					functions: [],
 					callSites: [],
-					destructures: [],
 				},
 				fetch: async () => {
 					throw new Error('offline');
@@ -87,7 +84,6 @@ describe('uploadInstrumentationManifest', () => {
 					schema_version: 3,
 					functions: [],
 					callSites: [],
-					destructures: [],
 				},
 				fetch: async () => new Response('nope', { status: 401 }),
 			}),
@@ -122,11 +118,9 @@ describe('uploadInstrumentationManifest', () => {
 					startColumn: 0,
 					endLine: 1,
 					endColumn: 0,
-					params: [],
 				},
 			],
 			callSites: [],
-			destructures: [],
 		};
 		expect(
 			await uploadInstrumentationManifest({

@@ -4,6 +4,7 @@
  * Interaction, detached, provenance, expression_observed, and reactive
  * stats stay here. Node does not import this file.
  */
+import type { InstrumentationParamBinding } from '@rasputin-ai/core';
 import type { CapturedValue } from './captured-value';
 
 export type CaptureMode = 'structure' | 'values';
@@ -47,6 +48,7 @@ export type FunctionIdentity = {
 	captureClass: CaptureClass;
 	moduleIndex?: number;
 	planIndex?: number;
+	params?: InstrumentationParamBinding[];
 };
 
 type BrowserIdentityRecord = {

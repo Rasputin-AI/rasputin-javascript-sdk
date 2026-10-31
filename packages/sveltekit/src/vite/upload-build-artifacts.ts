@@ -22,7 +22,6 @@ type ClientArtifactFunction = {
 	endLine: number | null;
 	endColumn: number | null;
 	params: unknown[];
-	filePath: string;
 	captureClass: CaptureClass;
 	captureReason: string;
 	moduleIndex?: number;
@@ -36,26 +35,11 @@ type ClientBuildArtifact = {
 	identities: Array<{
 		compactId: string;
 		functionId: string;
-		name: string;
-		captureClass: CaptureClass;
-		packageRelativePath: string | null;
-		line: number | null;
-		column: number | null;
 		moduleIndex: number;
 		planIndex: number;
 	}>;
 	callSites: unknown[];
-	destructures: unknown[];
-	expressionSites: unknown[];
-	classification: {
-		full: number;
-		structure: number;
-		skip: number;
-		reactiveSparse: number;
-		expressionSites: number;
-	};
 	debugImages: ClientDebugImage[];
-	verificationFailed: string[];
 };
 
 const DEFAULT_API_URL = 'https://api.rasputinai.dev';
@@ -111,7 +95,6 @@ export const snapshotClientBuildArtifact = (
 	const indexed = new Map(state.identities.map((item) => [item.functionId, item] as const));
 	const functions: ClientArtifactFunction[] = [];
 	const callSites: unknown[] = [];
-	const destructures: unknown[] = [];
 	for (const delta of state.deltas.values()) {
 		for (const fn of delta.functions) {
 			const match = classified.get(fn.functionId);
@@ -126,83 +109,39 @@ export const snapshotClientBuildArtifact = (
 				endLine: nullableCount(fn.endLine),
 				endColumn: fn.endColumn >= 0 ? fn.endColumn : null,
 				params: fn.params,
-				filePath: fn.filePath,
 				captureClass: match?.captureClass ?? 'full',
 				captureReason: match?.captureReason || 'unclassified-default',
 				...(index ? { moduleIndex: index.moduleIndex, planIndex: index.planIndex } : {}),
 			});
 		}
 		for (const site of delta.callSites) {
-			const caller = functions.find((fn) => fn.functionId === site.callerFunctionId);
 			callSites.push({
 				callerFunctionId: site.callerFunctionId,
 				calleeName: site.calleeName,
 				calleeText: site.calleeText,
-				packageName: caller?.packageName ?? null,
-				packageRelativePath: caller?.packageRelativePath ?? null,
 				line: site.line,
 				column: site.column,
 				endLine: site.endLine,
 				endColumn: site.endColumn,
 				resultBinding: site.resultBinding,
-				argIdentifiers: site.argIdentifiers,
-			});
-		}
-		for (const destructure of delta.destructures) {
-			const caller = functions.find((fn) => fn.functionId === destructure.callerFunctionId);
-			destructures.push({
-				callerFunctionId: destructure.callerFunctionId,
-				sourceParam: destructure.sourceParam,
-				packageName: caller?.packageName ?? null,
-				packageRelativePath: caller?.packageRelativePath ?? null,
-				line: destructure.line,
-				column: destructure.column,
-				binding: destructure.binding,
 			});
 		}
 	}
-	const expressionSites = [...state.expressionSites.values()];
-	const classification = {
-		full: 0,
-		structure: 0,
-		skip: 0,
-		reactiveSparse: 0,
-		expressionSites: expressionSites.length,
-	};
-	for (const fn of functions) {
-		if (fn.captureClass === 'structure') classification.structure += 1;
-		else if (fn.captureClass === 'skip') classification.skip += 1;
-		else if (fn.captureClass === 'reactive-sparse') classification.reactiveSparse += 1;
-		else classification.full += 1;
-	}
-	const byId = new Map(functions.map((fn) => [fn.functionId, fn]));
 	return {
 		schema_version: 1,
 		buildId: state.buildId,
 		functions,
-		identities: state.identities.map((item) => {
-			const match = byId.get(item.functionId);
-			return {
-				compactId: item.compactId,
-				functionId: item.functionId,
-				name: item.name,
-				captureClass: match?.captureClass ?? 'full',
-				packageRelativePath: match?.packageRelativePath ?? null,
-				line: match?.line ?? null,
-				column: match?.column ?? null,
-				moduleIndex: item.moduleIndex,
-				planIndex: item.planIndex,
-			};
-		}),
+		identities: state.identities.map((item) => ({
+			compactId: item.compactId,
+			functionId: item.functionId,
+			moduleIndex: item.moduleIndex,
+			planIndex: item.planIndex,
+		})),
 		callSites,
-		destructures,
-		expressionSites,
-		classification,
 		debugImages: debugImages.map((image) => ({
 			...image,
 			map: omitSourceMapSourcesContent(image.map),
 		})),
-		verificationFailed: [...state.verificationFailed],
 	};
 };
 
@@ -223,7 +162,6 @@ export const snapshotServerInstrumentationManifest = (
 ): InstrumentationManifestContent => {
 	const functions: InstrumentationManifestContent['functions'] = [];
 	const callSites: InstrumentationManifestContent['callSites'] = [];
-	const destructures: InstrumentationManifestContent['destructures'] = [];
 	const sourceByFunctionId = new Map<
 		string,
 		{ packageName: string | null; packageRelativePath: string }
@@ -239,15 +177,12 @@ export const snapshotServerInstrumentationManifest = (
 				source: {
 					...(packageName ? { packageName } : {}),
 					packageRelativePath,
-					...(fn.startLine > 0 ? { line: fn.startLine } : {}),
-					...(fn.startColumn > 0 ? { column: fn.startColumn } : {}),
 				},
 				name: fn.name,
 				startLine: fn.startLine,
 				startColumn: fn.startColumn,
 				endLine: fn.endLine,
 				endColumn: fn.endColumn,
-				params: fn.params,
 				...(fn.instrumented === false
 					? { instrumented: false, ...(fn.skipReason ? { skipReason: fn.skipReason } : {}) }
 					: {}),
@@ -269,35 +204,11 @@ export const snapshotServerInstrumentationManifest = (
 				callerFunctionId: site.callerFunctionId,
 				calleeName: site.calleeName,
 				calleeText: site.calleeText,
-				source: {
-					...(source.packageName ? { packageName: source.packageName } : {}),
-					packageRelativePath: source.packageRelativePath,
-					...(site.line > 0 ? { line: site.line } : {}),
-					...(site.column > 0 ? { column: site.column } : {}),
-				},
 				line: site.line,
 				column: site.column,
 				endLine: site.endLine,
 				endColumn: site.endColumn,
 				resultBinding: site.resultBinding,
-				argIdentifiers: site.argIdentifiers,
-			});
-		}
-		for (const destructure of delta.destructures) {
-			const source = sourceByFunctionId.get(destructure.callerFunctionId);
-			if (!source) continue;
-			destructures.push({
-				callerFunctionId: destructure.callerFunctionId,
-				sourceParam: destructure.sourceParam,
-				source: {
-					...(source.packageName ? { packageName: source.packageName } : {}),
-					packageRelativePath: source.packageRelativePath,
-					...(destructure.line > 0 ? { line: destructure.line } : {}),
-					...(destructure.column > 0 ? { column: destructure.column } : {}),
-				},
-				line: destructure.line,
-				column: destructure.column,
-				binding: destructure.binding,
 			});
 		}
 	}
@@ -305,7 +216,6 @@ export const snapshotServerInstrumentationManifest = (
 		schema_version: INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
 		functions,
 		callSites,
-		destructures,
 	};
 };
 

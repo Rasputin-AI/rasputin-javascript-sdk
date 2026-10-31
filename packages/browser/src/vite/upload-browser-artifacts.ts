@@ -1,5 +1,5 @@
 import { encodeJsonRequestBody } from '@rasputin-ai/core';
-import { contentHash, type LocalArtifacts } from './artifacts';
+import { contentHash, type LocalArtifacts, toBrowserArtifact } from './artifacts';
 
 const DEFAULT_API_URL = 'https://api.rasputinai.dev';
 
@@ -18,11 +18,13 @@ export const uploadBrowserArtifacts = async (input: {
 		'',
 	);
 	try {
+		const artifact = toBrowserArtifact(input.artifacts);
+
 		const { body, gzip } = encodeJsonRequestBody({
-			buildId: input.artifacts.buildId,
+			buildId: artifact.buildId,
 			release: input.release,
-			contentHash: contentHash(input.artifacts),
-			artifact: input.artifacts,
+			contentHash: contentHash(artifact),
+			artifact,
 			...(input.replace === true ? { replace: true } : {}),
 		});
 

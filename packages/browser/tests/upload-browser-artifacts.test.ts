@@ -122,7 +122,22 @@ describe('uploadBrowserArtifacts', () => {
 		try {
 			const large: LocalArtifacts = {
 				...artifacts,
-				verificationFailed: [`pad-${'x'.repeat(40_000)}`],
+				functions: [
+					{
+						functionId: 'rf_pad',
+						name: 'pad',
+						packageName: null,
+						packageRelativePath: `src/${'x'.repeat(40_000)}.ts`,
+						line: 1,
+						column: 1,
+						endLine: 1,
+						endColumn: 2,
+						params: [],
+						filePath: '/tmp/pad.ts',
+						captureClass: 'full',
+						captureReason: 'entry',
+					},
+				],
 			};
 			expect(
 				await uploadBrowserArtifacts({

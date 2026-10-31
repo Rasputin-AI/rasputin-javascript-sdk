@@ -30,7 +30,6 @@ export type InstrumentationManifestFunction = {
 	startColumn: number;
 	endLine: number;
 	endColumn: number;
-	params: InstrumentationParamBinding[];
 	instrumented?: boolean;
 	skipReason?: InstrumentationSkipReason;
 };
@@ -52,13 +51,11 @@ export type InstrumentationManifestCallSite = {
 	callerFunctionId: string;
 	calleeName: string;
 	calleeText: string;
-	source: SourcePosition;
 	line: number;
 	column: number;
 	endLine: number;
 	endColumn: number;
 	resultBinding: string | null;
-	argIdentifiers: InstrumentationArgIdentifier[];
 };
 
 export type InstrumentationManifestDestructure = {
@@ -123,5 +120,4 @@ export type InstrumentationManifestContent = {
 	verification?: SourceVerification;
 	functions: InstrumentationManifestFunction[];
 	callSites: InstrumentationManifestCallSite[];
-	destructures: InstrumentationManifestDestructure[];
 };
