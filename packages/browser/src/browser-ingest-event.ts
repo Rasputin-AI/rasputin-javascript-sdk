@@ -1,3 +1,4 @@
+import type { RasputinEnvironment } from '@rasputin-ai/core';
 import type { BrowserFrame } from './browser-frames';
 import type { BrowserIngestEvent, BrowserIngestRuntimeState } from './ingest-types';
 
@@ -64,7 +65,7 @@ const errorFields = (error: unknown): { type: string; message: string; code?: st
 export const createBrowserIngestEvent = (input: {
 	error: unknown;
 	frames: BrowserFrame[];
-	environment: string;
+	environment: RasputinEnvironment;
 	release: string;
 	runtimeState?: BrowserIngestRuntimeState;
 }): BrowserIngestEvent => {

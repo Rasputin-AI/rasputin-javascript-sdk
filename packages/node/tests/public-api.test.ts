@@ -32,7 +32,7 @@ describe('public @rasputin-ai/node API', () => {
 		const client = nodeSdk.RasputinInit({
 			dsn: 'http://rdn_test@localhost/proj_test',
 			projectApiKey: 'rp_test',
-			environment: 'test',
+			environment: 'local',
 			release: 'abcdef0',
 			apiUrl: 'http://127.0.0.1:1',
 			logSuccess: false,

@@ -3,6 +3,7 @@ import type {
 	IngestOrigin,
 	IngestStackFrame,
 } from '../create-ingest-event/create-ingest-event-types';
+import type { RasputinEnvironment } from '../environment';
 import type { Frame } from '../normalize-frames/normalize-frames';
 import type { RawFrame } from '../parse-stack/raw-frame';
 
@@ -15,7 +16,7 @@ export type IngestSummary = {
 	message: string;
 	stack_frames: IngestStackFrame[];
 	code?: string | null;
-	environment: string;
+	environment: RasputinEnvironment;
 	origin: IngestOrigin;
 	resolution: FrameResolution;
 	release: string;
@@ -39,7 +40,7 @@ export type SuppressionDecideInput = {
 	rawFrames?: RawFrame[];
 	origin: IngestOrigin;
 	code?: string | null;
-	environment: string;
+	environment: RasputinEnvironment;
 	release: string;
 	route?: string | null;
 	method?: string | null;

@@ -5,7 +5,13 @@
  * timers. Repeated init is refcounted so two calls cannot install conflicting
  * runtimes.
  */
-import { createSuppression, isLocalDsnPublicKey, parseDsn } from '@rasputin-ai/core';
+import {
+	createSuppression,
+	isLocalDsnPublicKey,
+	isRasputinEnvironment,
+	parseDsn,
+	type RasputinEnvironment,
+} from '@rasputin-ai/core';
 import { framesFromError } from './browser-frames';
 import { createBrowserIngestEvent } from './browser-ingest-event';
 import {
@@ -137,6 +143,7 @@ const activationReason = (
 	if (!parseDsn(dsn)) return 'invalid_dsn';
 	if (!release) return 'missing_release';
 	if (!environment) return 'missing_environment';
+	if (!isRasputinEnvironment(environment)) return 'invalid_environment';
 	const windowRef = Reflect.get(globalThis, 'window');
 	const fetchRef = Reflect.get(globalThis, 'fetch');
 	if (typeof fetchRef !== 'function' && !(windowRef && typeof windowRef === 'object')) {
@@ -206,6 +213,9 @@ export const RasputinInit = (options: RasputinBrowserOptions): RasputinBrowserCl
 		const release = resolveRelease(internal);
 		const environment = resolveEnvironment(internal);
 		const reason = activationReason(internal, dsn, release, environment);
+		const resolvedEnvironment: RasputinEnvironment | null = isRasputinEnvironment(environment)
+			? environment
+			: null;
 		const configuration: RasputinBrowserConfiguration = {
 			enabled: reason === 'ok',
 			reason,
@@ -215,10 +225,10 @@ export const RasputinInit = (options: RasputinBrowserOptions): RasputinBrowserCl
 			release: release || null,
 			buildId: buildId || null,
 			buildIdentity: buildId ? 'injected' : 'missing',
-			environment: environment || null,
+			environment: resolvedEnvironment,
 		};
 
-		if (reason !== 'ok' || !parsed) {
+		if (reason !== 'ok' || !parsed || !resolvedEnvironment) {
 			return inertClient(configuration);
 		}
 
@@ -261,7 +271,7 @@ export const RasputinInit = (options: RasputinBrowserOptions): RasputinBrowserCl
 				const event = createBrowserIngestEvent({
 					error,
 					frames,
-					environment,
+					environment: resolvedEnvironment,
 					release,
 				});
 				const decision = suppression.decide({
@@ -270,7 +280,7 @@ export const RasputinInit = (options: RasputinBrowserOptions): RasputinBrowserCl
 					frames,
 					origin: 'client',
 					code: event.code,
-					environment,
+					environment: resolvedEnvironment,
 					release,
 				});
 				if (decision.action !== 'send') return;

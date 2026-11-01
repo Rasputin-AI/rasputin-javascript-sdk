@@ -146,8 +146,7 @@ const withExecution = (
  *   dsn: process.env.RASPUTIN_DSN!,
  *   projectApiKey: process.env.RASPUTIN_PROJECT_API_KEY!,
  *   release: process.env.RASPUTIN_RELEASE!,
- *   environment: process.env.NODE_ENV ?? 'development',
- *   enabled: ['staging', 'production'].includes(process.env.NODE_ENV ?? 'development'),
+ *   environment: 'production',
  * });
  */
 export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient => {

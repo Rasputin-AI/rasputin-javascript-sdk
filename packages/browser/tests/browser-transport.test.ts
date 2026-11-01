@@ -7,7 +7,7 @@ const event = (message: string): BrowserIngestEvent => ({
 	message,
 	stack_frames: [],
 	occurred_at: new Date().toISOString(),
-	environment: 'test',
+	environment: 'local',
 	origin: 'client',
 	resolution: 'none',
 	release: 'deadbeef',

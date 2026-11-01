@@ -580,7 +580,7 @@ const ingestEvent = (index: number) => ({
 		column: 4,
 	})),
 	occurred_at: new Date(1_700_000_000_000 + index).toISOString(),
-	environment: 'benchmark',
+	environment: 'local',
 	origin: { kind: 'sdk', name: '@rasputin-ai/node', version: '0.0.0' },
 	release: 'abcdef0123456789',
 	request: { method: 'GET', route: '/api/items/:id', status: 500 },

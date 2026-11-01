@@ -30,7 +30,7 @@ import { runAnimation, runCallHeavy } from './workloads.ts';
 
 RasputinInit({
 	dsn: 'http://rdn_local@localhost/local',
-	environment: 'test',
+	environment: 'local',
 	release: 'a39498e31207580763ebac2c752a82fdb30b133b',
 	logSuccess: false,
 });

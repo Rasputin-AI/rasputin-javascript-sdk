@@ -86,7 +86,7 @@ describe('rasputinClientHooks', () => {
 		const hooks = rasputinClientHooks(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
-				environment: 'test',
+				environment: 'local',
 				release: 'abcdef0',
 				init: () => {
 					inits += 1;
@@ -110,7 +110,7 @@ describe('rasputinClientHooks', () => {
 		const hooks = rasputinClientHooks(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
-				environment: 'test',
+				environment: 'local',
 				release: 'abcdef0',
 			},
 			{
@@ -160,7 +160,7 @@ describe('rasputinClientHooks', () => {
 		const hooks = rasputinClientHooks(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
-				environment: 'test',
+				environment: 'local',
 				release: 'abcdef0',
 				handleError: ((value) => {
 					seen = value;
@@ -185,7 +185,7 @@ describe('rasputinClientHooks', () => {
 		const hooks = rasputinClientHooks(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
-				environment: 'test',
+				environment: 'local',
 				release: 'abcdef0',
 				handleError: () => {
 					ran += 1;
@@ -216,7 +216,7 @@ describe('rasputinClientHooks', () => {
 		const hooks = rasputinClientHooks(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
-				environment: 'test',
+				environment: 'local',
 				release: 'abcdef0',
 			},
 			{
@@ -235,7 +235,7 @@ describe('rasputinClientHooks', () => {
 		const hooks = rasputinClientHooks(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
-				environment: 'test',
+				environment: 'local',
 				release: 'abcdef0',
 				installGlobalHandlers: false,
 			},

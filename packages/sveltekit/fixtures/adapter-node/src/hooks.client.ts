@@ -1,7 +1,7 @@
 import { rasputinClientHooks } from '@rasputin-ai/sveltekit/client';
 
 const rasputin = rasputinClientHooks({
-	environment: 'fixture',
+	environment: 'local',
 	release: 'abcdef0',
 	dsn: 'http://rdn_public@localhost/proj_fixture',
 	enabled: true,

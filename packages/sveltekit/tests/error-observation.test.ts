@@ -60,7 +60,7 @@ describe('SvelteKit observation capture', () => {
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
 				projectApiKey: 'rp_test',
-				environment: 'test',
+				environment: 'local',
 				release: 'abcdef0',
 				apiUrl: LOCAL_API,
 				moduleUrl: import.meta.url,
@@ -268,7 +268,7 @@ describe('SvelteKit observation capture', () => {
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
 				projectApiKey: 'rp_test',
-				environment: 'test',
+				environment: 'local',
 				release: 'abcdef0',
 				apiUrl: LOCAL_API,
 				moduleUrl: import.meta.url,

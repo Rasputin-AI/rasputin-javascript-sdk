@@ -1,4 +1,4 @@
-import type { InstrumentationParamBinding } from '@rasputin-ai/core';
+import type { InstrumentationParamBinding, RasputinEnvironment } from '@rasputin-ai/core';
 
 export type BrowserIngestEvent = {
 	type: string;
@@ -12,7 +12,7 @@ export type BrowserIngestEvent = {
 	}>;
 	code?: string | null;
 	occurred_at: string;
-	environment: string;
+	environment: RasputinEnvironment;
 	origin: 'client';
 	resolution: 'exact' | 'partial' | 'none';
 	/** Source/deployment revision, usually a Git SHA. Not the compilation identity. */

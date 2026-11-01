@@ -1,4 +1,5 @@
 import { framesToStackFrames, MAX_STACK_FRAMES } from '../create-ingest-event/create-ingest-event';
+import type { RasputinEnvironment } from '../environment';
 import type { RawFrame } from '../parse-stack/raw-frame';
 import { computeBurstKey } from './compute-burst-key';
 import type {
@@ -24,7 +25,7 @@ type BurstBucket = {
 	lastRelease: string;
 	lastRoute: string | null;
 	lastMethod: string | null;
-	lastEnvironment: string;
+	lastEnvironment: RasputinEnvironment;
 	identity: SummaryIdentity;
 	captureRawFrames: RawFrame[];
 	burstKey: string;
@@ -37,7 +38,7 @@ type SummaryDraft = {
 	lastRelease: string;
 	lastRoute: string | null;
 	lastMethod: string | null;
-	lastEnvironment: string;
+	lastEnvironment: RasputinEnvironment;
 	identity: SummaryIdentity;
 	captureRawFrames: RawFrame[];
 	burstKey: string;

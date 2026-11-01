@@ -62,7 +62,7 @@ const sampleEvent = (runtimeState?: RuntimeExecutionState): IngestEvent => {
 	const event = createIngestEvent({
 		error: new Error('labeled-cache'),
 		frames: [],
-		environment: 'test',
+		environment: 'local',
 		resolution: 'none',
 		release: 'abcdef0',
 		origin: 'server',
@@ -275,7 +275,7 @@ describe('createClient labeled cache accounting', () => {
 	const clientOptions = (): RasputinOptions => ({
 		dsn: 'http://rdn_test@localhost/proj_test',
 		projectApiKey: 'rp_test',
-		environment: 'test',
+		environment: 'local',
 		release: 'abcdef0',
 		apiUrl: LOCAL_API,
 		moduleUrl: import.meta.url,

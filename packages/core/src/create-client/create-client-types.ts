@@ -1,5 +1,6 @@
 import type { RequestContext } from '../create-ingest-event/create-ingest-event-types';
 import type { RuntimeExecutionState } from '../create-ingest-event/runtime-execution-state-types';
+import type { RasputinEnvironment } from '../environment';
 import type { TransportFetch, TransportStats } from '../transport/transport-types';
 import type { ErrorObservation, RuntimeStateUnavailable } from './error-observation';
 
@@ -19,12 +20,11 @@ type RasputinBaseOptions = {
 	projectApiKey: string;
 
 	/**
-	 * Where the error happened — e.g. `production`, `staging`, `preview`.
+	 * Where the error happened: `local`, `staging`, or `production`.
 	 * Shown in the UI and used when grouping errors.
-	 * Blank, whitespace, or missing values skip deploy announcement and never
-	 * crash initialization.
+	 * Any other value, including missing or blank, leaves the SDK fully inert.
 	 */
-	environment: string;
+	environment: RasputinEnvironment;
 
 	/**
 	 * Git commit SHA for this deploy. Links errors to a release so you can see

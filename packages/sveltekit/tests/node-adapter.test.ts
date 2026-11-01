@@ -22,7 +22,7 @@ const recordingFetch = (): { fetch: TestFetch; received: Captured[] } => {
 const validOptions = {
 	dsn: 'http://rdn_test@localhost/proj_test',
 	projectApiKey: 'rp_test',
-	environment: 'test',
+	environment: 'local',
 	release: 'abcdef0',
 	apiUrl: LOCAL_API,
 	moduleUrl: import.meta.url,
@@ -169,7 +169,7 @@ describe('node server runtime', () => {
 			{
 				dsn: 'not-a-dsn',
 				projectApiKey: '',
-				environment: '',
+				environment: 'local',
 				release: '',
 			},
 			{

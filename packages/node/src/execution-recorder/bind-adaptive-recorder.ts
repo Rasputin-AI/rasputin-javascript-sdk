@@ -1,4 +1,5 @@
 import {
+	type RasputinEnvironment,
 	resolveClientActivation,
 	resolveEndpointUrls,
 	type TransportFetch,
@@ -15,7 +16,7 @@ export const bindAdaptiveRecorder = (input: {
 	projectApiKey?: string;
 	apiUrl?: string;
 	release: string;
-	environment?: string;
+	environment: RasputinEnvironment;
 	fetch?: TransportFetch;
 	enabled?: boolean;
 	sdkName: string;
@@ -31,12 +32,13 @@ export const bindAdaptiveRecorder = (input: {
 		projectApiKey: input.projectApiKey,
 		apiUrl: input.apiUrl,
 		release: input.release,
+		environment: input.environment,
 	});
 
 	const coordinator =
 		input.recorderEnabled && activation.enabled && options?.sessions !== false
 			? createExecutionRecordingCoordinator({
-					environment: input.environment ?? '',
+					environment: activation.environment,
 					ingestToken: activation.ingestToken,
 					activateUrl: resolveEndpointUrls(activation.apiUrl).executionRecordingActivateUrl,
 					syncUrl: resolveEndpointUrls(activation.apiUrl).executionRecordingSyncUrl,

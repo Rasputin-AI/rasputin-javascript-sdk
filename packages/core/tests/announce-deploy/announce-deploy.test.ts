@@ -31,33 +31,12 @@ describe('announceDeploy', () => {
 		expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
 	});
 
-	test('skips when environment is missing, null, or blank', async () => {
-		let called = 0;
-		const fetch: TransportFetch = async () => {
-			called += 1;
-			return Response.json({ ok: true });
-		};
-
-		for (const environment of [undefined, null, '', '   ']) {
-			expect(
-				await announceDeploy({
-					deployUrl: DEPLOY_URL,
-					projectApiKey: 'k',
-					environment,
-					release: 'abcdef0',
-					fetch,
-				}),
-			).toBe('skipped');
-		}
-		expect(called).toBe(0);
-	});
-
 	test('does not reject when options accessors throw', async () => {
 		const options = {
 			deployUrl: DEPLOY_URL,
 			projectApiKey: 'k',
 			release: 'abcdef0',
-			get environment(): string {
+			get environment(): 'production' {
 				throw new Error('hostile environment');
 			},
 			fetch: async () => Response.json({ ok: true }),
@@ -65,7 +44,7 @@ describe('announceDeploy', () => {
 		await expect(announceDeploy(options)).resolves.toBe('failed');
 	});
 
-	test('skips when disabled or the environment is blank', async () => {
+	test('skips when disabled', async () => {
 		let called = 0;
 		const fetch: TransportFetch = async () => {
 			called += 1;
@@ -91,15 +70,6 @@ describe('announceDeploy', () => {
 				fetch,
 			}),
 		).toBe('ok');
-		expect(
-			await announceDeploy({
-				deployUrl: DEPLOY_URL,
-				projectApiKey: 'k',
-				environment: '  ',
-				release: 'abcdef0',
-				fetch,
-			}),
-		).toBe('skipped');
 		expect(called).toBe(1);
 	});
 
@@ -207,7 +177,8 @@ describe('announceDeploy', () => {
 			deployUrl: DEPLOY_URL,
 			projectApiKey: 'k',
 			release: 'abc',
-			environment: '',
+			environment: 'production',
+			enabled: false,
 			fetch,
 		});
 

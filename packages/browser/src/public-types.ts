@@ -1,3 +1,5 @@
+import type { RasputinEnvironment } from '@rasputin-ai/core';
+
 /**
  * Public browser SDK types.
  *
@@ -6,6 +8,7 @@
  * are not expanded. Custom redaction lists are not supported. Only a public
  * project DSN belongs in page JavaScript. Property-name redaction runs at ingest.
  */
+
 export type RasputinBrowserOptions = {
 	/**
 	 * Public project DSN. Safe to include in frontend env.
@@ -13,10 +16,10 @@ export type RasputinBrowserOptions = {
 	 */
 	dsn?: string;
 	/**
-	 * Where the error happened — e.g. `production`, `staging`, `preview`.
-	 * Blank or whitespace leaves the SDK inert.
+	 * Where the error happened: `local`, `staging`, or `production`.
+	 * Any other value, including missing or blank, leaves the SDK inert.
 	 */
-	environment: string;
+	environment: RasputinEnvironment;
 	/**
 	 * Source/deployment revision, usually a Git SHA. Not the browser
 	 * compilation identity. Blank or whitespace leaves the SDK inert.
@@ -120,6 +123,7 @@ export type RasputinBrowserConfiguration = {
 		| 'invalid_dsn'
 		| 'missing_release'
 		| 'missing_environment'
+		| 'invalid_environment'
 		| 'unsupported_environment';
 	recorder: 'active' | 'inert';
 	handlersInstalled: boolean;
@@ -128,7 +132,7 @@ export type RasputinBrowserConfiguration = {
 	buildId: string | null;
 	/** Whether a compile id is present (`injected`) or was not supplied (`missing`). */
 	buildIdentity: 'injected' | 'missing';
-	environment: string | null;
+	environment: RasputinEnvironment | null;
 };
 
 export type RasputinBrowserClient = {

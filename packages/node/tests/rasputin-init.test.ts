@@ -13,7 +13,7 @@ const listenerSnapshot = () => ({
 
 const inertOptions = {
 	projectApiKey: 'rp_test',
-	environment: 'test',
+	environment: 'local',
 	release: 'abcdef0',
 	apiUrl: LOCAL_API,
 	moduleUrl: import.meta.url,

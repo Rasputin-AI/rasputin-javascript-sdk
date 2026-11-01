@@ -5,6 +5,7 @@
  * the deployment runtime.
  */
 import { createHash } from 'node:crypto';
+import type { RasputinEnvironment } from '@rasputin-ai/core';
 import type { Plugin } from 'vite';
 import { svelteClientPolicy } from '../compiler/client-policy';
 import { decideSvelteSsrFunction, recognizeSvelteSsrModule } from '../compiler/ssr-policy';
@@ -41,7 +42,7 @@ export type RasputinSvelteKitViteOptions = {
 	/** Secret project API key used to upload build artifacts. Never injected into the browser. */
 	projectApiKey?: string;
 	apiUrl?: string;
-	environment?: string;
+	environment?: RasputinEnvironment;
 	buildId?: string;
 	serverBuildId?: string;
 	includeRuntimeNames?: boolean;

@@ -6,7 +6,7 @@ const rasputin = rasputinServerHooks({
 	server: node({
 		dsn: process.env.RASPUTIN_DSN ?? '',
 		projectApiKey: process.env.RASPUTIN_PROJECT_API_KEY ?? '',
-		environment: 'fixture',
+		environment: 'local',
 		release: 'abcdef0',
 		apiUrl: process.env.RASPUTIN_API_URL,
 		logSuccess: false,

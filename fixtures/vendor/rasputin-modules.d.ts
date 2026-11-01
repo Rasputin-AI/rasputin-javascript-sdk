@@ -28,7 +28,7 @@ declare module '@rasputin-ai/core' {
 	export type RasputinOptions = {
 		dsn: string;
 		projectApiKey: string;
-		environment: string;
+		environment: 'local' | 'staging' | 'production';
 		release: string;
 		enabled?: boolean;
 		apiUrl?: string;

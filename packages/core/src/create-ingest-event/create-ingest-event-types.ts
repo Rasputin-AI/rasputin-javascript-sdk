@@ -1,3 +1,4 @@
+import type { RasputinEnvironment } from '../environment';
 import type { Frame } from '../normalize-frames/normalize-frames';
 import type { SourcePosition } from '../source-identity/source-identity';
 import type { RuntimeExecutionState } from './runtime-execution-state-types';
@@ -23,7 +24,7 @@ export type IngestEvent = {
 	stack_frames: IngestStackFrame[];
 	code?: string | null;
 	occurred_at: string;
-	environment: string;
+	environment: RasputinEnvironment;
 	origin: IngestOrigin;
 	/** Whether stack frames were source-map resolved before send. */
 	resolution: FrameResolution;
@@ -52,7 +53,7 @@ export type RequestContext = {
 export type CreateIngestEventInput = {
 	error: unknown;
 	frames: Frame[];
-	environment: string;
+	environment: RasputinEnvironment;
 	resolution: FrameResolution;
 	release: string;
 	request?: RequestContext;

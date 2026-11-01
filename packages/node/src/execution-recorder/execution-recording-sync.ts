@@ -3,6 +3,7 @@ import {
 	defaultIngestFetch,
 	encodeJsonRequestBodyAsync,
 	MAX_REDACT_KEYS,
+	type RasputinEnvironment,
 	type SendBatchFailureKind,
 	type TransportFetch,
 } from '@rasputin-ai/core';
@@ -36,7 +37,7 @@ type ExecutionRecordingCoordinator = AdaptiveRecordingPolicy & {
 };
 
 type ExecutionRecordingCoordinatorOptions = {
-	environment: string;
+	environment: RasputinEnvironment;
 	ingestToken: string;
 	activateUrl: string;
 	syncUrl: string;
@@ -94,10 +95,9 @@ const abortFrom = (parent: AbortSignal, child: AbortController) => {
 export const createExecutionRecordingCoordinator = (
 	options: ExecutionRecordingCoordinatorOptions,
 ): ExecutionRecordingCoordinator => {
-	const environment = trimmed(options.environment);
+	const environment = options.environment;
 	const nowMs = () => options.nowMs?.() ?? Date.now();
 	const fetchFn = options.fetch ?? defaultIngestFetch();
-	const networkEnabled = environment.length > 0;
 	const instanceId = crypto.randomUUID();
 	const startedAt = new Date();
 	const redactKeys = copyRedactKeys(options.recorderOptions?.redactKeys);
@@ -395,8 +395,7 @@ export const createExecutionRecordingCoordinator = (
 	};
 
 	const kickNotify = () => {
-		if (!networkEnabled || closed || closing || pending.size === 0 || options.mode !== 'adaptive')
-			return;
+		if (closed || closing || pending.size === 0 || options.mode !== 'adaptive') return;
 		void drainNotifies(notifySignal());
 	};
 
@@ -484,7 +483,7 @@ export const createExecutionRecordingCoordinator = (
 	};
 
 	const syncOnce = async (signal: AbortSignal) => {
-		if (!networkEnabled || closed) return;
+		if (closed) return;
 		const types = catalogTypes();
 		try {
 			const { response, body: payload } = await postJson<JsonPayload>(
@@ -641,7 +640,7 @@ export const createExecutionRecordingCoordinator = (
 	};
 
 	const kickRecordings = () => {
-		if (!networkEnabled || closed || closing || recordings.length === 0) return;
+		if (closed || closing || recordings.length === 0) return;
 		if (recordingPump) return;
 		const running = drainRecordings(recordingSignal());
 		recordingPump = running;
@@ -660,7 +659,7 @@ export const createExecutionRecordingCoordinator = (
 		if (existing !== undefined && existing > atMs) return;
 		cache.set(key, window.expiresAtMs);
 		trimCache();
-		if (!networkEnabled || window.expiresAtMs <= atMs) return;
+		if (window.expiresAtMs <= atMs) return;
 		if (pending.size >= MAX_PENDING_NOTIFIES && !pending.has(key)) {
 			for (const oldest of pending.keys()) {
 				if (oldest !== sendingKey) {
@@ -713,22 +712,20 @@ export const createExecutionRecordingCoordinator = (
 		kickRecordings();
 	};
 
-	if (networkEnabled) {
-		const interval = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-		const jitterMax = Math.max(0, options.pollJitterMs ?? MAX_POLL_JITTER_MS);
-		const delay = interval + Math.floor(Math.random() * jitterMax);
-		pollStartTimer = setTimeout(() => {
-			pollStartTimer = undefined;
+	const interval = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+	const jitterMax = Math.max(0, options.pollJitterMs ?? MAX_POLL_JITTER_MS);
+	const delay = interval + Math.floor(Math.random() * jitterMax);
+	pollStartTimer = setTimeout(() => {
+		pollStartTimer = undefined;
+		if (closed || closing) return;
+		void runSyncOnce(pollSignal());
+		pollTimer = setInterval(() => {
 			if (closed || closing) return;
 			void runSyncOnce(pollSignal());
-			pollTimer = setInterval(() => {
-				if (closed || closing) return;
-				void runSyncOnce(pollSignal());
-			}, interval);
-			pollTimer.unref?.();
-		}, delay);
-		pollStartTimer.unref?.();
-	}
+		}, interval);
+		pollTimer.unref?.();
+	}, delay);
+	pollStartTimer.unref?.();
 
 	const stopTimers = () => {
 		if (pollStartTimer) {
@@ -754,7 +751,7 @@ export const createExecutionRecordingCoordinator = (
 			lastAdaptiveFailureKind: lastFailureKind,
 		}),
 		flush: async (timeoutMs = 2_000) => {
-			if (!networkEnabled || closed || closing) return;
+			if (closed || closing) return;
 			const flushAbort = new AbortController();
 			const onAbort = () => interruptWork();
 			flushAbort.signal.addEventListener('abort', onAbort, { once: true });
@@ -779,7 +776,7 @@ export const createExecutionRecordingCoordinator = (
 				interruptWork();
 			}, 2_000);
 			try {
-				if (networkEnabled) await runSyncOnce(deadline.signal);
+				await runSyncOnce(deadline.signal);
 				if (!deadline.signal.aborted) await drainNotifies(deadline.signal);
 				await joinUntil(recordingPump, deadline.signal);
 				if (!deadline.signal.aborted) await drainRecordings(deadline.signal);

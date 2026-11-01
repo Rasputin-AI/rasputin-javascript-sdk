@@ -9,7 +9,7 @@ const event: IngestEvent = {
 	message: 'probe',
 	stack_frames: [{ filename: 'probe.ts', lineno: 1, colno: 1, in_app: true }],
 	occurred_at: '2026-09-09T00:00:00.000Z',
-	environment: 'audit',
+	environment: 'local',
 	origin: 'server',
 	resolution: 'none',
 	release: 'probe',

@@ -1,3 +1,4 @@
+import type { RasputinEnvironment } from '../environment';
 import { defaultIngestFetch } from '../transport/node-http-fetch';
 import type { TransportFetch } from '../transport/transport-types';
 
@@ -5,7 +6,7 @@ type AnnounceDeployOptions = {
 	/** Full URL for `POST /deploy` (apps/api post-deploy.handler). */
 	deployUrl: string;
 	projectApiKey: string;
-	environment?: string | null;
+	environment: RasputinEnvironment;
 	/** Commit SHA / release. Empty when it could not be detected. */
 	release: string;
 	/** When false, no-op. Default true. */
@@ -29,8 +30,7 @@ export const announceDeploy = async (
 		if (options.enabled === false) return 'skipped';
 
 		const release = trimmedString(options.release);
-		const environment = trimmedString(options.environment);
-		if (!environment) return 'skipped';
+		const environment = options.environment;
 
 		const fetchFn = options.fetch ?? defaultIngestFetch();
 		const timeout = new AbortController();

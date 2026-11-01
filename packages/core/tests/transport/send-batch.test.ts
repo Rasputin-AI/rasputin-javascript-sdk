@@ -11,7 +11,7 @@ const sampleEvent = (message = 'send-batch'): IngestEvent => ({
 	message,
 	stack_frames: [{ filename: 'src/app.ts', lineno: 1, colno: 1, in_app: true }],
 	occurred_at: '2026-07-29T12:00:00.000Z',
-	environment: 'test',
+	environment: 'local',
 	origin: 'server',
 	resolution: 'none',
 	release: 'abc',

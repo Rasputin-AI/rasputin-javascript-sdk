@@ -140,7 +140,7 @@ describe('inactive-adaptive duration sampling', () => {
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
 				projectApiKey: 'rp_test',
-				environment: 'test',
+				environment: 'local',
 				release: 'abcdef0',
 				apiUrl: 'http://127.0.0.1:9',
 				moduleUrl: import.meta.url,

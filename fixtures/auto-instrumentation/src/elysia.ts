@@ -12,7 +12,7 @@ const failWallet = async (id: string) => {
 const { client, plugin } = RasputinInit({
 	dsn: 'http://rdn_local@localhost/local',
 	projectApiKey: 'rp_test',
-	environment: 'fixture',
+	environment: 'local',
 	release: 'aaaaaaaa',
 	apiUrl: process.env.RASPUTIN_API_URL,
 	repoRoot: process.env.FIXTURE_REPO_ROOT,

@@ -4,4 +4,6 @@
  */
 export { isLocalDsnPublicKey, parseDsn } from '../packages/core/src/create-client/parse-dsn';
 export { propertyNameIsSensitive } from '../packages/core/src/derivation/sensitive-property-name';
+export type { RasputinEnvironment } from '../packages/core/src/environment';
+export { isRasputinEnvironment } from '../packages/core/src/environment';
 export { createSuppression } from '../packages/core/src/suppression/create-suppression';

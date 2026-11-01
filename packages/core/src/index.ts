@@ -55,6 +55,8 @@ export {
 	defaultSensitivePropertyNames,
 	propertyNameIsSensitive,
 } from './derivation/sensitive-property-name';
+export type { RasputinEnvironment } from './environment';
+export { isRasputinEnvironment } from './environment';
 export type {
 	InstrumentationArgIdentifier,
 	InstrumentationManifestCallSite,

@@ -97,8 +97,7 @@ export const createClient = (
 		const activation = resolveClientActivation(options);
 		if (!activation.enabled) return noopClient();
 
-		const { ingestToken, projectApiKey, apiUrl, release } = activation;
-		const environment = options.environment;
+		const { ingestToken, projectApiKey, apiUrl, release, environment } = activation;
 		const { ingestUrl, deployUrl } = resolveEndpointUrls(apiUrl);
 		const repoRoot = resolveRepoRoot(options);
 		if (repoRoot) warnIfSuspiciousRepoRoot(repoRoot);

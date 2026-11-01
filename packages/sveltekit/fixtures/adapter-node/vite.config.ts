@@ -11,7 +11,7 @@ export default defineConfig({
 	plugins: [
 		rasputin({
 			release: 'abcdef0',
-			environment: 'fixture',
+			environment: 'local',
 			projectApiKey: process.env.RASPUTIN_PROJECT_API_KEY,
 			apiUrl: process.env.RASPUTIN_API_URL,
 		}),

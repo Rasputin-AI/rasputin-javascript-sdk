@@ -69,7 +69,7 @@ const createCoordinator = (
 	nowMs?: () => number,
 ) => {
 	const coordinator = createExecutionRecordingCoordinator({
-		environment: 'test',
+		environment: 'local',
 		ingestToken: 'token',
 		activateUrl: 'http://localhost:3000/ingest/executionRecording/activate',
 		syncUrl: 'http://localhost:3000/ingest/executionRecording/sync',
@@ -111,7 +111,7 @@ describe('execution recording sync', () => {
 	test('recordings include the process release SHA', async () => {
 		const bodies: unknown[] = [];
 		const coordinator = createExecutionRecordingCoordinator({
-			environment: 'test',
+			environment: 'local',
 			ingestToken: 'token',
 			activateUrl: 'http://localhost:3000/ingest/executionRecording/activate',
 			syncUrl: 'http://localhost:3000/ingest/executionRecording/sync',
@@ -224,7 +224,7 @@ describe('execution recording sync', () => {
 			return Response.json({ activations: [], sessions: [] });
 		};
 		const coordinator = createExecutionRecordingCoordinator({
-			environment: 'test',
+			environment: 'local',
 			ingestToken: 'token',
 			activateUrl: 'http://localhost:3000/ingest/executionRecording/activate',
 			syncUrl: 'http://localhost:3000/ingest/executionRecording/sync',
@@ -401,7 +401,7 @@ describe('execution recording sync', () => {
 		try {
 			let syncs = 0;
 			const coordinator = createExecutionRecordingCoordinator({
-				environment: 'test',
+				environment: 'local',
 				ingestToken: 'token',
 				activateUrl: 'http://localhost:3000/ingest/executionRecording/activate',
 				syncUrl: 'http://localhost:3000/ingest/executionRecording/sync',

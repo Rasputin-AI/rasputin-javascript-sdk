@@ -6,7 +6,7 @@ import { resetBrowserHandlerDedup } from '../src/install-browser-handlers.ts';
 const SLOT = Symbol.for('rasputin.browser.client.v1');
 const TEST_DSN = 'http://rdn_test@localhost/proj_test';
 const TEST_RELEASE = 'a39498e31207580763ebac2c752a82fdb30b133b';
-const TEST_ENVIRONMENT = 'test';
+const TEST_ENVIRONMENT = 'local';
 const TEST_BUILD_ID = 'b_test_compile';
 
 const required = {
@@ -245,14 +245,29 @@ describe('RasputinInit', () => {
 	});
 
 	test('blank environment is inert', () => {
-		const client = RasputinInit({
-			...required,
-			environment: '\t\n',
-			logSuccess: false,
-		});
+		const options = { ...required, logSuccess: false };
+		Object.assign(options, { environment: '\t\n' });
+		const client = RasputinInit(options);
 		expect(client.verifyConfiguration()).toMatchObject({
 			enabled: false,
 			reason: 'missing_environment',
+			recorder: 'inert',
+			handlersInstalled: false,
+			ingestEnabled: false,
+			environment: null,
+		});
+		expect(browserRuntimeIsInstalled()).toBe(false);
+		client.captureException(new Error('should not send'));
+		expect(client.getStats().transport.enqueued).toBe(0);
+	});
+
+	test('invalid environment is inert', () => {
+		const options = { ...required, logSuccess: false };
+		Object.assign(options, { environment: 'development' });
+		const client = RasputinInit(options);
+		expect(client.verifyConfiguration()).toMatchObject({
+			enabled: false,
+			reason: 'invalid_environment',
 			recorder: 'inert',
 			handlersInstalled: false,
 			ingestEnabled: false,

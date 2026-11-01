@@ -51,7 +51,7 @@ beforeAll(async () => {
 		`import { RasputinInit } from '@rasputin-ai/browser'
 RasputinInit({
   dsn: 'http://rdn_local@localhost/local',
-  environment: 'test',
+  environment: 'local',
   release: 'a39498e31207580763ebac2c752a82fdb30b133b',
   logSuccess: false,
 })
@@ -150,7 +150,7 @@ describe('packed @rasputin-ai/browser', () => {
 		const client = RasputinInit({
 			dsn: '',
 			release: 'a39498e31207580763ebac2c752a82fdb30b133b',
-			environment: 'test',
+			environment: 'local',
 			logSuccess: false,
 		});
 		expect(client.verifyConfiguration().enabled).toBe(false);

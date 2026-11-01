@@ -42,7 +42,7 @@ describe('createClient', () => {
 	type ClientOverrides = {
 		dsn?: string;
 		projectApiKey?: string;
-		environment?: string;
+		environment?: RasputinOptions['environment'];
 		release?: string;
 		enabled?: boolean;
 		apiUrl?: string;
@@ -55,7 +55,7 @@ describe('createClient', () => {
 		const shared = {
 			dsn: 'dsn' in overrides ? (overrides.dsn ?? '') : 'http://rdn_test@localhost/proj_test',
 			projectApiKey: 'projectApiKey' in overrides ? (overrides.projectApiKey ?? '') : 'rp_test',
-			environment: overrides.environment ?? 'test',
+			environment: overrides.environment ?? 'local',
 			release: overrides.release ?? 'abcdef0',
 			...('apiUrl' in overrides ? { apiUrl: overrides.apiUrl } : { apiUrl: LOCAL_API }),
 			...('enabled' in overrides ? { enabled: overrides.enabled } : {}),
@@ -370,8 +370,8 @@ describe('createClient', () => {
 		expect(received.some((item) => item.authorization === 'Bearer rp_test')).toBe(false);
 	});
 
-	test('missing environment skips deploy announcement', async () => {
-		for (const environment of [undefined, null, '', '   ']) {
+	test('missing or invalid environment leaves the client inert', async () => {
+		for (const environment of [undefined, null, '', '   ', 'development', 'test']) {
 			const { fetch, received } = recordingFetch();
 			const options = clientOptions();
 			Object.assign(options, { environment });
@@ -381,8 +381,10 @@ describe('createClient', () => {
 				installTransportSignalHandlers: false,
 			});
 			clients.push(created);
+			created.captureException(new Error('boom'));
+			await created.flush(5_000);
 			await Bun.sleep(20);
-			expect(received.some((item) => item.url.endsWith('/deploy'))).toBe(false);
+			expect(received).toHaveLength(0);
 		}
 	});
 
@@ -393,7 +395,7 @@ describe('createClient', () => {
 		try {
 			const { fetch } = recordingFetch();
 			expect(() =>
-				client({ environment: 'test', projectApiKey: 'rp_test' }, { fetch, announceDeploy: true }),
+				client({ environment: 'local', projectApiKey: 'rp_test' }, { fetch, announceDeploy: true }),
 			).not.toThrow();
 			await Bun.sleep(30);
 			expect(announce).toHaveBeenCalled();

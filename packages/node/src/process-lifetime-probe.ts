@@ -7,7 +7,7 @@ const options = {
 	dsn: 'http://rdn_test@localhost/proj_test',
 	projectApiKey: 'rp_test',
 	release: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
-	environment: 'audit',
+	environment: 'local',
 	enabled: true,
 	apiUrl,
 	logSuccess: false,

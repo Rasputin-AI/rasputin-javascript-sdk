@@ -153,7 +153,7 @@ beforeAll(async () => {
 const client = RasputinInit({
   dsn: 'http://rdn_test@localhost/proj_test',
   projectApiKey: 'rp_test',
-  environment: 'smoke',
+  environment: 'local',
   release: 'bbbbbbb',
   apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},
   moduleUrl: import.meta.url,
@@ -176,7 +176,7 @@ await client.flush(5_000);
 const client = RasputinInit({
   dsn: 'http://rdn_test@localhost/proj_test',
   projectApiKey: 'rp_test',
-  environment: 'smoke',
+  environment: 'local',
   release: 'ccccccc',
   apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},
   moduleUrl: import.meta.url,
@@ -210,7 +210,7 @@ import { RasputinInit } from '@rasputin-ai/elysia';
 const { client, plugin } = RasputinInit({
   dsn: 'http://rdn_test@localhost/proj_test',
   projectApiKey: 'rp_test',
-  environment: 'smoke',
+  environment: 'local',
   release: 'ddddddd',
   apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},
   moduleUrl: import.meta.url,
@@ -238,7 +238,7 @@ await client.flush(5_000);
   const client = RasputinInit({
     dsn: 'http://rdn_test@localhost/proj_test',
     projectApiKey: 'rp_test',
-    environment: 'smoke',
+    environment: 'local',
     release: 'eeeeeee',
     apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},
     repoRoot: __dirname,

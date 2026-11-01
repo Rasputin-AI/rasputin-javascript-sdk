@@ -1,3 +1,4 @@
+import { isRasputinEnvironment, type RasputinEnvironment } from '../environment';
 import { parseReleaseSha } from '../parse-release-sha';
 import type { RasputinClient } from './create-client-types';
 import { parseDsn } from './parse-dsn';
@@ -8,11 +9,19 @@ type ClientActivationOptions = {
 	projectApiKey?: string;
 	apiUrl?: string;
 	release: string;
+	environment: unknown;
 };
 
 export type ClientActivation =
 	| { enabled: false }
-	| { enabled: true; ingestToken: string; projectApiKey: string; apiUrl: string; release: string };
+	| {
+			enabled: true;
+			ingestToken: string;
+			projectApiKey: string;
+			apiUrl: string;
+			release: string;
+			environment: RasputinEnvironment;
+	  };
 
 export const resolveClientActivation = (options: ClientActivationOptions): ClientActivation => {
 	if (options.enabled === false) return { enabled: false };
@@ -23,6 +32,7 @@ export const resolveClientActivation = (options: ClientActivationOptions): Clien
 	if (!projectApiKey) return { enabled: false };
 	const release = parseReleaseSha(options.release);
 	if (!release) return { enabled: false };
+	if (!isRasputinEnvironment(options.environment)) return { enabled: false };
 	const apiUrl = typeof options.apiUrl === 'string' ? options.apiUrl.trim() : '';
 	return {
 		enabled: true,
@@ -30,6 +40,7 @@ export const resolveClientActivation = (options: ClientActivationOptions): Clien
 		projectApiKey,
 		apiUrl: apiUrl || parsed.apiUrl,
 		release,
+		environment: options.environment,
 	};
 };
 
