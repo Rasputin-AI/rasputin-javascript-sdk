@@ -6,6 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { BunPlugin, Loader } from 'bun';
+import { registerFunctionMetricDeclarations } from '../function-metrics/function-metric-declaration-registry';
 import { recordInstrumentationManifestDelta } from './instrumentation-manifest-registry';
 import { isApplicationSource } from './source-classification';
 import { transformSourceCached } from './transform-disk-cache';
@@ -57,8 +58,14 @@ export const loadSourceForInstrumentation = async (
 	}
 
 	try {
-		const transformed = transformSourceCached(source, { filePath: absolutePath });
+		const transformed = transformSourceCached(source, {
+			filePath: absolutePath,
+			functionMetrics: true,
+		});
 		if (transformed) {
+			if (transformed.declarations) {
+				registerFunctionMetricDeclarations(transformed.declarations);
+			}
 			recordInstrumentationManifestDelta(absolutePath, transformed.delta);
 		}
 		return {

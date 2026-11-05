@@ -10,5 +10,10 @@ export type { AdaptiveRecordingPolicy } from './execution-recorder/adaptive-reco
 export { installAutomaticExecutionRuntime } from './execution-recorder/automatic-runtime';
 export { bindAdaptiveRecorder } from './execution-recorder/bind-adaptive-recorder';
 export { inertErrorObservation } from './execution-recorder/error-observation';
+export type { FunctionMetricsBindings } from './function-metrics/bind-function-metrics';
+export {
+	bindFunctionMetrics,
+	releaseFunctionMetricsBindings,
+} from './function-metrics/bind-function-metrics';
 export type { InstallGlobalHandlersOptions } from './install-global-handlers';
 export { installGlobalHandlers } from './install-global-handlers';

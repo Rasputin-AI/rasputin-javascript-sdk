@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { type FunctionMetricsDeclaration, sourceLocatorFromFile } from '@rasputin-ai/core';
 import type {
 	InstrumentationManifestDelta,
 	RawManifestFunction,
@@ -34,6 +35,7 @@ type CachedTransform = {
 		callSites: InstrumentationManifestDelta['callSites'];
 		destructures: InstrumentationManifestDelta['destructures'];
 	};
+	declarations?: FunctionMetricsDeclaration[];
 };
 
 const projectCacheDir = (): string | undefined => {
@@ -105,7 +107,18 @@ const ensureTrustedCacheDir = (directory: string, explicit: boolean): boolean =>
 	}
 };
 
-const cacheKey = (source: string, filePath: string, verifyTransform: boolean): string =>
+const identityCacheToken = (filePath: string, metricsRequested: boolean): string => {
+	if (!metricsRequested) return 'no-metrics';
+	const locator = sourceLocatorFromFile(filePath);
+	return `metrics-manifest-v1\0${locator?.packageName ?? ''}\0${locator?.packageRelativePath ?? ''}`;
+};
+
+const cacheKey = (
+	source: string,
+	filePath: string,
+	verifyTransform: boolean,
+	metricsRequested: boolean,
+): string =>
 	createHash('sha256')
 		.update(SDK_VERSION)
 		.update('\0')
@@ -116,6 +129,8 @@ const cacheKey = (source: string, filePath: string, verifyTransform: boolean): s
 		.update(sourceMapPayloadForCache(filePath, source))
 		.update('\0')
 		.update(verifyTransform ? '1' : '0')
+		.update('\0')
+		.update(identityCacheToken(filePath, metricsRequested))
 		.digest('hex');
 
 const revive = (cached: CachedTransform): TransformedSource => ({
@@ -129,9 +144,10 @@ const revive = (cached: CachedTransform): TransformedSource => ({
 		callSites: cached.delta.callSites,
 		destructures: cached.delta.destructures,
 	},
+	...(cached.declarations ? { declarations: cached.declarations } : {}),
 });
 
-const persistable = (result: TransformedSource): CachedTransform => ({
+const persistable = (result: TransformedSource, metricsRequested: boolean): CachedTransform => ({
 	code: result.code,
 	delta: {
 		functions: result.delta.functions.map((fn) => ({
@@ -141,6 +157,7 @@ const persistable = (result: TransformedSource): CachedTransform => ({
 		callSites: result.delta.callSites,
 		destructures: result.delta.destructures,
 	},
+	...(metricsRequested || result.declarations ? { declarations: result.declarations ?? [] } : {}),
 });
 
 const evictOldest = (directory: string, keep: number) => {
@@ -178,10 +195,16 @@ const readCache = (directory: string, key: string): TransformedSource | undefine
 	}
 };
 
-const writeCache = (directory: string, key: string, result: TransformedSource, limit: number) => {
+const writeCache = (
+	directory: string,
+	key: string,
+	result: TransformedSource,
+	limit: number,
+	metricsRequested: boolean,
+) => {
 	try {
 		const path = join(directory, `${key}.json`);
-		writeFileSync(path, JSON.stringify(persistable(result)), { mode: 0o600 });
+		writeFileSync(path, JSON.stringify(persistable(result, metricsRequested)), { mode: 0o600 });
 		try {
 			chmodSync(path, 0o600);
 		} catch {
@@ -206,11 +229,23 @@ export const transformSourceCached = (
 
 	const explicit = cache.directory !== undefined;
 	const directory = cache.directory ?? resolveTransformCacheDir();
-	if (!ensureTrustedCacheDir(directory, explicit)) return transformSource(source, transformOptions);
-	const key = cacheKey(source, options.filePath, transformOptions.verifyTransform === true);
+	if (!ensureTrustedCacheDir(directory, explicit)) {
+		return transformSource(source, transformOptions);
+	}
+	const metricsRequested = transformOptions.functionMetrics === true;
+
+	const key = cacheKey(
+		source,
+		options.filePath,
+		transformOptions.verifyTransform === true,
+		metricsRequested,
+	);
+
 	const hit = readCache(directory, key);
-	if (hit) return hit;
+	if (hit && !(metricsRequested && hit.declarations === undefined)) return hit;
 	const result = transformSource(source, transformOptions);
-	if (result) writeCache(directory, key, result, cache.limit ?? defaultCacheLimit());
+	if (result) {
+		writeCache(directory, key, result, cache.limit ?? defaultCacheLimit(), metricsRequested);
+	}
 	return result;
 };

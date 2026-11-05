@@ -6,6 +6,7 @@ import {
 	sourceIsRasputinInstrumented,
 	type TransformSourceOptions,
 	transformSource,
+	withFunctionMetricDeclarationRegistration,
 } from '@rasputin-ai/instrumentation';
 import { forgetModule, recordModule, type TargetState } from './target-state';
 
@@ -90,6 +91,7 @@ export const instrumentServerModule = (
 		filePath,
 		mapLocation: createSourceMapLocationMapper(filePath, incomingMap),
 		decideFunction,
+		functionMetrics: true,
 	});
 	if (!transformed) return undefined;
 	if (transformed.delta.alreadyInstrumented) return undefined;
@@ -122,7 +124,13 @@ export const instrumentServerModule = (
 		forgetModule(state, filePath);
 		return { code };
 	}
+
+	const nextCode = withFunctionMetricDeclarationRegistration(
+		transformed.code,
+		transformed.declarations,
+	);
+
 	return transformed.map
-		? { code: transformed.code, map: { ...transformed.map, names: transformed.map.names ?? [] } }
-		: { code: transformed.code };
+		? { code: nextCode, map: { ...transformed.map, names: transformed.map.names ?? [] } }
+		: { code: nextCode };
 };

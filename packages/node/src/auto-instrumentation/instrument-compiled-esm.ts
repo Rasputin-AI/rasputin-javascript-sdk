@@ -8,7 +8,11 @@ import {
 	hashInstrumentationManifest,
 	type InstrumentationManifestContent,
 } from '@rasputin-ai/core';
-import { sourceIsRasputinInstrumented, transformSource } from '@rasputin-ai/instrumentation';
+import {
+	sourceIsRasputinInstrumented,
+	transformSource,
+	withFunctionMetricDeclarationRegistration,
+} from '@rasputin-ai/instrumentation';
 import {
 	recordInstrumentationManifestDelta,
 	resetInstrumentationManifestRegistry,
@@ -87,11 +91,15 @@ export const instrumentCompiledDirectory = (
 		const transformed = transformSource(source, {
 			filePath,
 			mapLocation: createSourceMapLocationMapper(filePath, source),
+			functionMetrics: true,
 		});
 		if (!transformed) continue;
 
 		const outputPath = join(outputDir, relative(inputDir, filePath));
-		writeText(outputPath, transformed.code);
+		writeText(
+			outputPath,
+			withFunctionMetricDeclarationRegistration(transformed.code, transformed.declarations),
+		);
 		recordInstrumentationManifestDelta(filePath, transformed.delta);
 		transformedFiles.push(outputPath);
 	}

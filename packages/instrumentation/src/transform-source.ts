@@ -5,6 +5,7 @@
  */
 
 import { basename, resolve } from 'node:path';
+import type { FunctionMetricsDeclaration } from '@rasputin-ai/core';
 import {
 	AUTOMATIC_RUNTIME_SYMBOL,
 	encodeFunctionPlan,
@@ -23,6 +24,10 @@ import {
 	type ExactTransformMap,
 	exactTransformMap,
 } from './exact-transform-map';
+import {
+	collectFunctionMetricDeclarations,
+	type FunctionMetricNode,
+} from './function-metric-declarations';
 import type {
 	InstrumentationManifestDelta,
 	RawManifestFunction,
@@ -49,6 +54,8 @@ export type TransformSourceOptions = {
 		filePath: string;
 		name: string;
 	}) => TransformFunctionDecision | undefined;
+	/** When set, the transform also records function-metric declarations for this artifact. */
+	functionMetrics?: boolean;
 };
 
 const RASPUTIN_INSTRUMENTATION_MARKER = 'rasputin.instrumented.v3';
@@ -61,6 +68,7 @@ export type TransformedSource = {
 	code: string;
 	delta: InstrumentationManifestDelta;
 	map?: ExactTransformMap;
+	declarations?: FunctionMetricsDeclaration[];
 };
 
 const alreadyInstrumentedResult = (source: string): TransformedSource => ({
@@ -409,13 +417,42 @@ export const transformSource = (
 		suspendResume: boolean;
 	}> = [];
 
+	const identityNodes: FunctionMetricNode[] = [];
+
+	const rememberIdentity = (node: CollectableFunction, collected: RawManifestFunction) => {
+		identityNodes.push({ node, runtimeId: collected.functionId });
+	};
+
+	const withDeclarations = (result: TransformedSource): TransformedSource => {
+		if (!options.functionMetrics) return result;
+
+		if (identityNodes.length === 0) return { ...result, declarations: [] };
+
+		const declarations = collectFunctionMetricDeclarations({
+			sourceFile,
+			filePath: options.filePath,
+			functions: identityNodes,
+			originalAst: !options.mapLocation,
+			mapLocation: options.mapLocation,
+		});
+
+		const byId = new Map(declarations.map((declaration) => [declaration.runtime_id, declaration]));
+		for (const fn of result.delta.functions) {
+			fn.metricsDeclaration = byId.get(fn.functionId);
+		}
+
+		return { ...result, declarations };
+	};
+
 	const skipFunction = (
+		node: CollectableFunction,
 		collected: RawManifestFunction,
 		reason: RawManifestFunction['skipReason'],
 	) => {
 		collected.instrumented = false;
 		collected.skipReason = reason;
 		delta.functions.push(collected);
+		rememberIdentity(node, collected);
 		if (process.env.RASPUTIN_DEBUG === '1') {
 			console.info(
 				`[rasputin] skipped instrumentation for ${collected.name} in ${options.filePath}: ${reason}`,
@@ -433,7 +470,7 @@ export const transformSource = (
 			);
 			if (collected) {
 				collected.asyncFunction = true;
-				skipFunction(collected, 'unsupported_async_generator');
+				skipFunction(node as CollectableFunction, collected, 'unsupported_async_generator');
 			}
 			ts.forEachChild(node, (child) => visit(child, caller, depth + 1));
 			return;
@@ -446,7 +483,8 @@ export const transformSource = (
 				absolutePath,
 				options.mapLocation,
 			);
-			if (collected) skipFunction(collected, 'unsupported_sync_generator');
+			if (collected)
+				skipFunction(node as CollectableFunction, collected, 'unsupported_sync_generator');
 			ts.forEachChild(node, (child) => visit(child, caller, depth + 1));
 			return;
 		}
@@ -458,7 +496,8 @@ export const transformSource = (
 				absolutePath,
 				options.mapLocation,
 			);
-			if (collected) skipFunction(collected, 'unsupported_constructor');
+			if (collected)
+				skipFunction(node as CollectableFunction, collected, 'unsupported_constructor');
 			ts.forEachChild(node, (child) => visit(child, caller, depth + 1));
 			return;
 		}
@@ -486,7 +525,7 @@ export const transformSource = (
 				? decideAsyncInstrumentation(node, sourceFile)
 				: { action: 'inline' as const };
 			if (decision.action === 'skip') {
-				skipFunction(collected, decision.reason);
+				skipFunction(node, collected, decision.reason);
 				ts.forEachChild(node, (child) => visit(child, caller, depth + 1));
 				return;
 			}
@@ -500,6 +539,7 @@ export const transformSource = (
 				suspendResume: decision.action === 'suspend_resume',
 			});
 			delta.functions.push(collected);
+			rememberIdentity(node, collected);
 			ts.forEachChild(node, (child) => visit(child, collected, depth + 1));
 			return;
 		}
@@ -518,7 +558,7 @@ export const transformSource = (
 	};
 	visit(sourceFile, undefined, 0);
 	if (pending.length === 0) {
-		return delta.functions.length > 0 ? { code: source, delta } : undefined;
+		return delta.functions.length > 0 ? withDeclarations({ code: source, delta }) : undefined;
 	}
 
 	for (const [planIndex, entry] of pending.entries()) {
@@ -596,7 +636,7 @@ export const transformSource = (
 				`[rasputin] skipped instrumentation for ${options.filePath}: verification_failed`,
 			);
 		}
-		return { code: source, delta } satisfies TransformedSource;
+		return withDeclarations({ code: source, delta });
 	};
 
 	if (verify && transformedSourceIsInvalid(options.filePath, transformed)) {
@@ -613,9 +653,9 @@ export const transformSource = (
 	if (verify && !instrumentationTreesAreIsomorphic(options.filePath, source, transformed)) {
 		return refuseTransformed();
 	}
-	return {
+	return withDeclarations({
 		code: attachInlineSourceMap(source, transformed, options.filePath, edits, basename),
 		delta,
 		map: exactTransformMap(source, transformed, basename(options.filePath), edits),
-	};
+	});
 };

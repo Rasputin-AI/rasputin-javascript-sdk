@@ -1,0 +1,142 @@
+{
+	"source": "export function getPaymentDetails() { return 1; }\nclass PaymentService { getPaymentDetails() { return 1; } static create() { return 1; } }\nconst getPaymentDetails = async () => 1;\nconst one = items.map((item) => item);\nconst two = items.map((item) => item);\n",
+	"source_path": "src/billing/create-payment.ts",
+	"declarations": [
+		{
+			"runtime_id": "rf_cqDLYTNZemRpgp1-7u8Mml79",
+			"logical_key": "0db91db50beb6d1d4304e90efbabd541ea2bc65b909905e9d5ed95437da98501",
+			"identity_kind": "stable",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "package",
+				"package_name": "@acme/api",
+				"path": "src/billing/create-payment.ts",
+				"scopes": [],
+				"declaration_kind": "function",
+				"binding_name": "getPaymentDetails",
+				"is_static": false
+			},
+			"source_range": {
+				"start_line": 1,
+				"start_column": 1,
+				"end_line": 1,
+				"end_column": 50
+			},
+			"implementation_fingerprint": "fp1_78aba6746711a1a8dc2d6d240b91ea1ea6fba648d5d9163bc1962a11de23a4a6"
+		},
+		{
+			"runtime_id": "rf_EPy1UY4kjUzCfGJpl_sCFBWR",
+			"logical_key": "024ff816a4926e3c15202a8d7aa87e2d31d784fbbbcfb288717dc06c5981ee19",
+			"identity_kind": "stable",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "package",
+				"package_name": "@acme/api",
+				"path": "src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "method",
+				"binding_name": "getPaymentDetails",
+				"is_static": false
+			},
+			"source_range": {
+				"start_line": 2,
+				"start_column": 24,
+				"end_line": 2,
+				"end_column": 57
+			},
+			"implementation_fingerprint": "fp1_979bbd668773850c8b5439cd44512f847b8c00c02ad07ad2bad72f34e943e045"
+		},
+		{
+			"runtime_id": "rf_Pv_RjRdiUZPJGXkVQP3CQGQj",
+			"logical_key": "a1c45330618220c3c0920ca22deffb9a7f1484753e724c14127d4b37f700d386",
+			"identity_kind": "stable",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "package",
+				"package_name": "@acme/api",
+				"path": "src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "method",
+				"binding_name": "create",
+				"is_static": true
+			},
+			"source_range": {
+				"start_line": 2,
+				"start_column": 58,
+				"end_line": 2,
+				"end_column": 87
+			},
+			"implementation_fingerprint": "fp1_accf9180fdb20f5aab92d2b4b84dfaa341c8b78b90824cb3e760d340cac26491"
+		},
+		{
+			"runtime_id": "rf_lSkTyMaLl8Msj3t9KPqzT3-r",
+			"logical_key": "8352875e1ed1154e7e83296851eef3637fdcf9b6ca0e541bb952258fa6a5e155",
+			"identity_kind": "stable",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "package",
+				"package_name": "@acme/api",
+				"path": "src/billing/create-payment.ts",
+				"scopes": [],
+				"declaration_kind": "arrow",
+				"binding_name": "getPaymentDetails",
+				"is_static": false
+			},
+			"source_range": {
+				"start_line": 3,
+				"start_column": 27,
+				"end_line": 3,
+				"end_column": 40
+			},
+			"implementation_fingerprint": "fp1_039a7ba9916f422767edc674882fbedc8508e13d42ebe50b7713e95591ce925b"
+		},
+		{
+			"runtime_id": "rf_vhMgoDpUN8ppiMHXkgShClay",
+			"logical_key": "2ed9d5cc3222fd132a36b7deae2104fc4e7c7d9dd038314b09d49d9bd7581343",
+			"identity_kind": "release_scoped",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "release_scoped",
+				"declaration_id": "rf_vhMgoDpUN8ppiMHXkgShClay"
+			},
+			"source_range": {
+				"start_line": 4,
+				"start_column": 23,
+				"end_line": 4,
+				"end_column": 37
+			},
+			"implementation_fingerprint": "fp1_8f21bab5dafeedbcfafced44ca043b973707a56984f83d0b3d2e612955d812df"
+		},
+		{
+			"runtime_id": "rf_KZ1SDNzcO0Th4RLXxmd7t9z3",
+			"logical_key": "50a330e661a4c1df1330127a702d7aa7196792dd56d7dd23cfea1451abce44a0",
+			"identity_kind": "release_scoped",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "release_scoped",
+				"declaration_id": "rf_KZ1SDNzcO0Th4RLXxmd7t9z3"
+			},
+			"source_range": {
+				"start_line": 5,
+				"start_column": 23,
+				"end_line": 5,
+				"end_column": 37
+			},
+			"implementation_fingerprint": "fp1_8f21bab5dafeedbcfafced44ca043b973707a56984f83d0b3d2e612955d812df"
+		}
+	]
+}

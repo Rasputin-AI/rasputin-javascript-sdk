@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { resolve } from 'node:path';
+import { functionMetricsTraceDeclaration } from '@rasputin-ai/core';
 import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import {
 	recordInstrumentationManifestDelta,
@@ -15,6 +16,7 @@ const recordFailFile = () => {
 			{
 				plan,
 				functionId: plan[0],
+				metricsDeclaration: functionMetricsTraceDeclaration({ runtimeId: plan[0] }),
 				filePath,
 				name: 'fail',
 				startLine: 1,

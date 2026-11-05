@@ -1,0 +1,670 @@
+{
+	"source": "rasputin-javascript-sdk/packages/core/fixtures/function-metrics",
+	"copy": "rasputin/packages/~core/lib/function-metrics/fixtures",
+	"observed_at": "2026-11-01T12:40:00.000Z",
+	"paths": [
+		{
+			"input": "services\\payments\\src\\a.ts",
+			"output": "services/payments/src/a.ts"
+		},
+		{
+			"input": "./src/a.ts",
+			"output": "src/a.ts"
+		},
+		{
+			"input": "src//a.ts",
+			"output": "src/a.ts"
+		},
+		{
+			"input": "Src/A.ts",
+			"output": "Src/A.ts"
+		},
+		{
+			"input": "/src/a.ts",
+			"output": null
+		},
+		{
+			"input": "../a.ts",
+			"output": null
+		},
+		{
+			"input": "C:/src/a.ts",
+			"output": null
+		},
+		{
+			"input": "src/a.ts?raw=1",
+			"output": null
+		},
+		{
+			"input": "node:fs",
+			"output": null
+		}
+	],
+	"execution_keys": [
+		{
+			"key": "http:GET:/payments/:id",
+			"ok": true
+		},
+		{
+			"key": "job:billing.charge",
+			"ok": true
+		},
+		{
+			"key": "scheduled:nightly",
+			"ok": true
+		},
+		{
+			"key": "custom:replay",
+			"ok": true
+		},
+		{
+			"key": "serverless:render",
+			"ok": true
+		},
+		{
+			"key": "http:get:/payments/:id",
+			"ok": false
+		},
+		{
+			"key": "http:GET:/payments?id=1",
+			"ok": false
+		},
+		{
+			"key": "http://payments",
+			"ok": false
+		},
+		{
+			"key": "interaction:click",
+			"ok": false
+		},
+		{
+			"key": "job:",
+			"ok": false
+		}
+	],
+	"identities": [
+		{
+			"name": "repository-method",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "repository",
+				"package_name": null,
+				"path": "services/payments/src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "method",
+				"binding_name": "getPaymentDetails",
+				"is_static": false
+			},
+			"result": "accept",
+			"key": "7ecbb212248a6212e30b516e007f4ce61ae881480526ea1f36697232efb75bba",
+			"canonical_json": "{\"binding_name\":\"getPaymentDetails\",\"declaration_kind\":\"method\",\"identity_kind\":\"stable\",\"identity_version\":1,\"is_static\":false,\"package_name\":null,\"path\":\"services/payments/src/billing/create-payment.ts\",\"scopes\":[{\"kind\":\"class\",\"name\":\"PaymentService\"}],\"source_basis\":\"repository\"}"
+		},
+		{
+			"name": "package-basis",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "package",
+				"package_name": "@acme/payments",
+				"path": "src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "method",
+				"binding_name": "getPaymentDetails",
+				"is_static": false
+			},
+			"result": "accept",
+			"key": "82b61f1edb23b7c1ad7f69895a9d57b2736bb127bfeb15812ea3d9552ed09b4e",
+			"canonical_json": "{\"binding_name\":\"getPaymentDetails\",\"declaration_kind\":\"method\",\"identity_kind\":\"stable\",\"identity_version\":1,\"is_static\":false,\"package_name\":\"@acme/payments\",\"path\":\"src/billing/create-payment.ts\",\"scopes\":[{\"kind\":\"class\",\"name\":\"PaymentService\"}],\"source_basis\":\"package\"}"
+		},
+		{
+			"name": "static-method",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "repository",
+				"package_name": null,
+				"path": "services/payments/src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "method",
+				"binding_name": "create",
+				"is_static": true
+			},
+			"result": "accept",
+			"key": "34ab796f8a9a9f7e7d1d92099ade688240ac377cb7e14fb470cfb9e5ffeb932b",
+			"canonical_json": "{\"binding_name\":\"create\",\"declaration_kind\":\"method\",\"identity_kind\":\"stable\",\"identity_version\":1,\"is_static\":true,\"package_name\":null,\"path\":\"services/payments/src/billing/create-payment.ts\",\"scopes\":[{\"kind\":\"class\",\"name\":\"PaymentService\"}],\"source_basis\":\"repository\"}"
+		},
+		{
+			"name": "getter",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "repository",
+				"package_name": null,
+				"path": "services/payments/src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "getter",
+				"binding_name": "id",
+				"is_static": false
+			},
+			"result": "accept",
+			"key": "34f4ff082155aaed654d60016dfe6c2377948ab332aa8a6c65a03f6a1f29492d",
+			"canonical_json": "{\"binding_name\":\"id\",\"declaration_kind\":\"getter\",\"identity_kind\":\"stable\",\"identity_version\":1,\"is_static\":false,\"package_name\":null,\"path\":\"services/payments/src/billing/create-payment.ts\",\"scopes\":[{\"kind\":\"class\",\"name\":\"PaymentService\"}],\"source_basis\":\"repository\"}"
+		},
+		{
+			"name": "arrow-binding",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "repository",
+				"package_name": null,
+				"path": "services/payments/src/billing/create-payment.ts",
+				"scopes": [],
+				"declaration_kind": "arrow",
+				"binding_name": "getPaymentDetails",
+				"is_static": false
+			},
+			"result": "accept",
+			"key": "df73636486ce9fecc9efc4afddb0d52a9342ae430a11e4964e5f6b20913a64f4",
+			"canonical_json": "{\"binding_name\":\"getPaymentDetails\",\"declaration_kind\":\"arrow\",\"identity_kind\":\"stable\",\"identity_version\":1,\"is_static\":false,\"package_name\":null,\"path\":\"services/payments/src/billing/create-payment.ts\",\"scopes\":[],\"source_basis\":\"repository\"}"
+		},
+		{
+			"name": "nested-scope",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "repository",
+				"package_name": null,
+				"path": "services/payments/src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "function",
+						"name": "createPayment"
+					},
+					{
+						"kind": "object",
+						"name": "handlers"
+					}
+				],
+				"declaration_kind": "method",
+				"binding_name": "getPaymentDetails",
+				"is_static": false
+			},
+			"result": "accept",
+			"key": "a36f8e595ef4d3241033169cb1a3e9c16af5761516f24493de1cbc269f3eda43",
+			"canonical_json": "{\"binding_name\":\"getPaymentDetails\",\"declaration_kind\":\"method\",\"identity_kind\":\"stable\",\"identity_version\":1,\"is_static\":false,\"package_name\":null,\"path\":\"services/payments/src/billing/create-payment.ts\",\"scopes\":[{\"kind\":\"function\",\"name\":\"createPayment\"},{\"kind\":\"object\",\"name\":\"handlers\"}],\"source_basis\":\"repository\"}"
+		},
+		{
+			"name": "release-scoped-callback",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "release_scoped",
+				"declaration_id": "rf_paymentCallback00000001"
+			},
+			"result": "accept",
+			"key": "f6f847885e62f144fb3e3ca0e2617bb829339761035f400b8c462c4307923bb1",
+			"canonical_json": "{\"declaration_id\":\"rf_paymentCallback00000001\",\"identity_kind\":\"release_scoped\",\"identity_version\":1}"
+		},
+		{
+			"name": "parent-path",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "repository",
+				"package_name": null,
+				"path": "../create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "method",
+				"binding_name": "getPaymentDetails",
+				"is_static": false
+			},
+			"result": "reject",
+			"issues": [
+				"invalid_path"
+			]
+		},
+		{
+			"name": "anonymous-binding",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "repository",
+				"package_name": null,
+				"path": "services/payments/src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "method",
+				"binding_name": "(anonymous)",
+				"is_static": false
+			},
+			"result": "reject",
+			"issues": [
+				"invalid_binding_name"
+			]
+		},
+		{
+			"name": "repository-with-package",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "repository",
+				"package_name": "@acme/payments",
+				"path": "services/payments/src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "method",
+				"binding_name": "getPaymentDetails",
+				"is_static": false
+			},
+			"result": "reject",
+			"issues": [
+				"package_basis_mismatch"
+			]
+		},
+		{
+			"name": "static-constructor",
+			"descriptor": {
+				"identity_version": 1,
+				"identity_kind": "stable",
+				"source_basis": "repository",
+				"package_name": null,
+				"path": "services/payments/src/billing/create-payment.ts",
+				"scopes": [
+					{
+						"kind": "class",
+						"name": "PaymentService"
+					}
+				],
+				"declaration_kind": "constructor",
+				"binding_name": "constructor",
+				"is_static": true
+			},
+			"result": "reject",
+			"issues": [
+				"invalid_static"
+			]
+		}
+	],
+	"histogram": [
+		{
+			"duration_us": 0,
+			"bucket": 0
+		},
+		{
+			"duration_us": -1,
+			"bucket": null
+		},
+		{
+			"duration_us": 1,
+			"bucket": 1
+		},
+		{
+			"duration_us": 1.0905077326652577,
+			"bucket": 2
+		},
+		{
+			"duration_us": 97184015999.2336,
+			"bucket": 293
+		},
+		{
+			"duration_us": 1000,
+			"bucket": 81
+		},
+		{
+			"duration_us": 1000000000000,
+			"bucket": 294
+		}
+	],
+	"coalesce": {
+		"rows": [
+			{
+				"function_index": 0,
+				"execution_type_index": 1,
+				"bucket_start": "2026-11-01T12:35:00.000Z",
+				"started_calls": 3,
+				"completed_calls": 1,
+				"failed_calls": 1,
+				"duration_sample_count": 1,
+				"duration_sample_sum_us": 100,
+				"duration_sample_min_us": 100,
+				"duration_sample_max_us": 100,
+				"duration_histogram": [
+					[
+						55,
+						1
+					]
+				],
+				"invalid_timing_count": 0
+			},
+			{
+				"function_index": 1,
+				"execution_type_index": 0,
+				"bucket_start": "2026-11-01T12:34:00.000Z",
+				"started_calls": 4,
+				"completed_calls": 0,
+				"failed_calls": 0,
+				"duration_sample_count": 0,
+				"duration_sample_sum_us": 0,
+				"duration_sample_min_us": null,
+				"duration_sample_max_us": null,
+				"duration_histogram": [],
+				"invalid_timing_count": 0
+			},
+			{
+				"function_index": 0,
+				"execution_type_index": 1,
+				"bucket_start": "2026-11-01T12:35:00.000Z",
+				"started_calls": 1,
+				"completed_calls": 2,
+				"failed_calls": 0,
+				"duration_sample_count": 2,
+				"duration_sample_sum_us": 1500,
+				"duration_sample_min_us": 500,
+				"duration_sample_max_us": 1000,
+				"duration_histogram": [
+					[
+						73,
+						1
+					],
+					[
+						81,
+						1
+					]
+				],
+				"invalid_timing_count": 0
+			}
+		],
+		"merged": [
+			{
+				"function_index": 0,
+				"execution_type_index": 1,
+				"bucket_start": "2026-11-01T12:35:00.000Z",
+				"started_calls": 4,
+				"completed_calls": 3,
+				"failed_calls": 1,
+				"duration_sample_count": 3,
+				"duration_sample_sum_us": 1600,
+				"duration_sample_min_us": 100,
+				"duration_sample_max_us": 1000,
+				"duration_histogram": [
+					[
+						55,
+						1
+					],
+					[
+						73,
+						1
+					],
+					[
+						81,
+						1
+					]
+				],
+				"invalid_timing_count": 0
+			},
+			{
+				"function_index": 1,
+				"execution_type_index": 0,
+				"bucket_start": "2026-11-01T12:34:00.000Z",
+				"started_calls": 4,
+				"completed_calls": 0,
+				"failed_calls": 0,
+				"duration_sample_count": 0,
+				"duration_sample_sum_us": 0,
+				"duration_sample_min_us": null,
+				"duration_sample_max_us": null,
+				"duration_histogram": [],
+				"invalid_timing_count": 0
+			}
+		]
+	},
+	"coalesce_overflow": {
+		"rows": [
+			{
+				"function_index": 0,
+				"execution_type_index": 0,
+				"bucket_start": "2026-11-01T12:34:00.000Z",
+				"started_calls": 9007199254740991,
+				"completed_calls": 0,
+				"failed_calls": 0,
+				"duration_sample_count": 0,
+				"duration_sample_sum_us": 0,
+				"duration_sample_min_us": null,
+				"duration_sample_max_us": null,
+				"duration_histogram": [],
+				"invalid_timing_count": 0
+			},
+			{
+				"function_index": 0,
+				"execution_type_index": 0,
+				"bucket_start": "2026-11-01T12:34:00.000Z",
+				"started_calls": 1,
+				"completed_calls": 0,
+				"failed_calls": 0,
+				"duration_sample_count": 0,
+				"duration_sample_sum_us": 0,
+				"duration_sample_min_us": null,
+				"duration_sample_max_us": null,
+				"duration_histogram": [],
+				"invalid_timing_count": 0
+			}
+		]
+	},
+	"batches": [
+		{
+			"name": "valid-timing-production",
+			"result": "accept",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "e6cc5524523b5cd582accedd596391d60a5e12b60962cbb32c91e08bf1a58fb6"
+		},
+		{
+			"name": "valid-timing-full",
+			"result": "accept",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "009f73615955acf8d1732c0cb811eb70fc7496f2b1f2c6ead3769f558923d0c9"
+		},
+		{
+			"name": "valid-duplicate-minute",
+			"result": "accept",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "beaee9b6f57899829825d50cfe6c7ecb0f2d77c04d79405721370e7bc157235a"
+		},
+		{
+			"name": "invalid-fractional-count",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "62c5a871990e2a30240d50c0a71b868112de9b57bca2b109cf5c7e82d02be7d3",
+			"issues": [
+				"invalid_count"
+			]
+		},
+		{
+			"name": "invalid-failed-exceeds-completed",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "a0fcb2ebf8680dd6c506c5638dd7fea7e132f8af18f2c17287fbb902fcd2952f",
+			"issues": [
+				"failed_exceeds_completed"
+			]
+		},
+		{
+			"name": "invalid-dictionary-index",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "c2f9e7c308a51f45bcd5b790bc5f827797dac276af38c997771afdf7e419a2e7",
+			"issues": [
+				"invalid_dictionary_index"
+			]
+		},
+		{
+			"name": "invalid-histogram-sum",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "d43416ebec02c1425552ac541347655e662aa4539a38416c8e873c41370bc762",
+			"issues": [
+				"full_timing_sample_mismatch",
+				"histogram_count_mismatch"
+			]
+		},
+		{
+			"name": "invalid-full-timing-mismatch",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "1d5420ed3e8903123fe581c2de10a81cb516ac50314fe68d3b17c111ca349237",
+			"issues": [
+				"full_timing_sample_mismatch"
+			]
+		},
+		{
+			"name": "invalid-unknown-format",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "b341f178283e8fa05366d77236c12c63ec608cc4a70ab6b9b6d782238b8e8e9c",
+			"issues": [
+				"invalid_measurement_format"
+			]
+		},
+		{
+			"name": "invalid-identity-key",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "fd1bd768357a707dc71870ded67942ee251996cd985ba70e79b5b9a8bf82ff7a",
+			"issues": [
+				"identity_key_mismatch"
+			]
+		},
+		{
+			"name": "invalid-duplicate-stable-identity",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "6627a3f1612aa77d8b01583c5579a1915ea2abc4753c1a85e8ea05524d59c3ee",
+			"issues": [
+				"duplicate_stable_identity"
+			]
+		},
+		{
+			"name": "invalid-identity-conflict",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "cb5d0109e51a3e6fe4d07b05428004088da656e29c0138e216ba40acb9a7025c",
+			"issues": [
+				"identity_conflict",
+				"identity_key_mismatch"
+			]
+		},
+		{
+			"name": "invalid-release",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "e2920b585894d908166f7a410760586c27547e5d4e75c65184c52b385d47f1cb",
+			"issues": [
+				"invalid_source_revision"
+			]
+		},
+		{
+			"name": "invalid-declaration-id-mismatch",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "ec7be558ebed9631aea63b6caa48ce1124b31ee8d346f722c5f59a38e1afadcb",
+			"issues": [
+				"declaration_id_mismatch"
+			]
+		},
+		{
+			"name": "invalid-duplicate-execution-type",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "789a0905b9540f648f9a40809c23f0e004042112fe2ae394ce41ad341694d37f",
+			"issues": [
+				"duplicate_execution_type"
+			]
+		},
+		{
+			"name": "invalid-execution-key",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "c3b820a35f9f2e30c2a81c2771dd5d6ccc04acf1951c18b93fbd8159d57c4d3d",
+			"issues": [
+				"invalid_execution_key"
+			]
+		},
+		{
+			"name": "invalid-unknown-field",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "7cb0981c09a104f351316b3fa03f25d1c624972baa43ed84d45406857a808db0",
+			"issues": [
+				"unknown_field"
+			]
+		},
+		{
+			"name": "invalid-late-bucket",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "2830c6204bb02e9a4e59bd9d2d0ee38ff5a5f349df3d32c3a26cfe32f996421f",
+			"issues": [
+				"bucket_outside_window"
+			]
+		},
+		{
+			"name": "invalid-future-bucket",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "9a941fc4357ba7acdb09803bda698a9c43a710ca88a2ce284657487b0ae5be31",
+			"issues": [
+				"bucket_outside_window"
+			]
+		},
+		{
+			"name": "invalid-counter-overflow",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "407a13987b6f7d6eab3d1597d3634cc1fcc6bad90a815c4ba2b20bba1885e706",
+			"issues": [
+				"integer_overflow"
+			]
+		},
+		{
+			"name": "invalid-not-object",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+			"issues": [
+				"invalid_type"
+			]
+		}
+	]
+}

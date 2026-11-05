@@ -58,6 +58,77 @@ export {
 export type { RasputinEnvironment } from './environment';
 export { isRasputinEnvironment } from './environment';
 export type {
+	FunctionIdentityDeclarationKind,
+	FunctionIdentityDescriptor,
+	FunctionIdentityScope,
+	FunctionIdentityScopeKind,
+	ReleaseScopedFunctionIdentityDescriptor,
+	StableFunctionIdentityDescriptor,
+} from './function-metrics/function-identity';
+export {
+	canonicalizeFunctionIdentityPath,
+	functionIdentityCanonicalJson,
+	functionIdentityKey,
+	validateFunctionIdentityDescriptor,
+} from './function-metrics/function-identity';
+export type { ValidateFunctionMetricsBatchOptions } from './function-metrics/function-metrics-batch';
+export {
+	encodeFunctionMetricsBatch,
+	functionMetricsBatchDigest,
+	validateFunctionMetricsBatch,
+} from './function-metrics/function-metrics-batch';
+export {
+	isFunctionMetricsBucketInWindow,
+	parseFunctionMetricsBucketStart,
+} from './function-metrics/function-metrics-bucket';
+export { coalesceFunctionMetricMinutes } from './function-metrics/function-metrics-coalesce';
+export type { FunctionMetricsOptions } from './function-metrics/function-metrics-config';
+export { isCanonicalFunctionMetricsExecutionKey } from './function-metrics/function-metrics-execution-key';
+export {
+	durationHistogramBucket,
+	functionMetricsHistogramUpperBoundUs,
+} from './function-metrics/function-metrics-histogram';
+export type {
+	FunctionMetricsIssue,
+	FunctionMetricsIssueCode,
+} from './function-metrics/function-metrics-issues';
+export type { FunctionMetricsMeasurementFormat } from './function-metrics/function-metrics-limits';
+export {
+	FUNCTION_IDENTITY_VERSION,
+	FUNCTION_METRICS_BUCKET_LATENESS_MS,
+	FUNCTION_METRICS_FUTURE_SKEW_MS,
+	FUNCTION_METRICS_HISTOGRAM_BUCKET_COUNT,
+	FUNCTION_METRICS_HISTOGRAM_FINITE_BOUNDS,
+	FUNCTION_METRICS_MAX_ACTIVE_SERIES,
+	FUNCTION_METRICS_MAX_BINDING_LENGTH,
+	FUNCTION_METRICS_MAX_BUFFERED_MS,
+	FUNCTION_METRICS_MAX_COVERED_BUCKETS,
+	FUNCTION_METRICS_MAX_DECODED_BYTES,
+	FUNCTION_METRICS_MAX_EXECUTION_KEY_LENGTH,
+	FUNCTION_METRICS_MAX_EXECUTION_TYPES,
+	FUNCTION_METRICS_MAX_FUNCTIONS,
+	FUNCTION_METRICS_MAX_MINUTE_ROWS,
+	FUNCTION_METRICS_MAX_PACKAGE_NAME_LENGTH,
+	FUNCTION_METRICS_MAX_PATH_LENGTH,
+	FUNCTION_METRICS_MAX_RUNTIME_ID_LENGTH,
+	FUNCTION_METRICS_MAX_SCOPES,
+	FUNCTION_METRICS_MAX_SOURCE_POSITION,
+	FUNCTION_METRICS_MAX_STATE_BYTES,
+	FUNCTION_METRICS_MEASUREMENT_FORMAT,
+	FUNCTION_METRICS_MINUTE_MS,
+	FUNCTION_METRICS_SCHEMA_VERSION,
+} from './function-metrics/function-metrics-limits';
+export { functionMetricsTraceDeclaration } from './function-metrics/function-metrics-trace-declaration';
+export type {
+	FunctionMetricsBatch,
+	FunctionMetricsCoverage,
+	FunctionMetricsDeclaration,
+	FunctionMetricsExecutionType,
+	FunctionMetricsMinute,
+	FunctionMetricsSourceRange,
+} from './function-metrics/function-metrics-wire';
+export { sha256Hex } from './generic/sha256-hex';
+export type {
 	InstrumentationArgIdentifier,
 	InstrumentationManifestCallSite,
 	InstrumentationManifestContent,

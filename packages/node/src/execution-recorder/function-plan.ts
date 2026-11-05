@@ -4,7 +4,7 @@
  * Adds exclusion, byte estimates, and omit flags used by the ALS journal.
  * Encoding of the compact tuple lives in `@rasputin-ai/recorder`.
  */
-import type { RuntimeFunctionDefinition } from '@rasputin-ai/core';
+import type { FunctionMetricsDeclaration, RuntimeFunctionDefinition } from '@rasputin-ai/core';
 
 export type PreparedFunctionPlan = {
 	runtimePlanId: number;
@@ -14,6 +14,8 @@ export type PreparedFunctionPlan = {
 	estimatedCallBytes: number;
 	omitCallValues: boolean;
 	disabled?: boolean;
+	metricsDeclaration?: FunctionMetricsDeclaration;
+	metricsHandle?: number;
 };
 
 const EVENT_PAIR_BASE_ESTIMATED_BYTES = 512;

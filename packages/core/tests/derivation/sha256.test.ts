@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../../src/derivation/canonical-json';
-import { sha256Hex } from '../../src/derivation/sha256';
+import { sha256Hex } from '../../src/generic/sha256-hex';
 
 describe('sha256', () => {
 	test('matches Node crypto for canonical JSON payloads', () => {

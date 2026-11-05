@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { transformSource } from '@rasputin-ai/instrumentation';
 import {
 	isLoadedApplicationSource,
 	loadSourceForInstrumentation,
@@ -9,16 +12,23 @@ import {
 import { resetInstrumentationManifestRegistry } from '../../src/auto-instrumentation/instrumentation-manifest-registry';
 import { sdkPackageScopeRootFrom } from '../../src/auto-instrumentation/sdk-source-boundary';
 import { isApplicationSource } from '../../src/auto-instrumentation/source-classification';
+import {
+	functionMetricDeclarationFor,
+	resetFunctionMetricDeclarations,
+} from '../../src/function-metrics/function-metric-declaration-registry';
 
 const fixturesRoot = import.meta.dir;
 const srcAutoInstrumentationRoot = resolve(import.meta.dir, '../../src/auto-instrumentation');
 const sdkRoot = resolve(import.meta.dir, '../../..');
 const syntheticWorkspace = join(sdkRoot, '__test-workspace__');
 const externalWorkspace = join(tmpdir(), 'rasputin-sdk-test-consumer');
+const bunBuiltPath = fileURLToPath(new URL('../../dist/instrument/bun.js', import.meta.url));
+const indexBuiltPath = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 
 describe('loaded source classification', () => {
 	afterEach(() => {
 		resetInstrumentationManifestRegistry();
+		resetFunctionMetricDeclarations();
 	});
 	test('includes loaded workspace source outside the process application directory', () => {
 		const repoRoot = syntheticWorkspace;
@@ -92,6 +102,41 @@ describe('loaded source classification', () => {
 		expect(result.transformed).toBeTrue();
 		expect(result.contents).toContain('__rasputinRun__');
 	});
+
+	test('registers a package-stable identity for original source', async () => {
+		const fixture = fileURLToPath(
+			new URL(
+				'../../../instrumentation/fixtures/identity-app/src/billing/create-payment.ts',
+				import.meta.url,
+			),
+		);
+		const source = await readFile(fixture, 'utf8');
+		const expected = transformSource(source, {
+			filePath: fixture,
+			verifyTransform: false,
+			functionMetrics: true,
+		});
+		const runtimeId = expected?.declarations?.[0]?.runtime_id;
+		if (!runtimeId) throw new Error('expected declaration');
+
+		await loadSourceForInstrumentation(fixture);
+		expect(functionMetricDeclarationFor(runtimeId)?.descriptor).toMatchObject({
+			identity_kind: 'stable',
+			source_basis: 'package',
+			package_name: '@acme/api',
+			path: 'src/billing/create-payment.ts',
+			binding_name: 'getPaymentDetails',
+		});
+	});
+
+	test.skipIf(!existsSync(bunBuiltPath) || !existsSync(indexBuiltPath))(
+		'built entry points share a global declaration registry',
+		() => {
+			const marker = 'rasputin.functionMetrics.declarations.v1';
+			expect(readFileSync(bunBuiltPath, 'utf8')).toContain(marker);
+			expect(readFileSync(indexBuiltPath, 'utf8')).toContain(marker);
+		},
+	);
 
 	test('does not rewrite SDK source under excludedRoots', async () => {
 		const sdkFile = join(srcAutoInstrumentationRoot, 'sdk-source-boundary.ts');

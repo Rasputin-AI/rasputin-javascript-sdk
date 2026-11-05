@@ -189,8 +189,13 @@ export const snapshotInstrumentationManifest = (
 		return registry.snapshotCache.manifest;
 	}
 
-	const functions: InstrumentationManifestFunction[] = [];
-	const callSites: InstrumentationManifestCallSite[] = [];
+	const functions = new Map<string, InstrumentationManifestFunction>(
+		registry.prebuilt?.functions.map((fn) => [fn.functionId, fn]),
+	);
+
+	const callSites = new Map<string, InstrumentationManifestCallSite>(
+		registry.prebuilt?.callSites.map((site) => [site.id, site]),
+	);
 
 	const remember = (manifest: InstrumentationManifestContent | undefined) => {
 		registry.snapshotCache = {
@@ -205,7 +210,12 @@ export const snapshotInstrumentationManifest = (
 		for (const fn of delta.functions) {
 			const definition = definitionFromEncodedPlan(fn.plan);
 			if (!definition.source) continue;
-			functions.push({
+			if (!fn.metricsDeclaration) {
+				throw new Error(`Missing function metrics declaration: ${fn.functionId}`);
+			}
+
+			functions.set(definition.functionId, {
+				...functions.get(definition.functionId),
 				functionId: definition.functionId,
 				source: {
 					packageRelativePath: definition.source.packageRelativePath,
@@ -219,6 +229,7 @@ export const snapshotInstrumentationManifest = (
 				startColumn: fn.startColumn,
 				endLine: fn.endLine,
 				endColumn: fn.endColumn,
+				metricsDeclaration: fn.metricsDeclaration,
 				...(fn.instrumented === false ? { instrumented: false, skipReason: fn.skipReason } : {}),
 			});
 		}
@@ -226,15 +237,17 @@ export const snapshotInstrumentationManifest = (
 		for (const site of delta.callSites) {
 			const source = sourceAt(site.filePath, site.line, site.column);
 			if (!source) continue;
-			callSites.push({
-				id: stableId(
-					'cs',
-					site.callerFunctionId,
-					source.packageName ?? '',
-					source.packageRelativePath,
-					site.line,
-					site.column,
-				),
+			const id = stableId(
+				'cs',
+				site.callerFunctionId,
+				source.packageName ?? '',
+				source.packageRelativePath,
+				site.line,
+				site.column,
+			);
+
+			callSites.set(id, {
+				id,
 				callerFunctionId: site.callerFunctionId,
 				calleeName: site.calleeName,
 				calleeText: site.calleeText,
@@ -258,23 +271,25 @@ export const snapshotInstrumentationManifest = (
 		});
 	}
 
-	if (functions.length === 0 && callSites.length === 0) {
+	if (functions.size === 0 && callSites.size === 0) {
 		return remember(undefined);
 	}
 
-	const packages = { ...(options.sourceRoots ?? {}) };
+	const packages = { ...registry.prebuilt?.sourceRoots?.packages, ...options.sourceRoots };
+	const sourceRoot = options.sourceRoot ?? registry.prebuilt?.sourceRoots?.default;
+
 	return remember({
 		schema_version: INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
-		...(options.sourceRoot || Object.keys(packages).length > 0
+		...(sourceRoot || Object.keys(packages).length > 0
 			? {
 					sourceRoots: {
-						...(options.sourceRoot ? { default: options.sourceRoot } : {}),
+						...(sourceRoot ? { default: sourceRoot } : {}),
 						packages,
 					},
 				}
 			: {}),
-		functions,
-		callSites,
+		functions: [...functions.values()],
+		callSites: [...callSites.values()],
 	});
 };
 

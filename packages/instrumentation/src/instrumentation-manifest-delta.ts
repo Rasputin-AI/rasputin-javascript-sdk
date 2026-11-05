@@ -3,6 +3,7 @@
  * destructures. The registry concatenates these deltas before upload.
  */
 import type {
+	FunctionMetricsDeclaration,
 	InstrumentationArgIdentifier,
 	InstrumentationParamBinding,
 	InstrumentationSkipReason,
@@ -36,6 +37,7 @@ export type RawManifestDestructure = {
 export type RawManifestFunction = {
 	plan: EncodedFunctionPlan;
 	functionId: string;
+	metricsDeclaration?: FunctionMetricsDeclaration;
 	filePath: string;
 	name: string;
 	startLine: number;

@@ -95,7 +95,7 @@ describe('unsupported constructor and sync generator coverage', () => {
 
 	test('manifest and configuration reporting count them as skipped', () => {
 		const filePath = fixture('unsupported-skip-manifest.ts');
-		const transformed = transformSource(source, { filePath });
+		const transformed = transformSource(source, { filePath, functionMetrics: true });
 		if (!transformed) throw new Error('expected transform');
 		recordInstrumentationManifestDelta(filePath, transformed.delta);
 		const snapshot = snapshotInstrumentationManifest();

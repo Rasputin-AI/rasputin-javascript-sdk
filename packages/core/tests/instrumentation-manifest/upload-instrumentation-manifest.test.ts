@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { gunzipSync } from 'node:zlib';
+import { functionMetricsTraceDeclaration } from '../../src/function-metrics/function-metrics-trace-declaration';
 import { uploadInstrumentationManifest } from '../../src/instrumentation-manifest/upload-instrumentation-manifest';
 
 const URL = 'http://localhost:3000/instrumentationManifest';
@@ -112,6 +113,7 @@ describe('uploadInstrumentationManifest', () => {
 			functions: [
 				{
 					functionId: 'rf_pad',
+					metricsDeclaration: functionMetricsTraceDeclaration({ runtimeId: 'rf_pad' }),
 					source: { packageRelativePath: `src/${'x'.repeat(40_000)}.ts` },
 					name: 'pad',
 					startLine: 1,

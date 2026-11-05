@@ -4,6 +4,8 @@
  * Keep in sync with `packages/~core/data-types/error-group-instrumentation-manifest.ts`.
  * ⚠️ DERIVATION LOCKSTEP — manifest schema must match the server.
  */
+
+import type { FunctionMetricsDeclaration } from '../function-metrics/function-metrics-wire';
 import type { SourcePosition } from '../source-identity/source-identity';
 
 export const INSTRUMENTATION_MANIFEST_SCHEMA_VERSION = 3;
@@ -30,6 +32,8 @@ export type InstrumentationManifestFunction = {
 	startColumn: number;
 	endLine: number;
 	endColumn: number;
+	/** Shared with metrics uploads; available before the function is ever called. */
+	metricsDeclaration: FunctionMetricsDeclaration;
 	instrumented?: boolean;
 	skipReason?: InstrumentationSkipReason;
 };

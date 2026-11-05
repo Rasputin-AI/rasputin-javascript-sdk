@@ -12,7 +12,8 @@
 			"!!fixtures/browser-prototype/dist",
 			"!!fixtures/browser-prototype/dist-plain",
 			"!!fixtures/browser-prototype/.rasputin",
-			"!!packages/sveltekit/fixtures"
+			"!!packages/sveltekit/fixtures",
+			"!!packages/core/fixtures/function-metrics"
 		]
 	},
 	"formatter": {
