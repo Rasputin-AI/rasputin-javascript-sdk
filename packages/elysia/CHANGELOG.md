@@ -1,5 +1,23 @@
 # @rasputin-ai/elysia
 
+## 0.13.1
+
+### Patch Changes
+
+- 796dc2a: Require `environment` to be `local`, `staging`, or `production`. Missing or any other value leaves the SDK inert.
+- 1a889d9: Function metrics start with a valid SDK client and export full-duration minute histograms. Set `functionMetrics.enabled: false` to turn them off. Collection uses the existing enter/fail/end instrumentation; the recorder can stay off.
+
+  Auto-instrumented successful calls share their completion timestamp between the recorder and metrics, avoiding a duplicate clock read.
+
+- Updated dependencies [796dc2a]
+- Updated dependencies [1a889d9]
+- Updated dependencies [1a889d9]
+- Updated dependencies [1a889d9]
+- Updated dependencies [1a889d9]
+- Updated dependencies [1a889d9]
+  - @rasputin-ai/core@0.13.1
+  - @rasputin-ai/node@0.13.1
+
 ## 0.13.0
 
 ### Patch Changes
