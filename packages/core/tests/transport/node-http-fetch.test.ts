@@ -116,6 +116,28 @@ describe('defaultIngestFetch', () => {
 		}
 	});
 
+	test('a 204 without Content-Length is complete before the socket closes', async () => {
+		const server = Bun.serve({
+			hostname: '127.0.0.1',
+			port: 0,
+			async fetch(request) {
+				await request.arrayBuffer();
+				return new Response(null, { status: 204 });
+			},
+		});
+		try {
+			const started = Date.now();
+			const response = await defaultIngestFetch()(`http://127.0.0.1:${server.port}/`, {
+				method: 'POST',
+				body: '{}',
+			});
+			expect(response.status).toBe(204);
+			expect(Date.now() - started).toBeLessThan(1_000);
+		} finally {
+			server.stop(true);
+		}
+	});
+
 	test('a slow response after TCP connect is not killed by the connect timer', async () => {
 		const server = Bun.serve({
 			hostname: '127.0.0.1',

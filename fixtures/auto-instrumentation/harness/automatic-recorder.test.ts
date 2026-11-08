@@ -288,6 +288,12 @@ beforeAll(async () => {
 				manifests.push(await decodeJson<ManifestUpload>(request));
 				return Response.json({ ok: true });
 			}
+			// Drain leftover POSTs. An unread keep-alive body hangs Node fetch
+			// against this Bun server, so the fixture never reaches process.exit(0).
+			await request.arrayBuffer();
+			if (url.pathname === '/ingest/functionMetrics') {
+				return new Response(null, { status: 204 });
+			}
 			return new Response('not found', { status: 404 });
 		},
 	});

@@ -248,8 +248,8 @@ export const createFunctionMetricsExporter = (input: {
 		if (closed || halted) return;
 		const abort = new AbortController();
 		const budget = timeoutMs ?? FLUSH_MS;
+		// Keep the deadline ref'd: unref + unref'd ingest sockets is Node exit 13 / Bun hang.
 		const timeout = setTimeout(() => abort.abort(), Math.max(0, budget));
-		timeout.unref?.();
 		try {
 			await runWork(abort.signal, async (signal) => {
 				if (closed || halted) return;
@@ -272,7 +272,6 @@ export const createFunctionMetricsExporter = (input: {
 			timer = undefined;
 			const abort = new AbortController();
 			const timeout = setTimeout(() => abort.abort(), SHUTDOWN_FLUSH_MS);
-			timeout.unref?.();
 			abortCurrent();
 			try {
 				await runWork(abort.signal, async (signal) => {

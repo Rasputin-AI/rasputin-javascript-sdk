@@ -439,6 +439,26 @@ describe('createFunctionMetricsExporter', () => {
 		await exporter.close();
 	});
 
+	test('a flush deadline aborts a hanging export', async () => {
+		const now = START_MS + 1_000;
+		const collector = collectorFor(() => now);
+		observe(collector, 'rf_hang_flush');
+		const exporter = createFunctionMetricsExporter({
+			collector,
+			url: 'http://rasputin.test/ingest/functionMetrics',
+			ingestToken: 'rdn_test',
+			fetch: async () => await new Promise<Response>(() => {}),
+			nowMs: () => now,
+			random: () => 0,
+			scheduleMs: 60_000,
+		});
+
+		const started = Date.now();
+		await exporter.flush(200);
+		expect(Date.now() - started).toBeLessThan(1_500);
+		await exporter.close();
+	});
+
 	test('close aborts a hanging export within the shutdown budget and seals the collector', async () => {
 		const now = START_MS + 1_000;
 		const collector = collectorFor(() => now);
