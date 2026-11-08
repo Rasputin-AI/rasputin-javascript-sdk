@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Frame } from '../../src/normalize-frames/normalize-frames';
 import { createSuppression } from '../../src/suppression/create-suppression';
+import type { SuppressionDecideInput } from '../../src/suppression/suppression-types';
 
 const frame = (file: string, fn = 'main'): Frame => ({
 	generated: { file, line: 10, column: 1 },
@@ -9,9 +10,7 @@ const frame = (file: string, fn = 'main'): Frame => ({
 	in_app: true,
 });
 
-const input = (
-	overrides: Partial<Parameters<ReturnType<typeof createSuppression>['decide']>[0]> = {},
-) => ({
+const input = (overrides: Partial<SuppressionDecideInput> = {}): SuppressionDecideInput => ({
 	errorType: 'TypeError',
 	message: 'something broke',
 	frames: [frame('src/app.ts'), frame('src/lib.ts'), frame('src/util.ts')],

@@ -2,9 +2,10 @@
  * Fingerprints a manifest so investigation can tell whether the release source still matches
  * what ran at capture time.
  */
+
+import { sha256Hex } from '../generic/sha256-hex';
 import type { InstrumentationManifestContent } from '../instrumentation-manifest/instrumentation-manifest-types';
 import { canonicalJson } from './canonical-json';
-import { sha256Hex } from './sha256';
 
 const hashCache = new WeakMap<object, string>();
 

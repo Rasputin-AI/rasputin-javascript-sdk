@@ -103,7 +103,7 @@ describe('already-instrumented source is not wrapped again', () => {
 		const filePath = resolve(
 			'packages/node/tests/auto-instrumentation/fixtures/already-manifest.ts',
 		);
-		const first = transformSource(source, { filePath });
+		const first = transformSource(source, { filePath, functionMetrics: true });
 		if (!first) throw new Error('transform failed');
 		recordInstrumentationManifestDelta(filePath, first.delta);
 		const second = transformSource(first.code, { filePath });

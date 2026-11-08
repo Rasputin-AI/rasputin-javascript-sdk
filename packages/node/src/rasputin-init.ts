@@ -8,11 +8,14 @@ import {
 	type CaptureContext,
 	copyRedactKeys,
 	createClient,
+	type FunctionMetricsOptions,
 	isClientEnabled,
 	type RasputinClient,
 	type RasputinClientStats,
 	type RasputinOptions,
+	resolveClientActivation,
 	type SourceVerification,
+	type TransportFetch,
 } from '@rasputin-ai/core';
 import { loadInstrumentationManifestIfPresent } from './auto-instrumentation/instrumentation-manifest-registry';
 import { scheduleInstrumentationManifestUpload } from './auto-instrumentation/schedule-instrumentation-manifest-upload';
@@ -26,6 +29,11 @@ import {
 import type { AdaptiveRecordingPolicy } from './execution-recorder/adaptive-recording-policy';
 import { installAutomaticExecutionRuntime } from './execution-recorder/automatic-runtime';
 import { bindAdaptiveRecorder } from './execution-recorder/bind-adaptive-recorder';
+import {
+	bindFunctionMetrics,
+	type FunctionMetricsBindings,
+	releaseFunctionMetricsBindings,
+} from './function-metrics/bind-function-metrics';
 import { installGlobalHandlers } from './install-global-handlers';
 import { SDK_NAME, SDK_VERSION } from './sdk-meta';
 
@@ -53,6 +61,18 @@ export type RasputinNodeOptions = RasputinOptions & {
 	 * Set false when the host owns process shutdown.
 	 */
 	installTransportSignalHandlers?: boolean;
+	/**
+	 * Function-level counts, failures, and duration histograms. On with a
+	 * valid client. Set `enabled: false` to turn them off. Independent of
+	 * `executionRecorder`. A build key is optional; omit it to use the
+	 * server artifact id or a process fallback.
+	 */
+	functionMetrics?: FunctionMetricsOptions;
+};
+
+/** @internal Test seams omitted from the published declaration surface. */
+type RasputinNodeHooks = {
+	fetch?: TransportFetch;
 };
 
 export type RasputinNodeClientStats = RasputinClientStats & {
@@ -99,6 +119,7 @@ const withExecution = (
 	},
 	uninstallHandlers: () => void = () => {},
 	policy?: AdaptiveRecordingPolicy,
+	metrics?: FunctionMetricsBindings,
 ): RasputinNodeClient => {
 	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(runtime) : () => {};
 	const manifestUpload = scheduleInstrumentationManifestUpload(manifest);
@@ -118,10 +139,12 @@ const withExecution = (
 			await client.flush(timeoutMs);
 			if (timeoutMs === undefined) {
 				await policy?.flush();
+				await metrics?.exporter.flush();
 				await manifestUpload.wait();
 				return;
 			}
 			await policy?.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
+			await metrics?.exporter.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 			await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 		},
 		close: async () => {
@@ -131,6 +154,7 @@ const withExecution = (
 			manifestUpload.disconnect();
 			const startedAt = Date.now();
 			await policy?.close();
+			await releaseFunctionMetricsBindings(metrics);
 			await client.close();
 			await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 		},
@@ -149,10 +173,32 @@ const withExecution = (
  *   environment: 'production',
  * });
  */
-export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient => {
+export function RasputinInit(options: RasputinNodeOptions): RasputinNodeClient;
+/** @internal Test overload; omitted from the published declaration surface. */
+export function RasputinInit(
+	options: RasputinNodeOptions,
+	hooks: RasputinNodeHooks,
+): RasputinNodeClient;
+export function RasputinInit(
+	options: RasputinNodeOptions,
+	hooks: RasputinNodeHooks = {},
+): RasputinNodeClient {
 	try {
 		const enabled = isClientEnabled(options);
+		const activation = resolveClientActivation(options);
 		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
+		const metrics = activation.enabled
+			? bindFunctionMetrics({
+					options: options.functionMetrics,
+					clientEnabled: true,
+					environment: activation.environment,
+					release: activation.release,
+					ingestToken: activation.ingestToken,
+					apiUrl: activation.apiUrl,
+					fetch: hooks.fetch,
+				})
+			: undefined;
+
 		const { runtime, policy } = bindAdaptiveRecorder({
 			executionRecorder: options.executionRecorder,
 			recorderEnabled,
@@ -165,11 +211,14 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 			sdkName: SDK_NAME,
 			sdkVersion: SDK_VERSION,
 			scrubPII: options.scrubPII,
+			fetch: hooks.fetch,
+			functionMetrics: metrics?.collector,
 		});
 
 		const client = createClient(options, {
 			sdkVersion: SDK_VERSION,
 			sdkName: SDK_NAME,
+			fetch: hooks.fetch,
 			installTransportSignalHandlers: options.installTransportSignalHandlers,
 			redactKeys: copyRedactKeys(options.executionRecorder?.redactKeys),
 			resolveObservation: (observation) => runtime.getErrorState(observation),
@@ -187,7 +236,7 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 		const wrappedClient = withExecution(
 			client,
 			runtime,
-			recorderEnabled,
+			recorderEnabled || Boolean(metrics),
 			{
 				projectApiKey: options.projectApiKey,
 				release: options.release,
@@ -199,6 +248,7 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 			},
 			() => uninstallHandlers(),
 			policy,
+			metrics,
 		);
 
 		if (enabled && options.installGlobalHandlers !== false) {
@@ -222,4 +272,4 @@ export const RasputinInit = (options: RasputinNodeOptions): RasputinNodeClient =
 			},
 		);
 	}
-};
+}

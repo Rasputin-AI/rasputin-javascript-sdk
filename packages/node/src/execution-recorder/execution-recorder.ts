@@ -7,6 +7,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
 	type ErrorObservation,
+	functionMetricsTraceDeclaration,
 	type RuntimeCaptureProfile,
 	type RuntimeExecutionEvent,
 	type RuntimeFunctionDefinition,
@@ -22,6 +23,14 @@ import {
 	runExactlyOnce,
 } from '@rasputin-ai/recorder';
 import { paramsForRuntimeFunction } from '../auto-instrumentation/instrumentation-manifest-registry';
+import { createMetricsOnlyRuntime } from '../function-metrics/create-metrics-only-runtime';
+import { functionMetricDeclarationFor } from '../function-metrics/function-metric-declaration-registry';
+import { internPreparedMetrics } from '../function-metrics/intern-prepared-metrics';
+import {
+	completeMetricsResult,
+	finishMetricsCall,
+	startMetricsCall,
+} from '../function-metrics/settle-function-metrics';
 import {
 	sanitizeDynamicDurationSampling,
 	sanitizeFullCaptureDurationMs,
@@ -127,6 +136,7 @@ type ActiveExecution = {
 	retainSuccess?: boolean;
 	sessionId?: string;
 	sessionRecordingEnqueued?: boolean;
+	metricsExecutionHandle?: number;
 };
 
 type ExecutionStore = {
@@ -331,7 +341,16 @@ export const createExecutionRecorder = (
 	options: ExecutionRecorderOptions | undefined,
 	hooks: ExecutionRecorderHooks = {},
 ): ExecutionRuntime => {
-	if (!options?.enabled) return noOpExecution;
+	if (!options?.enabled) {
+		return hooks.functionMetrics ? createMetricsOnlyRuntime(hooks.functionMetrics) : noOpExecution;
+	}
+	const functionMetrics = hooks.functionMetrics;
+	const bindMetricsExecution = (recording: ActiveExecution) => {
+		if (!functionMetrics) return;
+		recording.metricsExecutionHandle = functionMetrics.internExecutionKey(
+			executionTypeKey(recording.execution),
+		);
+	};
 	warnIfMissingAsyncContextFrame();
 	const adaptiveEnabled = options.adaptive?.enabled === true;
 	const fullCaptureDurationMs = sanitizeFullCaptureDurationMs(
@@ -675,6 +694,7 @@ export const createExecutionRecorder = (
 			excluded: excludesSource(definition),
 			estimatedCallBytes: estimatedCallBytesFor(definition.functionId),
 			omitCallValues: false,
+			metricsDeclaration: functionMetricDeclarationFor(definition.functionId),
 		});
 		internedPlans.set(definition.functionId, plan);
 		return plan;
@@ -695,6 +715,7 @@ export const createExecutionRecorder = (
 				excluded: excludesSource(withParams),
 				estimatedCallBytes: estimatedCallBytesFor(withParams.functionId),
 				omitCallValues: encodedPlanOmitsCallValues(encoded),
+				metricsDeclaration: functionMetricDeclarationFor(withParams.functionId),
 			});
 		});
 		preparedModules.set(plans, prepared);
@@ -1325,7 +1346,10 @@ export const createExecutionRecorder = (
 			}
 			const recorderStartedAtNs = process.hrtime.bigint();
 			recording.finished = true;
-			if (metadata) mergeExecutionMetadata(recording.execution, metadata);
+			if (metadata) {
+				mergeExecutionMetadata(recording.execution, metadata);
+				bindMetricsExecution(recording);
+			}
 			stats.activeExecutions = Math.max(0, stats.activeExecutions - 1);
 			if (recording.runFailed && !recording.hasError) {
 				retainFailure(recording);
@@ -1400,6 +1424,7 @@ export const createExecutionRecorder = (
 				sessionCaptureSnapshot,
 			};
 			if (identityComplete) tryAdmitLiveSession(recording);
+			bindMetricsExecution(recording);
 			stats.activeExecutions++;
 			stats.peakActiveExecutions = Math.max(stats.peakActiveExecutions, stats.activeExecutions);
 			liveRecordings.push(recording);
@@ -1451,6 +1476,7 @@ export const createExecutionRecorder = (
 					try {
 						mergeExecutionMetadata(recording.execution, nextMetadata);
 						completeIdentityFromSnapshot(recording);
+						bindMetricsExecution(recording);
 					} catch {
 						// Label completion cannot affect the host request.
 					}
@@ -1476,9 +1502,29 @@ export const createExecutionRecorder = (
 		callback: () => T,
 		omitValues?: boolean,
 	): T {
+		const functionHandle =
+			functionMetrics && !plan.excluded ? internPreparedMetrics(functionMetrics, plan) : undefined;
+		const executionHandle = store?.recording.metricsExecutionHandle;
+		const startedNs = startMetricsCall(functionMetrics, functionHandle, executionHandle);
+		const settle = (value: unknown, failed: boolean) => {
+			if (
+				!functionMetrics ||
+				startedNs === undefined ||
+				functionHandle === undefined ||
+				executionHandle === undefined
+			) {
+				return;
+			}
+			if (failed) {
+				finishMetricsCall(functionMetrics, functionHandle, executionHandle, startedNs, true);
+				return;
+			}
+			completeMetricsResult(functionMetrics, functionHandle, executionHandle, startedNs, value);
+		};
+
 		let startedCallback = false;
 		try {
-			return runPreparedFunctionFromStoreInner(
+			const result = runPreparedFunctionFromStoreInner(
 				store,
 				plan,
 				args,
@@ -1488,9 +1534,16 @@ export const createExecutionRecorder = (
 				},
 				omitValues,
 			);
+			settle(result, false);
+			return result;
 		} catch (error) {
-			if (startedCallback) throw error;
-			return callback();
+			if (startedCallback) {
+				settle(error, true);
+				throw error;
+			}
+			const result = callback();
+			settle(result, false);
+			return result;
 		}
 	};
 
@@ -1720,6 +1773,11 @@ export const createExecutionRecorder = (
 		declare captureDroppedThrow: boolean;
 		declare callerClaimed: boolean;
 		declare previousFunctionId: string | undefined;
+		declare metricsOpen: boolean;
+		declare metricsFailed: boolean;
+		declare metricsFunctionHandle: number;
+		declare metricsExecutionHandle: number;
+		declare metricsStartedNs: bigint;
 
 		constructor(
 			mode: CallMode,
@@ -1754,6 +1812,11 @@ export const createExecutionRecorder = (
 			this.group = group;
 			this.captureDroppedThrow = captureDroppedThrow;
 			this.callerClaimed = false;
+			this.metricsOpen = false;
+			this.metricsFailed = false;
+			this.metricsFunctionHandle = 0;
+			this.metricsExecutionHandle = 0;
+			this.metricsStartedNs = 0n;
 		}
 
 		claimCaller() {
@@ -1793,6 +1856,7 @@ export const createExecutionRecorder = (
 			try {
 				if (this.status === 'failed') return;
 				this.status = 'failed';
+				this.metricsFailed = true;
 				if (this.mode === 'captured') writeCapturedThrow(this, error);
 				else if (this.mode === 'suppressed' && this.plan) {
 					captureCompletedThrow(
@@ -1823,18 +1887,40 @@ export const createExecutionRecorder = (
 		}
 
 		end() {
+			let endedAtNs: bigint | undefined;
+			if (this.metricsOpen && functionMetrics) {
+				this.metricsOpen = false;
+				try {
+					// Reuse this boundary timestamp for both metrics and the recorder.
+					endedAtNs = readCallClock();
+					finishMetricsCall(
+						functionMetrics,
+						this.metricsFunctionHandle,
+						this.metricsExecutionHandle,
+						this.metricsStartedNs,
+						this.metricsFailed,
+						endedAtNs,
+					);
+				} catch {
+					// A clock failure must not prevent recorder cleanup or change the result.
+				}
+			}
 			if (this.mode === 'expired') return;
 			try {
 				if (this.status !== 'failed') {
 					if (this.mode === 'captured') {
-						writeCapturedExit(this, this.status === 'left' ? this.pendingReturn : undefined);
+						writeCapturedExit(
+							this,
+							this.status === 'left' ? this.pendingReturn : undefined,
+							endedAtNs,
+						);
 					} else if (this.mode === 'suppressed' && this.group) {
 						recordSuppressedCall(
 							this.recording,
 							this.group,
 							this.parentCallId,
 							this.startedAtNs,
-							this.timed ? readCallClock() : 0n,
+							this.timed ? (endedAtNs ?? readCallClock()) : 0n,
 							this.timed,
 						);
 					} else if (this.mode === 'dropped') {
@@ -1916,9 +2002,9 @@ export const createExecutionRecorder = (
 		if (currentStore() !== expected && frame.plan) degradeAttribution(frame.recording, frame.plan);
 	};
 
-	const writeCapturedExit = (frame: CallFrame, value: unknown) => {
+	const writeCapturedExit = (frame: CallFrame, value: unknown, completedAtNs?: bigint) => {
 		if (!frame.recording.journal) return;
-		const endedAtNs = frame.timed ? readCallClock() : undefined;
+		const endedAtNs = frame.timed ? (completedAtNs ?? readCallClock()) : undefined;
 		const returnValue = exitPayload(frame.recording, frame.omitCallValues, value);
 		if (endedAtNs !== undefined) {
 			frame.recording.journal.finishCall(
@@ -1955,6 +2041,25 @@ export const createExecutionRecorder = (
 		capturedError.commit();
 	};
 
+	const armCallFrameMetrics = (frame: CallFrame, plan: PreparedFunctionPlan) => {
+		if (!functionMetrics || plan.excluded) return;
+		const functionHandle = internPreparedMetrics(functionMetrics, plan);
+		const reuseStart = frame.timed && frame.startedAtNs !== 0n ? frame.startedAtNs : undefined;
+		const startedNs = startMetricsCall(
+			functionMetrics,
+			functionHandle,
+			frame.recording.metricsExecutionHandle,
+			reuseStart,
+		);
+		if (startedNs === undefined || functionHandle === undefined) return;
+		const executionHandle = frame.recording.metricsExecutionHandle;
+		if (executionHandle === undefined) return;
+		frame.metricsOpen = true;
+		frame.metricsFunctionHandle = functionHandle;
+		frame.metricsExecutionHandle = executionHandle;
+		frame.metricsStartedNs = startedNs;
+	};
+
 	const activateUncaptured = (
 		mode: CallMode,
 		recording: ActiveExecution,
@@ -1985,6 +2090,7 @@ export const createExecutionRecorder = (
 		);
 		frame.claimCaller();
 		enterStore(frame, parentStore);
+		armCallFrameMetrics(frame, plan);
 		return frame;
 	};
 
@@ -2002,7 +2108,7 @@ export const createExecutionRecorder = (
 		if (store.recording.finished) {
 			if (!store.recording.budgetExpired && !store.recording.evicted) return noopHandle;
 			const expiredStore: ExecutionStore = { recording: store.recording };
-			return new CallFrame(
+			const expired = new CallFrame(
 				'expired',
 				store.recording,
 				expiredStore,
@@ -2017,6 +2123,8 @@ export const createExecutionRecorder = (
 				undefined,
 				false,
 			);
+			armCallFrameMetrics(expired, plan);
+			return expired;
 		}
 		stats.functionCallsObserved++;
 		const recording = store.recording;
@@ -2042,6 +2150,7 @@ export const createExecutionRecorder = (
 				false,
 			);
 			enterStore(frame, excludedStore);
+			armCallFrameMetrics(frame, plan);
 			return frame;
 		}
 
@@ -2166,6 +2275,7 @@ export const createExecutionRecorder = (
 			false,
 		);
 		enterStore(captured, callStore);
+		armCallFrameMetrics(captured, plan);
 		return captured;
 	};
 
@@ -2238,6 +2348,11 @@ export const createExecutionRecorder = (
 				? manualFunctionDefinition(input)
 				: { ...input, functionId: runtimeFunctionId(input) };
 		const plan = preparePlan(definition);
+
+		plan.metricsDeclaration ??= functionMetricsTraceDeclaration({
+			runtimeId: definition.functionId,
+		});
+
 		return function __rasputinHandleRun__(this: TThis, ...args: TArgs): TResult {
 			if (new.target) {
 				throw new TypeError('execution.trace() wraps function calls, not constructors');

@@ -6,7 +6,7 @@ import { resetBrowserHandlerDedup } from '../src/install-browser-handlers.ts';
 const SLOT = Symbol.for('rasputin.browser.client.v1');
 const TEST_DSN = 'http://rdn_test@localhost/proj_test';
 const TEST_RELEASE = 'a39498e31207580763ebac2c752a82fdb30b133b';
-const TEST_ENVIRONMENT = 'local';
+const TEST_ENVIRONMENT = 'local' as const;
 const TEST_BUILD_ID = 'b_test_compile';
 
 const required = {

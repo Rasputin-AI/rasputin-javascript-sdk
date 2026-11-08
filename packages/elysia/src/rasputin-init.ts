@@ -8,10 +8,12 @@ import {
 	type CaptureContext,
 	copyRedactKeys,
 	createClient,
+	type FunctionMetricsOptions,
 	isClientEnabled,
 	parseDsn,
 	type RasputinClient,
 	type RasputinOptions,
+	resolveClientActivation,
 	resolveEndpointUrls,
 	scheduleAnnounceDeploy,
 } from '@rasputin-ai/core';
@@ -23,11 +25,14 @@ import type {
 import {
 	type AdaptiveRecordingPolicy,
 	bindAdaptiveRecorder,
+	bindFunctionMetrics,
 	createExecutionRecorder,
 	type ExecutionRuntime,
 	type ExecutionRuntimeScope,
+	type FunctionMetricsBindings,
 	installAutomaticExecutionRuntime,
 	installGlobalHandlers,
+	releaseFunctionMetricsBindings,
 	scheduleInstrumentationManifestUpload,
 } from '@rasputin-ai/node/internal';
 import { Elysia } from 'elysia';
@@ -62,6 +67,11 @@ export type RasputinElysiaOptions = RasputinOptions & {
 	 * Set false when the host owns process shutdown.
 	 */
 	installTransportSignalHandlers?: boolean;
+	/**
+	 * Opt-in function-level aggregate metrics. Off unless `enabled` is `true`.
+	 * Independent of `executionRecorder`.
+	 */
+	functionMetrics?: FunctionMetricsOptions;
 };
 
 /** @internal Test seams for exercising the integration without mutating process globals. */
@@ -104,6 +114,7 @@ const withExecution = (
 	},
 	uninstallHandlers: () => void = () => {},
 	policy?: AdaptiveRecordingPolicy,
+	metrics?: FunctionMetricsBindings,
 ): { client: RasputinNodeClient; startManifestUpload: () => void } => {
 	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(runtime) : () => {};
 	const manifestUpload = scheduleInstrumentationManifestUpload({
@@ -127,10 +138,12 @@ const withExecution = (
 				await client.flush(timeoutMs);
 				if (timeoutMs === undefined) {
 					await policy?.flush();
+					await metrics?.exporter.flush();
 					await manifestUpload.wait();
 					return;
 				}
 				await policy?.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
+				await metrics?.exporter.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 				await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 			},
 			close: async () => {
@@ -140,6 +153,7 @@ const withExecution = (
 				manifestUpload.disconnect();
 				const startedAt = Date.now();
 				await policy?.close();
+				await releaseFunctionMetricsBindings(metrics);
 				await client.close();
 				await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 			},
@@ -201,7 +215,7 @@ const mergeRequestMetadata = (
 const buildPlugin = (
 	client: RasputinNodeClient,
 	runtime: ExecutionRuntime,
-	recorderEnabled: boolean,
+	wrapRequests: boolean,
 ) => {
 	const executionBoundary = ((handler: ElysiaRequestHandler, initialRequest: Request) => {
 		return (request: Request) => {
@@ -238,7 +252,7 @@ const buildPlugin = (
 	const plugin = new Elysia({ name: 'rasputin' }).decorate('rasputin', client);
 	// Elysia's higher-order request wrapper is the only lifecycle boundary that
 	// surrounds parsing, handlers, and error hooks without reading the body.
-	if (recorderEnabled) plugin.wrap(executionBoundary);
+	if (wrapRequests) plugin.wrap(executionBoundary);
 
 	return plugin
 		.onBeforeHandle({ as: 'global' }, ({ request, route }) => {
@@ -307,7 +321,26 @@ export function RasputinInit(
 		} = hooks;
 
 		const enabled = isClientEnabled(options);
+		const activation = resolveClientActivation({
+			enabled: options.enabled,
+			dsn: options.dsn,
+			projectApiKey: options.projectApiKey,
+			apiUrl: options.apiUrl,
+			release: options.release,
+			environment: options.environment,
+		});
 		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
+		const metrics = activation.enabled
+			? bindFunctionMetrics({
+					options: options.functionMetrics,
+					clientEnabled: true,
+					environment: activation.environment,
+					release: activation.release,
+					ingestToken: activation.ingestToken,
+					apiUrl: activation.apiUrl,
+					fetch,
+				})
+			: undefined;
 		const { runtime, policy } = bindAdaptiveRecorder({
 			executionRecorder: options.executionRecorder,
 			recorderEnabled,
@@ -321,6 +354,7 @@ export function RasputinInit(
 			sdkName: SDK_NAME,
 			sdkVersion: SDK_VERSION,
 			scrubPII: options.scrubPII,
+			functionMetrics: metrics?.collector,
 		});
 
 		const client = createClient(options, {
@@ -337,7 +371,7 @@ export function RasputinInit(
 		const { client: wrappedClient, startManifestUpload } = withExecution(
 			client,
 			runtime,
-			recorderEnabled,
+			recorderEnabled || Boolean(metrics),
 			{
 				projectApiKey: options.projectApiKey,
 				release: options.release,
@@ -350,6 +384,7 @@ export function RasputinInit(
 			},
 			() => uninstallHandlers(),
 			policy,
+			metrics,
 		);
 
 		if (enabled && installProcessHandlers) {
@@ -357,23 +392,25 @@ export function RasputinInit(
 		}
 
 		// Announce after listen so a self-hosted API can reach its own /deploy.
-		const plugin = buildPlugin(wrappedClient, runtime, recorderEnabled).onStart(() => {
-			startManifestUpload();
-			if (!enabled || announceDeploy === false) return;
-			const parsed = parseDsn(options.dsn);
-			const apiUrl =
-				typeof options.apiUrl === 'string' && options.apiUrl.trim()
-					? options.apiUrl.trim()
-					: parsed?.apiUrl;
-			if (!apiUrl) return;
-			scheduleAnnounceDeploy({
-				deployUrl: resolveEndpointUrls(apiUrl).deployUrl,
-				projectApiKey: options.projectApiKey,
-				environment: options.environment,
-				release: options.release,
-				fetch,
-			});
-		});
+		const plugin = buildPlugin(wrappedClient, runtime, recorderEnabled || Boolean(metrics)).onStart(
+			() => {
+				startManifestUpload();
+				if (!enabled || announceDeploy === false) return;
+				const parsed = parseDsn(options.dsn);
+				const apiUrl =
+					typeof options.apiUrl === 'string' && options.apiUrl.trim()
+						? options.apiUrl.trim()
+						: parsed?.apiUrl;
+				if (!apiUrl) return;
+				scheduleAnnounceDeploy({
+					deployUrl: resolveEndpointUrls(apiUrl).deployUrl,
+					projectApiKey: options.projectApiKey,
+					environment: options.environment,
+					release: options.release,
+					fetch,
+				});
+			},
+		);
 
 		return {
 			client: wrappedClient,

@@ -36,6 +36,7 @@ const gzipAsyncPayload = (
 		};
 		const onAbort = () => finish(abortError());
 		signal?.addEventListener('abort', onAbort, { once: true });
+		if (signal?.aborted) onAbort();
 		const options = gzipOptions(gzipLevel);
 		if (options) gzip(raw, options, finish);
 		else gzip(raw, finish);

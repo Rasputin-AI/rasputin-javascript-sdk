@@ -366,11 +366,14 @@ beforeAll(async () => {
 					results: [],
 				});
 			}
+			// Drain leftover POSTs. An unread keep-alive body hangs Node fetch
+			// against this Bun server, so the fixture never reaches process.exit(0).
+			await req.arrayBuffer();
 			if (url.pathname === '/deploy') {
-				// Drain the POST body. An unread keep-alive body hangs Node 24 fetch
-				// against Bun 1.2's server, so the fixture never exits.
-				await req.arrayBuffer();
 				return Response.json({ ok: true });
+			}
+			if (url.pathname === '/ingest/functionMetrics') {
+				return new Response(null, { status: 204 });
 			}
 			return new Response('not found', { status: 404 });
 		},

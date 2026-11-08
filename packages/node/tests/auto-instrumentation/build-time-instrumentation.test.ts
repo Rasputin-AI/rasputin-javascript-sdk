@@ -50,12 +50,20 @@ describe('build-time compiled ESM instrumentation', () => {
 			}),
 		});
 		expect(readFileSync(result.manifestPath, 'utf8')).toContain('"name": "fail"');
+		const declaration = result.manifest?.functions[0]?.metricsDeclaration;
+		expect(declaration?.runtime_id).toBe(result.manifest?.functions[0]?.functionId);
+		expect(declaration?.logical_key).toMatch(/^[0-9a-f]{64}$/);
+		expect(
+			JSON.parse(readFileSync(result.manifestPath, 'utf8')).functions[0].metricsDeclaration,
+		).toEqual(declaration);
 		expect(readFileSync(result.manifestPath.replace(/\.json$/, '.hash'), 'utf8').trim()).toBe(
 			hashInstrumentationManifest(result.manifest!),
 		);
 
 		const transformed = readFileSync(join(distDir, 'orders.js'), 'utf8');
 		expect(transformed).toContain('__rasputinPlans__');
+		expect(transformed).toContain('__rasputinRegisterFunctionMetricDeclarations');
+		expect(transformed).not.toContain('__RASPUTIN_FUNCTION_METRICS_BUILD_KEY__');
 		expect(transformed).not.toContain('typescript');
 
 		const moduleUrl = pathToFileURL(join(distDir, 'orders.js')).href;

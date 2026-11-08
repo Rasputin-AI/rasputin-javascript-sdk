@@ -18,6 +18,11 @@ export type { Edit } from './edits';
 export { applyEdits, compareEdits, uniqueName, wrap } from './edits';
 export type { ExactTransformMap } from './exact-transform-map';
 export { exactTransformMap } from './exact-transform-map';
+export {
+	FUNCTION_METRIC_DECLARATION_PENDING,
+	FUNCTION_METRIC_DECLARATION_REGISTER,
+	withFunctionMetricDeclarationRegistration,
+} from './function-metric-declaration-registration';
 export type { InstrumentedBrowserSource } from './instrument-browser-source';
 export { instrumentBrowserSource } from './instrument-browser-source';
 export type { JsonProducerSource } from './instrument-json-producers';

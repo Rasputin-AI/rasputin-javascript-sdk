@@ -4,8 +4,10 @@ import {
 	resolveEndpointUrls,
 	type TransportFetch,
 } from '@rasputin-ai/core';
+import type { FunctionMetricsCollector } from '../function-metrics/function-metrics-collector';
 import type { AdaptiveRecordingPolicy } from './adaptive-recording-policy';
 import { createExecutionRecorder } from './execution-recorder';
+import type { ExecutionRecorderHooks } from './execution-recorder-hooks';
 import type { ExecutionRecorderOptions, ExecutionRuntime } from './execution-recorder-types';
 import { createExecutionRecordingCoordinator } from './execution-recording-sync';
 
@@ -22,6 +24,7 @@ export const bindAdaptiveRecorder = (input: {
 	sdkName: string;
 	sdkVersion: string;
 	scrubPII?: boolean;
+	functionMetrics?: FunctionMetricsCollector;
 }): { runtime: ExecutionRuntime; policy?: AdaptiveRecordingPolicy } => {
 	const options = input.executionRecorder;
 	const adaptiveEnabled = options?.adaptive?.enabled === true;
@@ -53,19 +56,23 @@ export const bindAdaptiveRecorder = (input: {
 				})
 			: undefined;
 
+	const recorderHooks: ExecutionRecorderHooks = {};
+
+	if (coordinator) {
+		recorderHooks.policySnapshot = coordinator.peek;
+		recorderHooks.onQualifyingFailure = adaptiveEnabled ? coordinator.activate : undefined;
+		recorderHooks.getStats = coordinator.getStats;
+		recorderHooks.sessionCaptureSnapshot = coordinator.peekSessions;
+		recorderHooks.consumeSession = coordinator.consumeSession;
+		recorderHooks.observeExecutionType = coordinator.observeType;
+		recorderHooks.onSessionRecording = coordinator.enqueueRecording;
+	}
+
+	if (input.functionMetrics) recorderHooks.functionMetrics = input.functionMetrics;
+
 	const runtime = createExecutionRecorder(
 		{ ...options, enabled: input.recorderEnabled },
-		coordinator
-			? {
-					policySnapshot: coordinator.peek,
-					onQualifyingFailure: adaptiveEnabled ? coordinator.activate : undefined,
-					getStats: coordinator.getStats,
-					sessionCaptureSnapshot: coordinator.peekSessions,
-					consumeSession: coordinator.consumeSession,
-					observeExecutionType: coordinator.observeType,
-					onSessionRecording: coordinator.enqueueRecording,
-				}
-			: undefined,
+		recorderHooks,
 	);
 
 	return { runtime, policy: coordinator };

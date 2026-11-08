@@ -5,6 +5,7 @@
  */
 import * as nodeModule from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { registerFunctionMetricDeclarations } from '../function-metrics/function-metric-declaration-registry';
 import { recordInstrumentationManifestDelta } from './instrumentation-manifest-registry';
 import { isApplicationSource } from './source-classification';
 import { createSourceMapLocationMapper } from './source-map-locations';
@@ -53,6 +54,7 @@ export const registerRasputinNodeHooks = (
 	}
 
 	const debug = process.env.RASPUTIN_DEBUG === '1';
+
 	registerHooks({
 		load(url, context, nextLoad) {
 			const result = nextLoad(url, context);
@@ -79,8 +81,12 @@ export const registerRasputinNodeHooks = (
 				const transformed = transformSourceCached(source, {
 					filePath,
 					mapLocation: createSourceMapLocationMapper(filePath, source),
+					functionMetrics: true,
 				});
 				if (!transformed) return result;
+				if (transformed.declarations) {
+					registerFunctionMetricDeclarations(transformed.declarations);
+				}
 				recordInstrumentationManifestDelta(filePath, transformed.delta);
 				if (debug) {
 					console.info(

@@ -81,12 +81,13 @@ const tryParseHttpResponse = (raw: Buffer, connectionClosed: boolean): Response 
 		if (colon < 0) continue;
 		headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
 	}
+	const statusCode = Number(status[1]);
 	const body = raw.subarray(split + 4);
 	if (headers.get('transfer-encoding')?.toLowerCase().includes('chunked')) {
 		const decoded = tryDecodeChunked(body);
 		return decoded === null
 			? null
-			: new Response(toResponseBody(decoded), { status: Number(status[1]), headers });
+			: new Response(toResponseBody(decoded), { status: statusCode, headers });
 	}
 	const lengthHeader = headers.get('content-length');
 	if (lengthHeader !== null) {
@@ -94,12 +95,17 @@ const tryParseHttpResponse = (raw: Buffer, connectionClosed: boolean): Response 
 		if (!Number.isInteger(length) || length < 0) throw new Error('invalid content-length');
 		if (body.length < length) return null;
 		return new Response(toResponseBody(body.subarray(0, length)), {
-			status: Number(status[1]),
+			status: statusCode,
 			headers,
 		});
 	}
+	// 1xx / 204 / 304 never carry a body. Waiting for close hangs keep-alive.
+	if (statusCode === 204 || statusCode === 304 || (statusCode >= 100 && statusCode < 200)) {
+		return new Response(null, { status: statusCode, headers });
+	}
+
 	return connectionClosed
-		? new Response(toResponseBody(body), { status: Number(status[1]), headers })
+		? new Response(toResponseBody(body), { status: statusCode, headers })
 		: null;
 };
 

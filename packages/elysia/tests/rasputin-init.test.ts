@@ -13,7 +13,7 @@ const recordingFetch = (): { fetch: TestFetch; received: Captured[] } => {
 	const fetch: TestFetch = async (input, init) => {
 		received.push({
 			url: String(input),
-			body: init?.body ? JSON.parse(String(init.body)) : null,
+			body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
 			authorization: new Headers(init?.headers).get('authorization'),
 		});
 		return Response.json({ ok: true });

@@ -1,3 +1,4 @@
+import type { FunctionMetricsCollector } from '../function-metrics/function-metrics-collector';
 import type {
 	ExecutionMetadata,
 	ExecutionRecorderStats,
@@ -44,4 +45,6 @@ export type ExecutionRecorderHooks = {
 	consumeSession?: (executionKey: string, sessionId?: string) => SessionCaptureView | undefined;
 	observeExecutionType?: (executionKey: string) => void;
 	onSessionRecording?: (payload: SessionRecordingPayload) => void;
+	/** In-memory function metrics. Still counted when the recorder journal is off. */
+	functionMetrics?: FunctionMetricsCollector;
 };

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { resetSourceIdentityCache } from '@rasputin-ai/core';
 import {
 	resolveTransformCacheDir,
 	transformSourceCached,
@@ -16,6 +17,7 @@ const tempCache = () => {
 };
 
 afterEach(() => {
+	resetSourceIdentityCache();
 	for (const directory of caches.splice(0)) {
 		rmSync(directory, { recursive: true, force: true });
 	}
@@ -100,5 +102,116 @@ describe('transform disk cache', () => {
 			);
 		}
 		expect(readdirSync(directory)).toHaveLength(2);
+	});
+
+	test('keeps the same declaration identity on cold and warm caches', () => {
+		const directory = tempCache();
+		const filePath = resolve('packages/node/tests/auto-instrumentation/fixtures/metrics-cache.ts');
+		const source = 'export function add(a, b) { return a + b; }\n';
+		const mapLocation = () => ({ filePath: 'src/billing/add.ts', line: 1, column: 1 });
+		const first = transformSourceCached(
+			source,
+			{
+				filePath,
+				verifyTransform: false,
+				mapLocation,
+				functionMetrics: true,
+			},
+			{ directory },
+		);
+		const second = transformSourceCached(
+			source,
+			{
+				filePath,
+				verifyTransform: false,
+				mapLocation,
+				functionMetrics: true,
+			},
+			{ directory },
+		);
+
+		expect(readdirSync(directory)).toHaveLength(1);
+		expect(first?.declarations?.[0]?.descriptor).toMatchObject({
+			identity_kind: 'release_scoped',
+		});
+		expect(second?.declarations?.[0]?.descriptor).toMatchObject({
+			identity_kind: 'release_scoped',
+		});
+		expect(first?.declarations?.[0]?.runtime_id).toBe(second?.declarations?.[0]?.runtime_id);
+		expect(first?.declarations?.[0]?.logical_key).toBe(second?.declarations?.[0]?.logical_key);
+		expect(first?.delta.functions[0]?.metricsDeclaration).toEqual(first?.declarations?.[0]);
+		expect(second?.delta.functions[0]?.metricsDeclaration).toEqual(first?.declarations?.[0]);
+	});
+
+	test('does not reuse a cached rewrite that omitted metrics declarations', () => {
+		const directory = tempCache();
+		const filePath = resolve(
+			'packages/node/tests/auto-instrumentation/fixtures/metrics-missing.ts',
+		);
+		const source = 'export function add(a, b) { return a + b; }\n';
+		const first = transformSourceCached(
+			source,
+			{
+				filePath,
+				verifyTransform: false,
+				functionMetrics: true,
+			},
+			{ directory },
+		);
+		const [name] = readdirSync(directory);
+		if (!name) throw new Error('missing cache file');
+		const cachePath = join(directory, name);
+		const parsed: unknown = JSON.parse(readFileSync(cachePath, 'utf8'));
+		if (!parsed || typeof parsed !== 'object') throw new Error('invalid cache file');
+		Reflect.deleteProperty(parsed, 'declarations');
+		writeFileSync(cachePath, JSON.stringify(parsed));
+
+		const second = transformSourceCached(
+			source,
+			{
+				filePath,
+				verifyTransform: false,
+				functionMetrics: true,
+			},
+			{ directory },
+		);
+		expect(first?.declarations?.length).toBeGreaterThan(0);
+		expect(second?.declarations?.length).toBeGreaterThan(0);
+		const rewritten: unknown = JSON.parse(readFileSync(cachePath, 'utf8'));
+		if (!rewritten || typeof rewritten !== 'object' || !('declarations' in rewritten)) {
+			throw new Error('missing declarations');
+		}
+		expect(Array.isArray(rewritten.declarations) && rewritten.declarations.length > 0).toBe(true);
+	});
+
+	test('a package rename misses the cached identity', () => {
+		const directory = tempCache();
+		const packageRoot = mkdtempSync(join(tmpdir(), 'rasputin-identity-cache-'));
+		caches.push(packageRoot);
+		writeFileSync(
+			join(packageRoot, 'package.json'),
+			JSON.stringify({ name: '@acme/one', private: true }),
+		);
+		const filePath = join(packageRoot, 'src/add.ts');
+		const source = 'export function add(a, b) { return a + b; }\n';
+		const options = {
+			filePath,
+			verifyTransform: false,
+			functionMetrics: true,
+		};
+		const first = transformSourceCached(source, options, { directory });
+		writeFileSync(
+			join(packageRoot, 'package.json'),
+			JSON.stringify({ name: '@acme/two', private: true }),
+		);
+		resetSourceIdentityCache();
+		const second = transformSourceCached(source, options, { directory });
+		expect(readdirSync(directory)).toHaveLength(2);
+		expect(first?.declarations?.[0]?.descriptor).toMatchObject({
+			package_name: '@acme/one',
+		});
+		expect(second?.declarations?.[0]?.descriptor).toMatchObject({
+			package_name: '@acme/two',
+		});
 	});
 });

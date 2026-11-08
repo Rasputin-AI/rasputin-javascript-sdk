@@ -170,6 +170,10 @@ export const snapshotServerInstrumentationManifest = (
 		for (const fn of delta.functions) {
 			const packageRelativePath = packagePathOf(fn.plan);
 			if (!packageRelativePath) continue;
+			if (!fn.metricsDeclaration) {
+				throw new Error(`Missing function metrics declaration: ${fn.functionId}`);
+			}
+
 			const packageName = packageNameOf(fn.plan);
 			sourceByFunctionId.set(fn.functionId, { packageName, packageRelativePath });
 			functions.push({
@@ -183,6 +187,7 @@ export const snapshotServerInstrumentationManifest = (
 				startColumn: fn.startColumn,
 				endLine: fn.endLine,
 				endColumn: fn.endColumn,
+				metricsDeclaration: fn.metricsDeclaration,
 				...(fn.instrumented === false
 					? { instrumented: false, ...(fn.skipReason ? { skipReason: fn.skipReason } : {}) }
 					: {}),

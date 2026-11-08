@@ -8,15 +8,19 @@ import {
 	createClient,
 	isClientEnabled,
 	type RasputinClient,
+	resolveClientActivation,
 } from '@rasputin-ai/core';
 import type { RasputinNodeOptions } from '@rasputin-ai/node';
 import {
 	type AdaptiveRecordingPolicy,
 	bindAdaptiveRecorder,
+	bindFunctionMetrics,
 	type ExecutionRuntime,
+	type FunctionMetricsBindings,
 	inertErrorObservation,
 	installAutomaticExecutionRuntime,
 	installGlobalHandlers,
+	releaseFunctionMetricsBindings,
 	scheduleInstrumentationManifestUpload,
 } from '@rasputin-ai/node/internal';
 import { SDK_NAME, SDK_VERSION } from '../sdk-meta';
@@ -86,6 +90,7 @@ const bindClient = (
 	},
 	uninstallHandlers: () => void,
 	policy?: AdaptiveRecordingPolicy,
+	metrics?: FunctionMetricsBindings,
 ): {
 	client: RasputinClient;
 	close: () => Promise<void>;
@@ -103,6 +108,7 @@ const bindClient = (
 		manifestUpload.disconnect();
 		const startedAt = Date.now();
 		await policy?.close();
+		await releaseFunctionMetricsBindings(metrics);
 		await client.close();
 		await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 	};
@@ -119,10 +125,12 @@ const bindClient = (
 				await client.flush(timeoutMs);
 				if (timeoutMs === undefined) {
 					await policy?.flush();
+					await metrics?.exporter.flush();
 					await manifestUpload.wait();
 					return;
 				}
 				await policy?.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
+				await metrics?.exporter.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 				await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 			},
 			close: shutdown,
@@ -143,6 +151,27 @@ const createBoundRuntime = (
 	const enabled = capture && isClientEnabled(options);
 	const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
 
+	const activation = resolveClientActivation({
+		enabled: options.enabled === false || !capture ? false : options.enabled,
+		dsn: options.dsn,
+		projectApiKey: options.projectApiKey,
+		apiUrl: options.apiUrl,
+		release: options.release,
+		environment: options.environment,
+	});
+
+	const metrics = activation.enabled
+		? bindFunctionMetrics({
+				options: options.functionMetrics,
+				clientEnabled: true,
+				environment: activation.environment,
+				release: activation.release,
+				ingestToken: activation.ingestToken,
+				apiUrl: activation.apiUrl,
+				fetch: hooks.fetch,
+			})
+		: undefined;
+
 	const { runtime, policy } = bindAdaptiveRecorder({
 		executionRecorder: options.executionRecorder,
 		recorderEnabled,
@@ -156,6 +185,7 @@ const createBoundRuntime = (
 		sdkName: SDK_NAME,
 		sdkVersion: SDK_VERSION,
 		scrubPII: options.scrubPII,
+		functionMetrics: metrics?.collector,
 	});
 
 	const client = createClient(
@@ -175,7 +205,7 @@ const createBoundRuntime = (
 	const bound = bindClient(
 		client,
 		runtime,
-		recorderEnabled,
+		recorderEnabled || Boolean(metrics),
 		{
 			projectApiKey: options.projectApiKey,
 			release: options.release,
@@ -188,6 +218,7 @@ const createBoundRuntime = (
 		},
 		() => uninstallHandlers(),
 		policy,
+		metrics,
 	);
 	if (enabled && (hooks.installGlobalHandlers ?? options.installGlobalHandlers) === true) {
 		uninstallHandlers = installGlobalHandlers(bound.client);

@@ -12,7 +12,7 @@ const recordingFetch = (): { fetch: TestFetch; received: Captured[] } => {
 	const fetchImpl: TestFetch = async (input, init) => {
 		received.push({
 			url: String(input),
-			body: init?.body ? JSON.parse(String(init.body)) : null,
+			body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
 		});
 		return Response.json({ ok: true });
 	};

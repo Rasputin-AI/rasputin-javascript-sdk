@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
+import type { InstrumentationManifestContent } from '@rasputin-ai/core';
 import { rasputin } from '../../src/vite/plugin';
 import { applyPluginHook, callPluginHook } from './call-plugin-hook';
 
@@ -86,6 +87,8 @@ describe('rasputin sveltekit vite coordinator', () => {
 		expect(result.code).toContain('rasputin.instrumented.v3');
 		expect(result.code).toContain('helper');
 		expect(result.code).toContain('load');
+		expect(result.code).toContain('__rasputinRegisterFunctionMetricDeclarations');
+		expect(result.code).not.toContain('__RASPUTIN_FUNCTION_METRICS_BUILD_KEY__');
 	});
 
 	test('does not instrument server-only modules in the client target', () => {
@@ -280,8 +283,14 @@ describe('rasputin sveltekit vite coordinator', () => {
 			expect(recorded.requests[0]?.url).toBe(`${API_URL}/instrumentationManifest`);
 			expect(recorded.requests[0]?.authorization).toBe(`Bearer ${PLUGIN_KEY}`);
 			expect(recorded.requests[0]?.body.release).toBe(required.release);
-			const manifest = recorded.requests[0]?.body.manifest as { schema_version: number };
+			const manifest = recorded.requests[0]?.body.manifest as InstrumentationManifestContent;
 			expect(manifest.schema_version).toBe(3);
+			expect(manifest.functions).toHaveLength(1);
+			expect(manifest.functions[0]?.metricsDeclaration).toMatchObject({
+				runtime_id: manifest.functions[0]?.functionId,
+				identity_kind: 'stable',
+				descriptor: { binding_name: 'load' },
+			});
 			expect(JSON.stringify(recorded.requests[0]?.body)).not.toContain('SECRET_SERVER_MAP');
 		} finally {
 			recorded.restore();
