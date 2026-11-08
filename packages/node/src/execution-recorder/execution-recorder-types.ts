@@ -5,7 +5,6 @@
  */
 import type {
 	ErrorObservation,
-	RuntimeExecutionEvent,
 	RuntimeExecutionKind,
 	RuntimeExecutionMetadata,
 	RuntimeExecutionState,
@@ -102,7 +101,6 @@ export type ExecutionRecorderOptions = {
 export type ExecutionMetadata = RuntimeExecutionMetadata;
 /** `http` for a request, `job` for a background task, and so on. */
 export type ExecutionKind = RuntimeExecutionKind;
-export type ExecutionEvent = RuntimeExecutionEvent;
 /**
  * Snapshot of the request or job that failed: which functions ran, with what
  * arguments and return values. Attached to the error automatically.

@@ -23,18 +23,18 @@ import {
 	type QueuedFunctionMetricsMinute,
 } from './function-metrics-batches';
 
-export type FunctionMetricsClock = {
-	monotonicNs: () => bigint;
-	wallTimeMs: () => number;
-};
-
-export type FunctionMetricsCollectorLimits = {
+type FunctionMetricsCollectorLimits = {
 	maxActiveSeries: number;
 	maxStateBytes: number;
 	maxQueuedMinutes: number;
 	maxFunctions: number;
 	maxExecutionTypes: number;
 	maxMinuteRows: number;
+};
+
+export type FunctionMetricsClock = {
+	monotonicNs: () => bigint;
+	wallTimeMs: () => number;
 };
 
 export type FunctionMetricsCollectorOptions = {

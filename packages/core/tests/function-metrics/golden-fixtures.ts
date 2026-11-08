@@ -52,7 +52,7 @@ type BatchCase = {
 	issues?: string[];
 };
 
-export type GoldenManifest = {
+type GoldenManifest = {
 	source: string;
 	copy: string;
 	observed_at: string;
