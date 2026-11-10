@@ -1,5 +1,11 @@
 # @rasputin-ai/browser
 
+## 0.13.1
+
+### Patch Changes
+
+- 796dc2a: Require `environment` to be `local`, `staging`, or `production`. Missing or any other value leaves the SDK inert.
+
 ## 0.13.0
 
 ### Minor Changes

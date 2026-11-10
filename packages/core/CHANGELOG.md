@@ -1,5 +1,16 @@
 # @rasputin-ai/core
 
+## 0.13.1
+
+### Patch Changes
+
+- 796dc2a: Require `environment` to be `local`, `staging`, or `production`. Missing or any other value leaves the SDK inert.
+- 1a889d9: Add the function metrics batch contract. Metrics stay off; nothing is collected or uploaded.
+- 1a889d9: Add the function metrics ingest URL. Nothing is collected or uploaded yet.
+- 1a889d9: Include function metric identities and source metadata in server instrumentation manifests so the server can register functions before they execute. Preserve prebuilt inventory when runtime modules are loaded, and carry the same metadata through transform caches and SvelteKit server uploads.
+
+  Require the declaration on every server manifest function so incomplete inventories fail explicitly.
+
 ## 0.13.0
 
 ### Minor Changes

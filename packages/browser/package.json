@@ -1,6 +1,6 @@
 {
 	"name": "@rasputin-ai/browser",
-	"version": "0.13.0",
+	"version": "0.13.1",
 	"description": "Official Rasputin AI SDK for browser applications.",
 	"type": "module",
 	"exports": {
