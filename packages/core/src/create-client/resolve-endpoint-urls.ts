@@ -11,5 +11,6 @@ export const resolveEndpointUrls = (apiUrl = DEFAULT_API_URL) => {
 		executionRecordingSyncUrl: `${base}/ingest/executionRecording/sync`,
 		executionRecordingRecordingsUrl: `${base}/ingest/executionRecording/recordings`,
 		functionMetricsUrl: `${base}/ingest/functionMetrics`,
+		executionMetricsUrl: `${base}/ingest/executionMetrics`,
 	};
 };

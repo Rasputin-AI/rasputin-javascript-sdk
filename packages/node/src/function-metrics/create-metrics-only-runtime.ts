@@ -11,8 +11,12 @@ import {
 	passthroughHandle,
 	runExactlyOnce,
 } from '@rasputin-ai/recorder';
+import type {
+	ExecutionMetricsCollector,
+	ExecutionMetricsState,
+} from '../execution-metrics/execution-metrics-collector';
 import { inertErrorObservation } from '../execution-recorder/error-observation';
-import { executionTypeKey } from '../execution-recorder/execution-identity';
+import { executionOutcomeFailed, executionTypeKey } from '../execution-recorder/execution-identity';
 import type {
 	ExecutionFunctionDescriptor,
 	ExecutionMetadata,
@@ -26,6 +30,7 @@ import {
 } from '../execution-recorder/function-plan';
 import { planCallDuration } from '../runtime-timing/call-duration';
 import type { DurationSampler } from '../runtime-timing/dynamic-duration-sampling';
+import { planExecutionDuration } from '../runtime-timing/execution-duration';
 import { functionMetricDeclarationFor } from './function-metric-declaration-registry';
 import type {
 	FunctionMetricsCallStart,
@@ -78,6 +83,10 @@ type MetricsStore = {
 	execution: ExecutionMetadata;
 	executionHandle: number | undefined;
 	currentFunctionId?: string;
+	startedAtNs: bigint;
+	hasError: boolean;
+	runFailed: boolean;
+	executionMetrics?: ExecutionMetricsState;
 };
 
 const metricsStorage = new AsyncLocalStorage<MetricsStore>();
@@ -104,8 +113,20 @@ const definitionOf = (input: RuntimeFunctionDefinition | string): RuntimeFunctio
 	return input;
 };
 
-const bindExecutionHandle = (collector: FunctionMetricsCollector, store: MetricsStore) => {
+const bindExecutionHandle = (
+	collector: FunctionMetricsCollector | undefined,
+	store: MetricsStore,
+) => {
+	if (!collector) return;
 	store.executionHandle = collector.internExecutionKey(executionTypeKey(store.execution));
+};
+
+const bindExecutionMetricsIdentity = (
+	collector: ExecutionMetricsCollector | undefined,
+	store: MetricsStore,
+) => {
+	if (!collector || !store.executionMetrics) return;
+	collector.bindIdentity(store.executionMetrics, executionTypeKey(store.execution));
 };
 
 const settleStarted = (
@@ -127,12 +148,13 @@ const settleStarted = (
 };
 
 const runWithMetrics = <T>(
-	collector: FunctionMetricsCollector,
+	collector: FunctionMetricsCollector | undefined,
 	durationSampler: DurationSampler | undefined,
 	plan: PreparedFunctionPlan,
 	store: MetricsStore | undefined,
 	callback: () => T,
 ): T => {
+	if (!collector) return callback();
 	const duration = planCallDuration(durationSampler, {
 		forceMeasure: false,
 		executionType: store ? executionTypeKey(store.execution) : undefined,
@@ -176,11 +198,12 @@ const runWithMetrics = <T>(
 };
 
 const metricsHandle = (
-	collector: FunctionMetricsCollector,
+	collector: FunctionMetricsCollector | undefined,
 	durationSampler: DurationSampler | undefined,
 	plan: PreparedFunctionPlan,
 	store: MetricsStore | undefined,
 ): PreparedCallHandle => {
+	if (!collector) return passthroughHandle();
 	const duration = planCallDuration(durationSampler, {
 		forceMeasure: false,
 		executionType: store ? executionTypeKey(store.execution) : undefined,
@@ -251,10 +274,14 @@ const metricsHandle = (
 	};
 };
 
-export const createMetricsOnlyRuntime = (
-	collector: FunctionMetricsCollector,
-	durationSampler?: DurationSampler,
-): ExecutionRuntime => {
+export const createMetricsOnlyRuntime = (input: {
+	functionMetrics?: FunctionMetricsCollector;
+	executionMetrics?: ExecutionMetricsCollector;
+	durationSampler?: DurationSampler;
+}): ExecutionRuntime => {
+	const collector = input.functionMetrics;
+	const executionMetrics = input.executionMetrics;
+	const durationSampler = input.durationSampler;
 	const preparedModules = new WeakMap<readonly EncodedFunctionPlan[], PreparedFunctionPlan[]>();
 	let nextRuntimePlanId = 1;
 
@@ -309,6 +336,29 @@ export const createMetricsOnlyRuntime = (
 		};
 	}
 
+	const finishScope = (store: MetricsStore, next?: Partial<ExecutionMetadata>) => {
+		if (next) {
+			mergeMetadata(store, next);
+			bindExecutionHandle(collector, store);
+			bindExecutionMetricsIdentity(executionMetrics, store);
+		}
+		if (!executionMetrics || !store.executionMetrics) return;
+		if (store.executionMetrics.finished) return;
+		const endedNs = tryCallClock();
+		const executionKey = executionTypeKey(store.execution);
+		bindExecutionMetricsIdentity(executionMetrics, store);
+		executionMetrics.finishExecution(store.executionMetrics, {
+			failed: executionOutcomeFailed({
+				hasError: store.hasError,
+				runFailed: store.runFailed,
+				status: store.execution.request?.status,
+			}),
+			measure: planExecutionDuration(durationSampler, executionKey).selected,
+			startedNs: store.startedAtNs,
+			...(endedNs === undefined ? {} : { endedNs }),
+		});
+	};
+
 	return {
 		createScope: (metadata) => {
 			const store: MetricsStore = {
@@ -317,21 +367,35 @@ export const createMetricsOnlyRuntime = (
 					...(metadata.request ? { request: { ...metadata.request } } : {}),
 				},
 				executionHandle: undefined,
+				startedAtNs: tryCallClock() ?? 0n,
+				hasError: false,
+				runFailed: false,
 			};
 			bindExecutionHandle(collector, store);
+			if (executionMetrics) {
+				store.executionMetrics = executionMetrics.createState();
+				bindExecutionMetricsIdentity(executionMetrics, store);
+			}
 			return {
-				run: (callback) => metricsStorage.run(store, callback),
+				run: (callback) =>
+					metricsStorage.run(store, () => {
+						try {
+							return callback();
+						} catch (error) {
+							store.runFailed = true;
+							throw error;
+						}
+					}),
 				getErrorState: () => undefined,
-				observeError: () => inertErrorObservation(),
-				finish: (next) => {
-					if (next) {
-						mergeMetadata(store, next);
-						bindExecutionHandle(collector, store);
-					}
+				observeError: () => {
+					store.hasError = true;
+					return inertErrorObservation();
 				},
+				finish: (next) => finishScope(store, next),
 				mergeMetadata: (next) => {
 					mergeMetadata(store, next);
 					bindExecutionHandle(collector, store);
+					bindExecutionMetricsIdentity(executionMetrics, store);
 				},
 			};
 		},

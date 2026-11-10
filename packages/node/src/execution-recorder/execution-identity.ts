@@ -34,3 +34,13 @@ export const executionTypeKey = (metadata: ExecutionMetadata): string | undefine
 export const isHttpClientErrorStatus = (status: unknown): boolean => {
 	return typeof status === 'number' && Number.isFinite(status) && status >= 400 && status < 500;
 };
+
+export const isHttpServerErrorStatus = (status: unknown): boolean => {
+	return typeof status === 'number' && Number.isFinite(status) && status >= 500;
+};
+
+export const executionOutcomeFailed = (input: {
+	hasError: boolean;
+	runFailed: boolean;
+	status?: number | null;
+}): boolean => input.hasError || input.runFailed || isHttpServerErrorStatus(input.status);

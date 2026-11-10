@@ -14,8 +14,11 @@ export const DYNAMIC_DURATION_SAMPLE_TAIL_AFTER = 5000;
 export const DYNAMIC_DURATION_SAMPLE_TAIL_DIVISOR = 100;
 export const DYNAMIC_DURATION_SAMPLE_RESET_MS = 60 * 60 * 1000; // 1 hour
 
+const EXECUTION_DURATION_SAMPLE_PREFIX = '\0execution-metrics\0';
+
 export type DurationSampler = {
 	take: (executionType: string, callerFunctionId: string, functionId: string) => boolean;
+	takeExecution: (executionType: string) => boolean;
 	stop: () => void;
 };
 
@@ -46,7 +49,8 @@ export const createDynamicDurationSampleBuckets = (options: {
 	maxBuckets?: number;
 	resetMs?: number;
 }): DurationSampler => {
-	const buckets = new Map<string, number>();
+	const functionBuckets = new Map<string, number>();
+	const executionBuckets = new Map<string, number>();
 	const maxBuckets = options.maxBuckets ?? MAX_DYNAMIC_DURATION_SAMPLE_BUCKETS;
 	const resetMs = options.resetMs ?? DYNAMIC_DURATION_SAMPLE_RESET_MS;
 
@@ -54,7 +58,8 @@ export const createDynamicDurationSampleBuckets = (options: {
 	let stopped = false;
 
 	const reset = () => {
-		buckets.clear();
+		functionBuckets.clear();
+		executionBuckets.clear();
 		lastResetAtMs = options.nowMs();
 	};
 
@@ -63,28 +68,32 @@ export const createDynamicDurationSampleBuckets = (options: {
 	// Unref: the hourly reset must not keep a process alive after the host is done.
 	resetTimer.unref?.();
 
+	const takeKey = (buckets: Map<string, number>, key: string): boolean => {
+		if (options.nowMs() - lastResetAtMs >= resetMs) reset();
+
+		const existing = buckets.get(key);
+
+		if (existing !== undefined) {
+			buckets.delete(key);
+			buckets.set(key, nextDurationSampleIndex(existing));
+			return shouldSampleDynamicDuration(existing);
+		}
+
+		while (buckets.size >= maxBuckets) {
+			const oldest = buckets.keys().next().value;
+			if (oldest === undefined) break;
+			buckets.delete(oldest);
+		}
+
+		buckets.set(key, nextDurationSampleIndex(0));
+		return shouldSampleDynamicDuration(0);
+	};
+
 	return {
-		take: (executionType, callerFunctionId, functionId) => {
-			if (options.nowMs() - lastResetAtMs >= resetMs) reset();
-
-			const key = `${executionType}\0${callerFunctionId}\0${functionId}`;
-			const existing = buckets.get(key);
-
-			if (existing !== undefined) {
-				buckets.delete(key);
-				buckets.set(key, nextDurationSampleIndex(existing));
-				return shouldSampleDynamicDuration(existing);
-			}
-
-			while (buckets.size >= maxBuckets) {
-				const oldest = buckets.keys().next().value;
-				if (oldest === undefined) break;
-				buckets.delete(oldest);
-			}
-
-			buckets.set(key, nextDurationSampleIndex(0));
-			return shouldSampleDynamicDuration(0);
-		},
+		take: (executionType, callerFunctionId, functionId) =>
+			takeKey(functionBuckets, `${executionType}\0${callerFunctionId}\0${functionId}`),
+		takeExecution: (executionType) =>
+			takeKey(executionBuckets, `${EXECUTION_DURATION_SAMPLE_PREFIX}${executionType}`),
 		stop: () => {
 			if (stopped) return;
 			stopped = true;

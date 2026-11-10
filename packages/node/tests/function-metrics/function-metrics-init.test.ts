@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { type TransportFetch, validateFunctionMetricsBatch } from '@rasputin-ai/core';
+import { resetExecutionMetricsBindings } from '../../src/execution-metrics/bind-execution-metrics';
 import { resetFunctionMetricsBindings } from '../../src/function-metrics/bind-function-metrics';
 import { resetFunctionMetricDeclarations } from '../../src/function-metrics/function-metric-declaration-registry';
 import { RasputinInit, type RasputinNodeClient } from '../../src/rasputin-init';
@@ -61,6 +62,7 @@ afterEach(async () => {
 		await clients.pop()?.close();
 	}
 	await resetFunctionMetricsBindings();
+	await resetExecutionMetricsBindings();
 	resetFunctionMetricDeclarations();
 });
 

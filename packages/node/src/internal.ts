@@ -1,4 +1,9 @@
 export { scheduleInstrumentationManifestUpload } from './auto-instrumentation/schedule-instrumentation-manifest-upload';
+export type { ExecutionMetricsBindings } from './execution-metrics/bind-execution-metrics';
+export {
+	bindExecutionMetrics,
+	releaseExecutionMetricsBindings,
+} from './execution-metrics/bind-execution-metrics';
 export type {
 	ExecutionRuntime,
 	ExecutionRuntimeScope,

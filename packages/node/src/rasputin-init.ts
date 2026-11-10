@@ -8,6 +8,7 @@ import {
 	type CaptureContext,
 	copyRedactKeys,
 	createClient,
+	type ExecutionMetricsOptions,
 	type FunctionMetricsOptions,
 	isClientEnabled,
 	type RasputinClient,
@@ -19,6 +20,11 @@ import {
 } from '@rasputin-ai/core';
 import { loadInstrumentationManifestIfPresent } from './auto-instrumentation/instrumentation-manifest-registry';
 import { scheduleInstrumentationManifestUpload } from './auto-instrumentation/schedule-instrumentation-manifest-upload';
+import {
+	bindExecutionMetrics,
+	type ExecutionMetricsBindings,
+	releaseExecutionMetricsBindings,
+} from './execution-metrics/bind-execution-metrics';
 import {
 	createExecutionRecorder,
 	type ExecutionRecorderOptions,
@@ -63,14 +69,17 @@ export type RasputinNodeOptions = RasputinOptions & {
 	 */
 	installTransportSignalHandlers?: boolean;
 	/**
-	 * Measure durations on a progressive schedule shared by function metrics
-	 * and lightweight execution recording. Default false times every eligible
-	 * call. True counts every call and failure, and times a subset per
-	 * function, direct caller, and execution type, resetting hourly. After
-	 * 5,000 calls the tail rate still samples. Selected sessions, activations,
-	 * and full capture still record every duration; metric duration statistics
-	 * follow this schedule so incident traffic does not bias aggregates.
-	 * Invalid values are treated as false.
+	 * Measure durations on a progressive schedule shared by function metrics,
+	 * execution metrics, and lightweight execution recording. Default false
+	 * times every eligible call and execution. True counts every call,
+	 * execution, and failure, and times a subset. Function durations are
+	 * keyed by function, direct caller, and execution type. Execution
+	 * durations use a separate counter per execution type so they cannot
+	 * move function sampling. Counters reset hourly. After 5,000 samples
+	 * the tail rate still samples. Selected sessions, activations, and full
+	 * capture still record every duration; metric duration statistics follow
+	 * this schedule so incident traffic does not bias aggregates. Invalid
+	 * values are treated as false.
 	 */
 	dynamicDurationSampling?: boolean;
 	/**
@@ -80,6 +89,12 @@ export type RasputinNodeOptions = RasputinOptions & {
 	 * artifact id or a process fallback.
 	 */
 	functionMetrics?: FunctionMetricsOptions;
+	/**
+	 * Execution-level counts, failures, and duration histograms. On with a
+	 * valid client. Set `enabled: false` to turn them off. Independent of
+	 * `executionRecorder` and `functionMetrics`.
+	 */
+	executionMetrics?: ExecutionMetricsOptions;
 };
 
 /** @internal Test seams omitted from the published declaration surface. */
@@ -132,6 +147,7 @@ const withExecution = (
 	uninstallHandlers: () => void = () => {},
 	policy?: AdaptiveRecordingPolicy,
 	metrics?: FunctionMetricsBindings,
+	executionMetrics?: ExecutionMetricsBindings,
 ): RasputinNodeClient => {
 	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(runtime) : () => {};
 	const manifestUpload = scheduleInstrumentationManifestUpload(manifest);
@@ -152,11 +168,13 @@ const withExecution = (
 			if (timeoutMs === undefined) {
 				await policy?.flush();
 				await metrics?.exporter.flush();
+				await executionMetrics?.exporter.flush();
 				await manifestUpload.wait();
 				return;
 			}
 			await policy?.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 			await metrics?.exporter.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
+			await executionMetrics?.exporter.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 			await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 		},
 		close: async () => {
@@ -167,6 +185,7 @@ const withExecution = (
 			const startedAt = Date.now();
 			await policy?.close();
 			await releaseFunctionMetricsBindings(metrics);
+			await releaseExecutionMetricsBindings(executionMetrics);
 			await client.close();
 			await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 		},
@@ -212,8 +231,20 @@ export function RasputinInit(
 					sampledMeasurementFormat: durationSampling,
 				})
 			: undefined;
+		const executionMetrics = activation.enabled
+			? bindExecutionMetrics({
+					options: options.executionMetrics,
+					clientEnabled: true,
+					environment: activation.environment,
+					release: activation.release,
+					ingestToken: activation.ingestToken,
+					apiUrl: activation.apiUrl,
+					fetch: hooks.fetch,
+					sampledMeasurementFormat: durationSampling,
+				})
+			: undefined;
 		const durationSampler =
-			durationSampling && (recorderEnabled || Boolean(metrics))
+			durationSampling && (recorderEnabled || Boolean(metrics) || Boolean(executionMetrics))
 				? createDynamicDurationSampleBuckets({ nowMs: () => Date.now() })
 				: undefined;
 
@@ -231,6 +262,7 @@ export function RasputinInit(
 			scrubPII: options.scrubPII,
 			fetch: hooks.fetch,
 			functionMetrics: metrics?.collector,
+			executionMetrics: executionMetrics?.collector,
 			durationSampler,
 		});
 
@@ -268,6 +300,7 @@ export function RasputinInit(
 			() => uninstallHandlers(),
 			policy,
 			metrics,
+			executionMetrics,
 		);
 
 		if (enabled && options.installGlobalHandlers !== false) {

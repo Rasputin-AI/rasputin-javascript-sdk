@@ -14,13 +14,16 @@ import type { RasputinNodeOptions } from '@rasputin-ai/node';
 import {
 	type AdaptiveRecordingPolicy,
 	bindAdaptiveRecorder,
+	bindExecutionMetrics,
 	bindFunctionMetrics,
 	createDynamicDurationSampleBuckets,
+	type ExecutionMetricsBindings,
 	type ExecutionRuntime,
 	type FunctionMetricsBindings,
 	inertErrorObservation,
 	installAutomaticExecutionRuntime,
 	installGlobalHandlers,
+	releaseExecutionMetricsBindings,
 	releaseFunctionMetricsBindings,
 	scheduleInstrumentationManifestUpload,
 } from '@rasputin-ai/node/internal';
@@ -92,6 +95,7 @@ const bindClient = (
 	uninstallHandlers: () => void,
 	policy?: AdaptiveRecordingPolicy,
 	metrics?: FunctionMetricsBindings,
+	executionMetrics?: ExecutionMetricsBindings,
 ): {
 	client: RasputinClient;
 	close: () => Promise<void>;
@@ -110,6 +114,7 @@ const bindClient = (
 		const startedAt = Date.now();
 		await policy?.close();
 		await releaseFunctionMetricsBindings(metrics);
+		await releaseExecutionMetricsBindings(executionMetrics);
 		await client.close();
 		await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
 	};
@@ -127,11 +132,13 @@ const bindClient = (
 				if (timeoutMs === undefined) {
 					await policy?.flush();
 					await metrics?.exporter.flush();
+					await executionMetrics?.exporter.flush();
 					await manifestUpload.wait();
 					return;
 				}
 				await policy?.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 				await metrics?.exporter.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
+				await executionMetrics?.exporter.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 				await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
 			},
 			close: shutdown,
@@ -175,8 +182,21 @@ const createBoundRuntime = (
 			})
 		: undefined;
 
+	const executionMetrics = activation.enabled
+		? bindExecutionMetrics({
+				options: options.executionMetrics,
+				clientEnabled: true,
+				environment: activation.environment,
+				release: activation.release,
+				ingestToken: activation.ingestToken,
+				apiUrl: activation.apiUrl,
+				fetch: hooks.fetch,
+				sampledMeasurementFormat: durationSampling,
+			})
+		: undefined;
+
 	const durationSampler =
-		durationSampling && (recorderEnabled || Boolean(metrics))
+		durationSampling && (recorderEnabled || Boolean(metrics) || Boolean(executionMetrics))
 			? createDynamicDurationSampleBuckets({ nowMs: () => Date.now() })
 			: undefined;
 
@@ -194,6 +214,7 @@ const createBoundRuntime = (
 		sdkVersion: SDK_VERSION,
 		scrubPII: options.scrubPII,
 		functionMetrics: metrics?.collector,
+		executionMetrics: executionMetrics?.collector,
 		durationSampler,
 	});
 
@@ -228,6 +249,7 @@ const createBoundRuntime = (
 		() => uninstallHandlers(),
 		policy,
 		metrics,
+		executionMetrics,
 	);
 	if (enabled && (hooks.installGlobalHandlers ?? options.installGlobalHandlers) === true) {
 		uninstallHandlers = installGlobalHandlers(bound.client);

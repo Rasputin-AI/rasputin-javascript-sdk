@@ -4,6 +4,7 @@ import {
 	resolveEndpointUrls,
 	type TransportFetch,
 } from '@rasputin-ai/core';
+import type { ExecutionMetricsCollector } from '../execution-metrics/execution-metrics-collector';
 import type { FunctionMetricsCollector } from '../function-metrics/function-metrics-collector';
 import type { DurationSampler } from '../runtime-timing/dynamic-duration-sampling';
 import type { AdaptiveRecordingPolicy } from './adaptive-recording-policy';
@@ -26,6 +27,7 @@ export const bindAdaptiveRecorder = (input: {
 	sdkVersion: string;
 	scrubPII?: boolean;
 	functionMetrics?: FunctionMetricsCollector;
+	executionMetrics?: ExecutionMetricsCollector;
 	durationSampler?: DurationSampler;
 }): { runtime: ExecutionRuntime; policy?: AdaptiveRecordingPolicy } => {
 	const options = input.executionRecorder;
@@ -71,6 +73,7 @@ export const bindAdaptiveRecorder = (input: {
 	}
 
 	if (input.functionMetrics) recorderHooks.functionMetrics = input.functionMetrics;
+	if (input.executionMetrics) recorderHooks.executionMetrics = input.executionMetrics;
 	if (input.durationSampler) recorderHooks.durationSampler = input.durationSampler;
 
 	const runtime = createExecutionRecorder(

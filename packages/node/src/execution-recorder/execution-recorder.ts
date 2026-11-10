@@ -23,6 +23,7 @@ import {
 	runExactlyOnce,
 } from '@rasputin-ai/recorder';
 import { paramsForRuntimeFunction } from '../auto-instrumentation/instrumentation-manifest-registry';
+import type { ExecutionMetricsState } from '../execution-metrics/execution-metrics-collector';
 import { createMetricsOnlyRuntime } from '../function-metrics/create-metrics-only-runtime';
 import { functionMetricDeclarationFor } from '../function-metrics/function-metric-declaration-registry';
 import { internPreparedMetrics } from '../function-metrics/intern-prepared-metrics';
@@ -32,6 +33,7 @@ import {
 	startMetricsCall,
 } from '../function-metrics/settle-function-metrics';
 import { planCallDuration } from '../runtime-timing/call-duration';
+import { planExecutionDuration } from '../runtime-timing/execution-duration';
 import { sanitizeFullCaptureDurationMs } from './adaptive-recording-options';
 import {
 	bindingForObservation,
@@ -39,7 +41,11 @@ import {
 	mintErrorObservation,
 	type ObservationProvenance,
 } from './error-observation';
-import { executionTypeKey, isHttpClientErrorStatus } from './execution-identity';
+import {
+	executionOutcomeFailed,
+	executionTypeKey,
+	isHttpClientErrorStatus,
+} from './execution-identity';
 import {
 	ARGS_OMITTED,
 	type CompactSuppression,
@@ -134,6 +140,7 @@ type ActiveExecution = {
 	sessionId?: string;
 	sessionRecordingEnqueued?: boolean;
 	metricsExecutionHandle?: number;
+	executionMetrics?: ExecutionMetricsState;
 };
 
 type ExecutionStore = {
@@ -339,15 +346,27 @@ export const createExecutionRecorder = (
 	hooks: ExecutionRecorderHooks = {},
 ): ExecutionRuntime => {
 	if (!options?.enabled) {
-		return hooks.functionMetrics
-			? createMetricsOnlyRuntime(hooks.functionMetrics, hooks.durationSampler)
+		return hooks.functionMetrics || hooks.executionMetrics
+			? createMetricsOnlyRuntime({
+					functionMetrics: hooks.functionMetrics,
+					executionMetrics: hooks.executionMetrics,
+					durationSampler: hooks.durationSampler,
+				})
 			: noOpExecution;
 	}
 	const functionMetrics = hooks.functionMetrics;
+	const executionMetrics = hooks.executionMetrics;
 	const durationSampler = hooks.durationSampler;
 	const bindMetricsExecution = (recording: ActiveExecution) => {
 		if (!functionMetrics) return;
 		recording.metricsExecutionHandle = functionMetrics.internExecutionKey(
+			executionTypeKey(recording.execution),
+		);
+	};
+	const bindExecutionMetricsIdentity = (recording: ActiveExecution) => {
+		if (!executionMetrics || !recording.executionMetrics) return;
+		executionMetrics.bindIdentity(
+			recording.executionMetrics,
 			executionTypeKey(recording.execution),
 		);
 	};
@@ -1235,9 +1254,7 @@ export const createExecutionRecorder = (
 			plan.runtimePlanId,
 			callId,
 			parentCallId,
-			timed && endedAtNs !== undefined
-				? startedAtNs - recording.startedAtNs
-				: TIMING_UNAVAILABLE,
+			timed && endedAtNs !== undefined ? startedAtNs - recording.startedAtNs : TIMING_UNAVAILABLE,
 			recordedArgs,
 			KIND_THROW,
 			timed && endedAtNs !== undefined ? endedAtNs - recording.startedAtNs : TIMING_UNAVAILABLE,
@@ -1377,6 +1394,21 @@ export const createExecutionRecorder = (
 			if (metadata) {
 				mergeExecutionMetadata(recording.execution, metadata);
 				bindMetricsExecution(recording);
+				bindExecutionMetricsIdentity(recording);
+			}
+			if (executionMetrics && recording.executionMetrics) {
+				const executionKey = executionTypeKey(recording.execution);
+				bindExecutionMetricsIdentity(recording);
+				executionMetrics.finishExecution(recording.executionMetrics, {
+					failed: executionOutcomeFailed({
+						hasError: recording.hasError,
+						runFailed: recording.runFailed === true,
+						status: recording.execution.request?.status,
+					}),
+					measure: planExecutionDuration(durationSampler, executionKey).selected,
+					startedNs: recording.startedAtNs,
+					endedNs: recorderStartedAtNs,
+				});
 			}
 			stats.activeExecutions = Math.max(0, stats.activeExecutions - 1);
 			if (recording.runFailed && !recording.hasError) {
@@ -1453,6 +1485,10 @@ export const createExecutionRecorder = (
 			};
 			if (identityComplete) tryAdmitLiveSession(recording);
 			bindMetricsExecution(recording);
+			if (executionMetrics) {
+				recording.executionMetrics = executionMetrics.createState();
+				bindExecutionMetricsIdentity(recording);
+			}
 			stats.activeExecutions++;
 			stats.peakActiveExecutions = Math.max(stats.peakActiveExecutions, stats.activeExecutions);
 			liveRecordings.push(recording);
@@ -1505,6 +1541,7 @@ export const createExecutionRecorder = (
 						mergeExecutionMetadata(recording.execution, nextMetadata);
 						completeIdentityFromSnapshot(recording);
 						bindMetricsExecution(recording);
+						bindExecutionMetricsIdentity(recording);
 					} catch {
 						// Label completion cannot affect the host request.
 					}
@@ -1847,11 +1884,7 @@ export const createExecutionRecorder = (
 							const journal = recording.journal;
 							// Keep exit order at Promise return; fill duration only if settlement is observed.
 							sharedClock.applyEnd = (endedNs) => {
-								if (
-									endedNs === undefined ||
-									recording.finished ||
-									recording.journal !== journal
-								) {
+								if (endedNs === undefined || recording.finished || recording.journal !== journal) {
 									return;
 								}
 								journal.setCallTiming(
