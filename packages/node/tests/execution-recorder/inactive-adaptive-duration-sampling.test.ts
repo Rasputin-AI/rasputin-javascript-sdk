@@ -128,7 +128,11 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('stores progressive policy when timings are incomplete', () => {
-		const { state } = captureThrown(sampled(), (runtime) => repeatedChild(runtime, 12)(), sampling());
+		const { state } = captureThrown(
+			sampled(),
+			(runtime) => repeatedChild(runtime, 12)(),
+			sampling(),
+		);
 		expect(state?.durationSampling).toEqual({ policy: 'progressive' });
 		expect(state?.captureProfile.timings).toBe('partial');
 	});
@@ -491,9 +495,7 @@ describe('inactive-adaptive duration sampling', () => {
 		expect(fullExit).toMatchObject({ returnValue: { __rasputin_type: 'Promise' } });
 		expect(measuredDuration(fullExit)).toBe(false);
 		expect(
-			fullState?.events
-				.filter((event) => event.type === 'function_enter')
-				.every(measuredTimestamp),
+			fullState?.events.filter((event) => event.type === 'function_enter').every(measuredTimestamp),
 		).toBe(true);
 		expect(fullState?.version).toBe(4);
 	});
@@ -568,7 +570,11 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('full capture records every duration while the sampler still runs', () => {
-		const { state } = captureThrown({ enabled: true }, (runtime) => repeatedChild(runtime, 12)(), sampling());
+		const { state } = captureThrown(
+			{ enabled: true },
+			(runtime) => repeatedChild(runtime, 12)(),
+			sampling(),
+		);
 		expect(state?.version).toBe(4);
 		expect(state?.captureProfile.timings).toBe('full');
 		expect(state?.captureProfile.functionValues).toBe('full');

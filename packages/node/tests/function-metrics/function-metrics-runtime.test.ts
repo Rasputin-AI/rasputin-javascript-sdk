@@ -18,8 +18,8 @@ import {
 	resetFunctionMetricDeclarations,
 } from '../../src/function-metrics/function-metric-declaration-registry';
 import { createFunctionMetricsCollector } from '../../src/function-metrics/function-metrics-collector';
-import { createDynamicDurationSampleBuckets } from '../../src/runtime-timing/dynamic-duration-sampling';
 import { installFunctionMetricDeclarationSink } from '../../src/function-metrics/install-function-metric-declaration-sink';
+import { createDynamicDurationSampleBuckets } from '../../src/runtime-timing/dynamic-duration-sampling';
 import { observeState } from '../error-state';
 
 const identityRoot = fileURLToPath(
