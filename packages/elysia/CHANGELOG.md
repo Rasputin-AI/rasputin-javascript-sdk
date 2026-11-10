@@ -1,5 +1,21 @@
 # @rasputin-ai/elysia
 
+## 0.14.0
+
+### Minor Changes
+
+- b673fea: Collect execution-level volume, failure, and duration metrics independently of recordings.
+- 5b8688c: Share one duration-sampling policy and one timing measurement between function metrics and lightweight execution recording.
+
+  `dynamicDurationSampling` (default `false`) is an SDK-level option on Node, Elysia, and SvelteKit. It replaces `executionRecorder.adaptive.dynamicDurationSampling` and `functionMetrics.dynamicDurationSampling`. True counts every eligible call and failure, and measures durations on the existing progressive schedule per function, direct caller, and execution type. Counters reset hourly; the tail rate continues after 5,000 calls. Selected sessions, activations, and full capture still record every duration. Metric duration statistics follow the same schedule so incident traffic does not bias aggregates. Sampled uploads use `timing_sampled_v1`. Incomplete recordings include `durationSampling: { policy: "progressive" }`.
+
+### Patch Changes
+
+- Updated dependencies [b673fea]
+- Updated dependencies [5b8688c]
+  - @rasputin-ai/core@0.14.0
+  - @rasputin-ai/node@0.14.0
+
 ## 0.13.1
 
 ### Patch Changes
