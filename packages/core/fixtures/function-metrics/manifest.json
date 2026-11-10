@@ -497,6 +497,12 @@
 			"digest_sha256": "009f73615955acf8d1732c0cb811eb70fc7496f2b1f2c6ead3769f558923d0c9"
 		},
 		{
+			"name": "valid-timing-sampled",
+			"result": "accept",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "4605b34c49c38c09c29efb51538ea4f9ccb8105ff59dd7dfa8dc018b49dd872d"
+		},
+		{
 			"name": "valid-duplicate-minute",
 			"result": "accept",
 			"observed_at": "2026-11-01T12:40:00.000Z",
@@ -546,6 +552,15 @@
 			"digest_sha256": "1d5420ed3e8903123fe581c2de10a81cb516ac50314fe68d3b17c111ca349237",
 			"issues": [
 				"full_timing_sample_mismatch"
+			]
+		},
+		{
+			"name": "invalid-sampled-overcount",
+			"result": "reject",
+			"observed_at": "2026-11-01T12:40:00.000Z",
+			"digest_sha256": "aa64b906bf7a3ced5bce83663e707fb0face92d274c855bfcf080838a17c2a45",
+			"issues": [
+				"invalid_count"
 			]
 		},
 		{

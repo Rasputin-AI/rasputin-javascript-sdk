@@ -3,36 +3,50 @@ import { resolve } from 'node:path';
 import { createClient } from '@rasputin-ai/core';
 import { transformSource } from '@rasputin-ai/instrumentation';
 import { installAutomaticExecutionRuntime } from '../../src/execution-recorder/automatic-runtime';
-import {
-	DYNAMIC_DURATION_SAMPLE_RESET_MS,
-	DYNAMIC_DURATION_SAMPLE_TAIL_AFTER,
-	shouldSampleDynamicDuration,
-} from '../../src/execution-recorder/dynamic-duration-sampling';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
-import type { SessionCaptureView } from '../../src/execution-recorder/execution-recorder-hooks';
+import type {
+	ExecutionRecorderHooks,
+	SessionCaptureView,
+} from '../../src/execution-recorder/execution-recorder-hooks';
 import type {
 	ExecutionRecorderOptions,
 	ExecutionState,
 } from '../../src/execution-recorder/execution-recorder-types';
+import {
+	createDynamicDurationSampleBuckets,
+	DYNAMIC_DURATION_SAMPLE_RESET_MS,
+	DYNAMIC_DURATION_SAMPLE_TAIL_AFTER,
+	shouldSampleDynamicDuration,
+} from '../../src/runtime-timing/dynamic-duration-sampling';
 import { errorState, observeState } from '../error-state';
 import { runScoped } from '../run-scoped';
 import { expectCompleteCallTree } from './normalize-execution-state';
 
-const light = (dynamicDurationSampling?: boolean): ExecutionRecorderOptions => ({
+const light = (): ExecutionRecorderOptions => ({
 	enabled: true,
-	adaptive: {
-		enabled: true,
-		...(dynamicDurationSampling === undefined ? {} : { dynamicDurationSampling }),
-	},
+	adaptive: { enabled: true },
 });
 
-const sampled = (): ExecutionRecorderOptions => light(true);
+const sampling = (hooks: ExecutionRecorderHooks = {}): ExecutionRecorderHooks => ({
+	...hooks,
+	durationSampler:
+		hooks.durationSampler ??
+		createDynamicDurationSampleBuckets({ nowMs: hooks.nowMs ?? (() => Date.now()) }),
+});
+
+const sampled = (): ExecutionRecorderOptions => light();
+
+const sampledRecorder = (
+	options: ExecutionRecorderOptions = light(),
+	hooks?: ExecutionRecorderHooks,
+) => createExecutionRecorder(options, sampling(hooks));
 
 const captureThrown = (
 	options: ExecutionRecorderOptions,
 	run: (execution: ReturnType<typeof createExecutionRecorder>) => unknown,
+	hooks?: ExecutionRecorderHooks,
 ) => {
-	const execution = createExecutionRecorder(options);
+	const execution = createExecutionRecorder(options, hooks);
 	let thrown: unknown;
 	try {
 		runScoped(execution, { kind: 'job', name: 'sync' }, () => run(execution));
@@ -69,12 +83,11 @@ const suppressedSampledDurationMs = (event: ExecutionState['events'][number] | u
 const productionTimestampsPresent = (state: ExecutionState) =>
 	state.events.filter(isBoundary).every(measuredTimestamp);
 
-const skippedCallClocks = (start: number, count: number, detailedLimit = 1) => {
+const skippedCallClocks = (start: number, count: number) => {
 	let clocks = 0;
 	for (let offset = 0; offset < count; offset++) {
 		if (shouldSampleDynamicDuration(start + offset)) continue;
-		// Detailed calls also stamp enter; suppressed calls only stamp start and end.
-		clocks += offset < detailedLimit ? 3 : 2;
+		clocks += 2;
 	}
 	return clocks;
 };
@@ -108,14 +121,14 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('false times every call and skips the sampler', () => {
-		const { state } = captureThrown(light(false), (runtime) => repeatedChild(runtime, 12)());
+		const { state } = captureThrown(light(), (runtime) => repeatedChild(runtime, 12)());
 		expect(state?.durationSampling).toBeUndefined();
 		expect(state?.captureProfile.timings).toBe('full');
 		expect(state && productionTimestampsPresent(state)).toBe(true);
 	});
 
 	test('stores progressive policy when timings are incomplete', () => {
-		const { state } = captureThrown(sampled(), (runtime) => repeatedChild(runtime, 12)());
+		const { state } = captureThrown(sampled(), (runtime) => repeatedChild(runtime, 12)(), sampling());
 		expect(state?.durationSampling).toEqual({ policy: 'progressive' });
 		expect(state?.captureProfile.timings).toBe('partial');
 	});
@@ -135,7 +148,7 @@ describe('inactive-adaptive duration sampling', () => {
 
 	test('a sampled first error keeps runtime_state through the client ingest boundary', async () => {
 		const received: Array<{ events?: Array<{ runtime_state?: ExecutionState }> }> = [];
-		const runtime = createExecutionRecorder(sampled());
+		const runtime = sampledRecorder();
 		const client = createClient(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',
@@ -192,6 +205,7 @@ describe('inactive-adaptive duration sampling', () => {
 				});
 				outer();
 			},
+			sampling(),
 		);
 		expect(state?.captureProfile.functionValues).toBe('none');
 		expect(state?.captureProfile.functionBoundaries).toBe('full');
@@ -218,8 +232,10 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('repeated-call summaries keep exact counts and do not invent totalDurationMs', () => {
-		const { execution, state } = captureThrown(sampled(), (runtime) =>
-			repeatedChild(runtime, 32)(),
+		const { execution, state } = captureThrown(
+			sampled(),
+			(runtime) => repeatedChild(runtime, 32)(),
+			sampling(),
 		);
 		expect(execution.getStats().functionCallsObserved).toBe(33);
 		expect(execution.getStats().functionCallsCaptured).toBe(2);
@@ -245,7 +261,7 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('unsampled detailed and suppressed throws still keep errors and parents', () => {
-		const execution = createExecutionRecorder(sampled());
+		const execution = sampledRecorder();
 		const child = execution.trace('src/sample.ts:child@2:1', (id: number) => {
 			if (id === 12) throw new Error('failed-12');
 			return id;
@@ -264,7 +280,7 @@ describe('inactive-adaptive duration sampling', () => {
 		expect(detailedThrow).toMatchObject({
 			error: expect.objectContaining({ __rasputin_type: 'Error', message: 'failed-12' }),
 		});
-		expect(measuredTimestamp(detailedThrow)).toBe(true);
+		expect(measuredTimestamp(detailedThrow)).toBe(false);
 		expect(measuredDuration(detailedThrow)).toBe(false);
 		const detailedEnter = detailed?.events.find(
 			(event) => event.type === 'function_enter' && event.callId === detailedThrow?.callId,
@@ -272,7 +288,11 @@ describe('inactive-adaptive duration sampling', () => {
 		expect(detailedEnter).toMatchObject({ argsOmitted: true });
 		expect(measuredTimestamp(detailedEnter)).toBe(false);
 
-		const suppressed = captureThrown(sampled(), (runtime) => repeatedChild(runtime, 12, 12)());
+		const suppressed = captureThrown(
+			sampled(),
+			(runtime) => repeatedChild(runtime, 12, 12)(),
+			sampling(),
+		);
 		expect(
 			suppressed.state?.events.find((event) => event.type === 'function_calls_suppressed'),
 		).toMatchObject({ suppressedCallCount: 10, sampledDurationCount: 10 });
@@ -288,9 +308,9 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('a following matching execution enters full adaptive capture and times every call', () => {
-		const execution = createExecutionRecorder({
+		const execution = sampledRecorder({
 			...sampled(),
-			adaptive: { ...sampled().adaptive, fullCaptureDurationMs: 60_000 },
+			adaptive: { enabled: true, fullCaptureDurationMs: 60_000 },
 		});
 		const boom = execution.trace('src/jobs.ts:boom@1:1', (id: string) => {
 			throw new Error(id);
@@ -322,7 +342,7 @@ describe('inactive-adaptive duration sampling', () => {
 			['job:sync', { sessionId: 's1', expiresAtMs: 2_000 }],
 		]);
 		let remaining = 1;
-		const execution = createExecutionRecorder(sampled(), {
+		const execution = sampledRecorder(light(), {
 			nowMs: () => 1_000,
 			sessionCaptureSnapshot: () => sessions,
 			consumeSession: (key) => {
@@ -342,7 +362,7 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('unresolved identity keeps full timings until eligibility is known', () => {
-		const execution = createExecutionRecorder(
+		const execution = sampledRecorder(
 			{ ...sampled(), maxCapturedCallsPerFunction: 16 },
 			{ nowMs: () => 1_000 },
 		);
@@ -380,7 +400,7 @@ describe('inactive-adaptive duration sampling', () => {
 	test('a newly created session does not retroactively select an earlier execution', () => {
 		const uploads: unknown[] = [];
 		const live = new Map<string, SessionCaptureView>();
-		const execution = createExecutionRecorder(sampled(), {
+		const execution = sampledRecorder(light(), {
 			nowMs: () => 1_000,
 			sessionCaptureSnapshot: () => live,
 			consumeSession: () => live.get('job:sync'),
@@ -394,9 +414,9 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('in-flight timing decisions stay put after a later full-capture execution exists', async () => {
-		const execution = createExecutionRecorder({
+		const execution = sampledRecorder({
 			...sampled(),
-			adaptive: { ...sampled().adaptive, fullCaptureDurationMs: 60_000 },
+			adaptive: { enabled: true, fullCaptureDurationMs: 60_000 },
 		});
 		const child = execution.trace('src/async.ts:child@2:1', async (id: string) => {
 			await Promise.resolve();
@@ -432,7 +452,7 @@ describe('inactive-adaptive duration sampling', () => {
 
 	test('concurrent light and full executions keep independent timing coverage', async () => {
 		const live = new Map<string, number>([['job:full', 2_000]]);
-		const execution = createExecutionRecorder(sampled(), {
+		const execution = sampledRecorder(light(), {
 			nowMs: () => 1_000,
 			policySnapshot: () => live,
 		});
@@ -466,13 +486,20 @@ describe('inactive-adaptive duration sampling', () => {
 		]);
 		expect(lightState?.captureProfile.functionValues).toBe('none');
 		expect(fullState?.captureProfile.functionValues).toBe('full');
-		expect(fullState?.captureProfile.timings).toBe('full');
-		expect(fullState && productionTimestampsPresent(fullState)).toBe(true);
+		expect(fullState?.captureProfile.timings).toBe('partial');
+		const fullExit = fullState?.events.find((event) => event.type === 'function_exit');
+		expect(fullExit).toMatchObject({ returnValue: { __rasputin_type: 'Promise' } });
+		expect(measuredDuration(fullExit)).toBe(false);
+		expect(
+			fullState?.events
+				.filter((event) => event.type === 'function_enter')
+				.every(measuredTimestamp),
+		).toBe(true);
 		expect(fullState?.version).toBe(4);
 	});
 
 	test('await and callbacks after parent return keep the entry timing decision', async () => {
-		const execution = createExecutionRecorder(sampled());
+		const execution = sampledRecorder();
 		const plans = execution.prepareFunctionPlans([
 			['rf_parent', 'parent', null, null, 1, 1],
 			['rf_child', 'child', null, null, 2, 2],
@@ -508,7 +535,7 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('journal capacity, pool reuse, and recorder faults still isolate the app', () => {
-		const tight = createExecutionRecorder({
+		const tight = sampledRecorder({
 			...sampled(),
 			maxEventsPerExecution: 8,
 			maxCapturedCallsPerFunction: 3,
@@ -529,22 +556,19 @@ describe('inactive-adaptive duration sampling', () => {
 		expect(tight.getStats().truncatedEvents).toBeGreaterThan(0);
 		expectCompleteCallTree(state?.events ?? []);
 
-		const pooled = createExecutionRecorder(sampled());
+		const pooled = sampledRecorder();
 		const ping = pooled.trace('src/pool.ts:ping@1:1', () => 1);
 		runScoped(pooled, { kind: 'job', name: 'sync' }, ping);
 		runScoped(pooled, { kind: 'job', name: 'sync' }, ping);
 		expect(pooled.getStats().successfulExecutionsDiscarded).toBe(2);
 		expect(pooled.getStats().journalPoolHits).toBeGreaterThan(0);
 
-		const isolated = createExecutionRecorder(sampled());
+		const isolated = sampledRecorder();
 		expect(runScoped(isolated, { kind: 'job', name: 'sync' }, () => 9)).toBe(9);
 	});
 
-	test('full mode ignores duration sampling', () => {
-		const { state } = captureThrown(
-			{ enabled: true, adaptive: { dynamicDurationSampling: true } },
-			(runtime) => repeatedChild(runtime, 12)(),
-		);
+	test('full capture records every duration while the sampler still runs', () => {
+		const { state } = captureThrown({ enabled: true }, (runtime) => repeatedChild(runtime, 12)(), sampling());
 		expect(state?.version).toBe(4);
 		expect(state?.captureProfile.timings).toBe('full');
 		expect(state?.captureProfile.functionValues).toBe('full');
@@ -552,7 +576,7 @@ describe('inactive-adaptive duration sampling', () => {
 	});
 
 	test('sampling counters persist across executions and stay independent of suppression', () => {
-		const execution = createExecutionRecorder(sampled());
+		const execution = sampledRecorder();
 		const work = execution.trace('src/persist.ts:work@1:1', (id: number) => {
 			if (id === 12) throw new Error('hit');
 			return id;
@@ -569,7 +593,8 @@ describe('inactive-adaptive duration sampling', () => {
 		const state = errorState(execution, thrown);
 		const enter = state?.events.find((event) => event.type === 'function_enter');
 		expect(measuredTimestamp(enter)).toBe(false);
-		expect(state?.captureProfile.timings).toBe('partial');
+		expect(state?.captureProfile.timings).toBe('none');
+		expect(state?.durationSampling).toEqual({ policy: 'progressive' });
 	});
 
 	test('plans keep independent counters and sessions do not advance them', () => {
@@ -578,7 +603,7 @@ describe('inactive-adaptive duration sampling', () => {
 			['job:sync', { sessionId: 's1', expiresAtMs: 2_000 }],
 		]);
 		let remaining = 1;
-		const execution = createExecutionRecorder(sampled(), {
+		const execution = sampledRecorder(light(), {
 			nowMs: () => 1_000,
 			sessionCaptureSnapshot: () => sessions,
 			consumeSession: (key) => {
@@ -622,7 +647,7 @@ describe('inactive-adaptive duration sampling', () => {
 		expect(measuredTimestamp(sampledEnters?.[0])).toBe(true);
 		expect(measuredTimestamp(otherEnter)).toBe(true);
 		const summary = state?.events.find((event) => event.type === 'function_calls_suppressed');
-		expect(summary).toMatchObject({ suppressedCallCount: 11, sampledDurationCount: 10 });
+		expect(summary).toMatchObject({ suppressedCallCount: 11, sampledDurationCount: 5 });
 	});
 
 	test('automatic instrumentation samples the same way as trace()', () => {
@@ -639,7 +664,7 @@ function parent() {
 		const api = new Function(`${transformed?.code}; return { child, parent };`)() as {
 			parent: () => void;
 		};
-		const execution = createExecutionRecorder(sampled());
+		const execution = sampledRecorder();
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -664,7 +689,7 @@ function parent() {
 	});
 
 	test('independent callers keep separate sampling progress', () => {
-		const execution = createExecutionRecorder(sampled());
+		const execution = sampledRecorder();
 		const child = execution.trace('src/callers.ts:child@3:1', (id: number) => {
 			if (id === 0) throw new Error('from-b');
 			return id;
@@ -688,7 +713,7 @@ function parent() {
 	});
 
 	test('a repeated enter keeps its caller across suspend', () => {
-		const execution = createExecutionRecorder(sampled());
+		const execution = sampledRecorder();
 		const plans = execution.prepareFunctionPlans([
 			['rf_parent', 'parent', null, null, 1, 1],
 			['rf_child', 'child', null, null, 2, 1],
@@ -731,7 +756,7 @@ function parent() {
 	});
 
 	test('independent execution types keep separate sampling progress', () => {
-		const execution = createExecutionRecorder(sampled());
+		const execution = sampledRecorder();
 		const work = execution.trace('src/types.ts:work@1:1', (id: number) => {
 			if (id === 0) throw new Error('beta');
 			return id;
@@ -752,7 +777,7 @@ function parent() {
 
 	test('hourly reset restarts sampling progress', () => {
 		let now = 1_000;
-		const execution = createExecutionRecorder(sampled(), { nowMs: () => now });
+		const execution = sampledRecorder(light(), { nowMs: () => now });
 		const work = execution.trace('src/hour.ts:work@1:1', (id: number) => {
 			if (id === 0) throw new Error('probe');
 			return id;
@@ -818,17 +843,20 @@ describe('duration-sample clock counts', () => {
 			['job:sync', { sessionId: 's1', expiresAtMs: 2_000 }],
 		]);
 		const omitted = countCallClocks(light());
-		const disabled = countCallClocks(light(false));
-		const cold = countCallClocks(sampled());
+		const disabled = countCallClocks(light());
+		const cold = countCallClocks(light(), sampling());
 		const warmupParents = Math.ceil(DYNAMIC_DURATION_SAMPLE_TAIL_AFTER / 32);
-		const warmed = countCallClocks(sampled(), undefined, warmupParents);
+		const warmed = countCallClocks(light(), sampling(), warmupParents);
 		const full = countCallClocks({ enabled: true });
-		const session = countCallClocks(sampled(), {
-			nowMs: () => 1_000,
-			sessionCaptureSnapshot: () => sessions,
-			consumeSession: () => sessions.get('job:sync'),
-			onSessionRecording: () => {},
-		});
+		const session = countCallClocks(
+			light(),
+			sampling({
+				nowMs: () => 1_000,
+				sessionCaptureSnapshot: () => sessions,
+				consumeSession: () => sessions.get('job:sync'),
+				onSessionRecording: () => {},
+			}),
+		);
 		const omittedWarm = countCallClocks(light(), undefined, warmupParents);
 		expect(disabled).toBe(omitted);
 		expect(omitted - cold).toBe(skippedCallClocks(0, 32));

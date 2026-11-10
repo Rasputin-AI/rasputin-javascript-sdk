@@ -51,8 +51,10 @@ export const FUNCTION_METRICS_EXECUTION_TYPE_FIELDS = fieldNames<FunctionMetrics
  * Promise settlement once. failed_calls counts only that boundary failure.
  * Completion can fall in a later minute than entry.
  *
- * Every completion is timed: duration_sample_count + invalid_timing_count
- * equals completed_calls. Call counts are never sampled.
+ * timing_full_v1 times every completion: duration_sample_count +
+ * invalid_timing_count equals completed_calls. timing_sampled_v1 may leave
+ * completions unmeasured; that gap is not invalid_timing_count. Call counts
+ * are never sampled.
  */
 export type FunctionMetricsMinute = {
 	function_index: number;

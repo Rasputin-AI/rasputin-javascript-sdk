@@ -26,6 +26,7 @@ import {
 	type AdaptiveRecordingPolicy,
 	bindAdaptiveRecorder,
 	bindFunctionMetrics,
+	createDynamicDurationSampleBuckets,
 	createExecutionRecorder,
 	type ExecutionRuntime,
 	type ExecutionRuntimeScope,
@@ -67,6 +68,17 @@ export type RasputinElysiaOptions = RasputinOptions & {
 	 * Set false when the host owns process shutdown.
 	 */
 	installTransportSignalHandlers?: boolean;
+	/**
+	 * Measure durations on a progressive schedule shared by function metrics
+	 * and lightweight execution recording. Default false times every eligible
+	 * call. True counts every call and failure, and times a subset per
+	 * function, direct caller, and execution type, resetting hourly. After
+	 * 5,000 calls the tail rate still samples. Selected sessions, activations,
+	 * and full capture still record every duration; metric duration statistics
+	 * follow this schedule so incident traffic does not bias aggregates.
+	 * Invalid values are treated as false.
+	 */
+	dynamicDurationSampling?: boolean;
 	/**
 	 * Opt-in function-level aggregate metrics. Off unless `enabled` is `true`.
 	 * Independent of `executionRecorder`.
@@ -330,6 +342,7 @@ export function RasputinInit(
 			environment: options.environment,
 		});
 		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
+		const durationSampling = options.dynamicDurationSampling === true;
 		const metrics = activation.enabled
 			? bindFunctionMetrics({
 					options: options.functionMetrics,
@@ -339,8 +352,13 @@ export function RasputinInit(
 					ingestToken: activation.ingestToken,
 					apiUrl: activation.apiUrl,
 					fetch,
+					sampledMeasurementFormat: durationSampling,
 				})
 			: undefined;
+		const durationSampler =
+			durationSampling && (recorderEnabled || Boolean(metrics))
+				? createDynamicDurationSampleBuckets({ nowMs: () => Date.now() })
+				: undefined;
 		const { runtime, policy } = bindAdaptiveRecorder({
 			executionRecorder: options.executionRecorder,
 			recorderEnabled,
@@ -355,6 +373,7 @@ export function RasputinInit(
 			sdkVersion: SDK_VERSION,
 			scrubPII: options.scrubPII,
 			functionMetrics: metrics?.collector,
+			durationSampler,
 		});
 
 		const client = createClient(options, {

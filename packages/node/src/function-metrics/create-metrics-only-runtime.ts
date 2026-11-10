@@ -24,8 +24,13 @@ import {
 	estimatedCallBytesFor,
 	type PreparedFunctionPlan,
 } from '../execution-recorder/function-plan';
+import { planCallDuration } from '../runtime-timing/call-duration';
+import type { DurationSampler } from '../runtime-timing/dynamic-duration-sampling';
 import { functionMetricDeclarationFor } from './function-metric-declaration-registry';
-import type { FunctionMetricsCollector } from './function-metrics-collector';
+import type {
+	FunctionMetricsCallStart,
+	FunctionMetricsCollector,
+} from './function-metrics-collector';
 import { internPreparedMetrics } from './intern-prepared-metrics';
 import {
 	completeMetricsResult,
@@ -72,6 +77,17 @@ const emptyStats = (): ExecutionRecorderStats => ({
 type MetricsStore = {
 	execution: ExecutionMetadata;
 	executionHandle: number | undefined;
+	currentFunctionId?: string;
+};
+
+const metricsStorage = new AsyncLocalStorage<MetricsStore>();
+
+const tryCallClock = (): bigint | undefined => {
+	try {
+		return process.hrtime.bigint();
+	} catch {
+		return undefined;
+	}
 };
 
 const mergeMetadata = (store: MetricsStore, metadata: Partial<ExecutionMetadata>) => {
@@ -92,41 +108,117 @@ const bindExecutionHandle = (collector: FunctionMetricsCollector, store: Metrics
 	store.executionHandle = collector.internExecutionKey(executionTypeKey(store.execution));
 };
 
+const settleStarted = (
+	collector: FunctionMetricsCollector,
+	functionHandle: number | undefined,
+	executionHandle: number | undefined,
+	started: FunctionMetricsCallStart | undefined,
+	value: unknown,
+	failed: boolean,
+	endedNs?: bigint,
+) => {
+	if (!started || functionHandle === undefined || executionHandle === undefined) return;
+	const timing = started.measure ? { startedNs: started.startedNs, endedNs } : undefined;
+	if (failed) {
+		finishMetricsCall(collector, functionHandle, executionHandle, true, timing);
+		return;
+	}
+	completeMetricsResult(collector, functionHandle, executionHandle, value, timing);
+};
+
 const runWithMetrics = <T>(
 	collector: FunctionMetricsCollector,
+	durationSampler: DurationSampler | undefined,
 	plan: PreparedFunctionPlan,
-	executionHandle: number | undefined,
+	store: MetricsStore | undefined,
 	callback: () => T,
 ): T => {
+	const duration = planCallDuration(durationSampler, {
+		forceMeasure: false,
+		executionType: store ? executionTypeKey(store.execution) : undefined,
+		callerFunctionId: store?.currentFunctionId ?? '',
+		functionId: plan.functionId,
+	});
+	const startedNs = duration.measure ? tryCallClock() : undefined;
 	const functionHandle = internPreparedMetrics(collector, plan);
-	const startedNs = startMetricsCall(collector, functionHandle, executionHandle);
-	try {
-		const result = callback();
-		if (startedNs !== undefined && functionHandle !== undefined && executionHandle !== undefined) {
-			completeMetricsResult(collector, functionHandle, executionHandle, startedNs, result);
+	const started = startMetricsCall(collector, functionHandle, store?.executionHandle, {
+		measure: duration.selected,
+		...(duration.selected ? { startedNs } : {}),
+	});
+	const invoke = () => {
+		try {
+			const result = callback();
+			settleStarted(
+				collector,
+				functionHandle,
+				store?.executionHandle,
+				started,
+				result,
+				false,
+				started?.measure && !(result instanceof Promise) ? tryCallClock() : undefined,
+			);
+			return result;
+		} catch (error) {
+			settleStarted(
+				collector,
+				functionHandle,
+				store?.executionHandle,
+				started,
+				error,
+				true,
+				started?.measure ? tryCallClock() : undefined,
+			);
+			throw error;
 		}
-		return result;
-	} catch (error) {
-		if (startedNs !== undefined && functionHandle !== undefined && executionHandle !== undefined) {
-			finishMetricsCall(collector, functionHandle, executionHandle, startedNs, true);
-		}
-		throw error;
-	}
+	};
+	if (!store || !durationSampler) return invoke();
+	return metricsStorage.run({ ...store, currentFunctionId: plan.functionId }, invoke);
 };
 
 const metricsHandle = (
 	collector: FunctionMetricsCollector,
+	durationSampler: DurationSampler | undefined,
 	plan: PreparedFunctionPlan,
-	executionHandle: number | undefined,
+	store: MetricsStore | undefined,
 ): PreparedCallHandle => {
+	const duration = planCallDuration(durationSampler, {
+		forceMeasure: false,
+		executionType: store ? executionTypeKey(store.execution) : undefined,
+		callerFunctionId: store?.currentFunctionId ?? '',
+		functionId: plan.functionId,
+	});
+	const startedNs = duration.measure ? tryCallClock() : undefined;
 	const functionHandle = internPreparedMetrics(collector, plan);
-	const startedNs = startMetricsCall(collector, functionHandle, executionHandle);
-	if (startedNs === undefined || functionHandle === undefined || executionHandle === undefined) {
+	const started = startMetricsCall(collector, functionHandle, store?.executionHandle, {
+		measure: duration.selected,
+		...(duration.selected ? { startedNs } : {}),
+	});
+	if (!started || functionHandle === undefined || store?.executionHandle === undefined) {
 		return passthroughHandle();
 	}
 
+	const executionHandle = store.executionHandle;
 	let failed = false;
 	let settled = false;
+	let previousFunctionId = store.currentFunctionId;
+	let callerClaimed = false;
+
+	const claimCaller = () => {
+		if (callerClaimed || !durationSampler) return;
+		previousFunctionId = store.currentFunctionId;
+		store.currentFunctionId = plan.functionId;
+		callerClaimed = true;
+	};
+
+	const releaseCaller = () => {
+		if (!callerClaimed) return;
+		callerClaimed = false;
+		if (previousFunctionId === undefined) delete store.currentFunctionId;
+		else store.currentFunctionId = previousFunctionId;
+	};
+
+	claimCaller();
+
 	return {
 		leave: (value) => value,
 		fail: () => {
@@ -135,22 +227,38 @@ const metricsHandle = (
 		end: () => {
 			if (settled) return;
 			settled = true;
-			finishMetricsCall(collector, functionHandle, executionHandle, startedNs, failed);
+			releaseCaller();
+			const endedNs = started.measure ? tryCallClock() : undefined;
+			finishMetricsCall(
+				collector,
+				functionHandle,
+				executionHandle,
+				failed,
+				started.measure ? { startedNs: started.startedNs, endedNs } : undefined,
+			);
 		},
 		run: function __rasputinHandleRun__(callback) {
 			return runExactlyOnce((invoke) => invoke(), callback);
 		},
-		suspend: (value) => value,
-		resume: (value) => value,
+		suspend: (value) => {
+			releaseCaller();
+			return value;
+		},
+		resume: (value) => {
+			claimCaller();
+			return value;
+		},
 	};
 };
 
-export const createMetricsOnlyRuntime = (collector: FunctionMetricsCollector): ExecutionRuntime => {
-	const storage = new AsyncLocalStorage<MetricsStore>();
+export const createMetricsOnlyRuntime = (
+	collector: FunctionMetricsCollector,
+	durationSampler?: DurationSampler,
+): ExecutionRuntime => {
 	const preparedModules = new WeakMap<readonly EncodedFunctionPlan[], PreparedFunctionPlan[]>();
 	let nextRuntimePlanId = 1;
 
-	const currentHandle = () => storage.getStore()?.executionHandle;
+	const currentStore = () => metricsStorage.getStore();
 
 	const planFor = (definition: RuntimeFunctionDefinition): PreparedFunctionPlan => ({
 		runtimePlanId: nextRuntimePlanId++,
@@ -182,7 +290,7 @@ export const createMetricsOnlyRuntime = (collector: FunctionMetricsCollector): E
 	};
 
 	const runPrepared: ExecutionRuntime['runPreparedFunction'] = (plan, _args, callback) =>
-		runWithMetrics(collector, plan, currentHandle(), callback);
+		runWithMetrics(collector, durationSampler, plan, currentStore(), callback);
 
 	function trace<TThis, TArgs extends unknown[], TResult>(
 		input: string | ExecutionFunctionDescriptor,
@@ -212,7 +320,7 @@ export const createMetricsOnlyRuntime = (collector: FunctionMetricsCollector): E
 			};
 			bindExecutionHandle(collector, store);
 			return {
-				run: (callback) => storage.run(store, callback),
+				run: (callback) => metricsStorage.run(store, callback),
 				getErrorState: () => undefined,
 				observeError: () => inertErrorObservation(),
 				finish: (next) => {
@@ -236,9 +344,12 @@ export const createMetricsOnlyRuntime = (collector: FunctionMetricsCollector): E
 		},
 		prepareFunctionPlans: (plans) => prepareEncoded(plans),
 		runPreparedFunction: runPrepared,
-		enterPreparedFunction: (plan) => metricsHandle(collector, plan, currentHandle()),
+		enterPreparedFunction: (plan) =>
+			metricsHandle(collector, durationSampler, plan, currentStore()),
 		trace,
 		getStats: () => emptyStats(),
-		close: () => {},
+		close: () => {
+			durationSampler?.stop();
+		},
 	};
 };

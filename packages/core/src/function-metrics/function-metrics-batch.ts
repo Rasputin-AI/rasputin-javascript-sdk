@@ -10,8 +10,9 @@ import { createFunctionMetricsIssues, type FunctionMetricsIssue } from './functi
 import {
 	FUNCTION_METRICS_MAX_DECODED_BYTES,
 	FUNCTION_METRICS_MAX_MINUTE_ROWS,
-	FUNCTION_METRICS_MEASUREMENT_FORMAT,
 	FUNCTION_METRICS_SCHEMA_VERSION,
+	type FunctionMetricsMeasurementFormat,
+	isFunctionMetricsMeasurementFormat,
 } from './function-metrics-limits';
 import { readFunctionMetricsMinute } from './function-metrics-minute';
 import { exactKeys } from './function-metrics-parse';
@@ -46,7 +47,7 @@ const decodedSizeIsAllowed = (decodedByteLength: number): boolean =>
 
 const readMinutes = (
 	value: readonly unknown[],
-	format: typeof FUNCTION_METRICS_MEASUREMENT_FORMAT | undefined,
+	format: FunctionMetricsMeasurementFormat | undefined,
 	issues: ReturnType<typeof createFunctionMetricsIssues>,
 ): FunctionMetricsMinute[] | undefined => {
 	const minutes: FunctionMetricsMinute[] = [];
@@ -123,10 +124,9 @@ export const validateFunctionMetricsBatch = (
 		issues.add('invalid_schema_version', '$.schema_version');
 	}
 
-	const format =
-		value.measurement_format === FUNCTION_METRICS_MEASUREMENT_FORMAT
-			? FUNCTION_METRICS_MEASUREMENT_FORMAT
-			: undefined;
+	const format = isFunctionMetricsMeasurementFormat(value.measurement_format)
+		? value.measurement_format
+		: undefined;
 
 	if (!format) issues.add('invalid_measurement_format', '$.measurement_format');
 

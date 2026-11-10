@@ -165,6 +165,16 @@ export class ExecutionJournal {
 		this.openCallIds.delete(callId);
 	}
 
+	setCallTiming(callId: number, timestampNs: bigint, durationNs: bigint) {
+		for (let index = this.length - 1; index >= 0; index--) {
+			if (this.callId[index] !== callId) continue;
+			if (this.kind[index] !== KIND_EXIT && this.kind[index] !== KIND_THROW) continue;
+			this.timestampNs[index] = timestampNs;
+			this.durationNs[index] = durationNs;
+			return;
+		}
+	}
+
 	dropCall() {
 		this.dropped += 2;
 	}

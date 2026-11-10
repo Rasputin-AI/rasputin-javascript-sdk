@@ -11,6 +11,7 @@ import {
 	type FunctionMetricsClock,
 	type FunctionMetricsCollector,
 } from '../../src/function-metrics/function-metrics-collector';
+import { shouldSampleDynamicDuration } from '../../src/runtime-timing/dynamic-duration-sampling';
 
 const PRODUCER_ID = '00000000-0000-4000-8000-000000000001';
 const START_MS = Date.parse('2026-11-01T00:00:00.000Z');
@@ -47,6 +48,7 @@ const collectorFor = (
 	extra: {
 		limits?: Parameters<typeof createFunctionMetricsCollector>[0]['limits'];
 		batchId?: () => string;
+		sampledMeasurementFormat?: boolean;
 	} = {},
 ): FunctionMetricsCollector =>
 	createFunctionMetricsCollector({
@@ -57,6 +59,7 @@ const collectorFor = (
 		clock,
 		batchId: extra.batchId ?? (() => '00000000-0000-4000-8000-000000000002'),
 		limits: extra.limits,
+		sampledMeasurementFormat: extra.sampledMeasurementFormat,
 	});
 
 const runCall = (
@@ -138,6 +141,80 @@ describe('function metrics collector', () => {
 		expect(row?.completed_calls).toBe(16);
 		expect(row?.duration_sample_count).toBe(16);
 		expect(row?.invalid_timing_count).toBe(0);
+	});
+
+	test('dynamic duration sampling counts every call and times a subset', () => {
+		const time = useClock();
+		const collector = collectorFor(time.clock, { sampledMeasurementFormat: true });
+		for (let index = 0; index < 16; index += 1) {
+			const measure = shouldSampleDynamicDuration(index);
+			collector.completeCall(
+				collector.beginCall({
+					declaration: declarationFor('rf_payment'),
+					executionKey: 'job:billing',
+					measure,
+				}),
+				index === 3,
+			);
+			time.advance(1);
+		}
+		const batches = collector.drain({ flushAll: true });
+		const row = rowsOf(batches)[0];
+
+		expect(batches[0]?.measurement_format).toBe('timing_sampled_v1');
+		expect(row?.started_calls).toBe(16);
+		expect(row?.completed_calls).toBe(16);
+		expect(row?.failed_calls).toBe(1);
+		expect(row?.duration_sample_count).toBeLessThan(16);
+		expect(row?.duration_sample_count).toBeGreaterThan(0);
+		expect(row?.invalid_timing_count).toBe(0);
+		expect(row?.duration_histogram.reduce((sum, cell) => sum + cell[1], 0)).toBe(
+			row?.duration_sample_count,
+		);
+		if (batches[0]) accept(batches[0], time.wall());
+	});
+
+	test('unmeasured sampled calls do not contribute duration statistics', () => {
+		const time = useClock();
+		const collector = collectorFor(time.clock, { sampledMeasurementFormat: true });
+		for (let index = 0; index < 12; index += 1) {
+			const call = collector.beginCall({
+				declaration: declarationFor('rf_payment'),
+				executionKey: 'job:billing',
+				measure: shouldSampleDynamicDuration(index),
+			});
+			time.advance(5);
+			collector.completeCall(call, false);
+		}
+		const row = rowsOf(collector.drain({ flushAll: true }))[0];
+		expect(row?.started_calls).toBe(12);
+		expect(row?.completed_calls).toBe(12);
+		expect(row?.duration_sample_count).toBe(11);
+		expect(row?.invalid_timing_count).toBe(0);
+		expect(row?.duration_sample_sum_us).toBe(11 * 5_000);
+		expect(row?.duration_sample_min_us).toBe(5_000);
+		expect(row?.duration_sample_max_us).toBe(5_000);
+	});
+
+	test('sampled format records only supplied timings and keeps counts complete', () => {
+		const time = useClock();
+		const collector = collectorFor(time.clock, { sampledMeasurementFormat: true });
+		for (let index = 0; index < 12; index += 1) {
+			collector.completeCall(
+				collector.beginCall({
+					declaration: declarationFor('rf_payment'),
+					executionKey: 'job:billing',
+					measure: shouldSampleDynamicDuration(index),
+				}),
+				false,
+			);
+		}
+		const first = rowsOf(collector.drain({ flushAll: true }))[0];
+		expect(first?.started_calls).toBe(12);
+		expect(first?.completed_calls).toBe(12);
+		expect(first?.duration_sample_count).toBeLessThan(12);
+		expect(first?.duration_sample_count).toBeGreaterThan(0);
+		expect(first?.invalid_timing_count).toBe(0);
 	});
 
 	test('a backwards monotonic clock is invalid timing, not a negative sample', () => {

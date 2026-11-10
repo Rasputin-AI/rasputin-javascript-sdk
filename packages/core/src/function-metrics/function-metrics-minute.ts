@@ -3,6 +3,8 @@ import { parseFunctionMetricsBucketStart } from './function-metrics-bucket';
 import type { FunctionMetricsIssues } from './function-metrics-issues';
 import {
 	FUNCTION_METRICS_HISTOGRAM_BUCKET_COUNT,
+	FUNCTION_METRICS_MEASUREMENT_FORMAT,
+	FUNCTION_METRICS_SAMPLED_MEASUREMENT_FORMAT,
 	type FunctionMetricsMeasurementFormat,
 } from './function-metrics-limits';
 import { addCount, exactKeys, readCount, readDuration } from './function-metrics-parse';
@@ -92,8 +94,10 @@ const checkTiming = (
 
 	if (countedSamples === undefined) {
 		issues.add('integer_overflow', `${path}.duration_sample_count`);
-	} else if (format !== undefined && countedSamples !== completed) {
+	} else if (format === FUNCTION_METRICS_MEASUREMENT_FORMAT && countedSamples !== completed) {
 		issues.add('full_timing_sample_mismatch', path);
+	} else if (format === FUNCTION_METRICS_SAMPLED_MEASUREMENT_FORMAT && countedSamples > completed) {
+		issues.add('invalid_count', `${path}.duration_sample_count`);
 	}
 
 	const total = histogramTotal(histogram);

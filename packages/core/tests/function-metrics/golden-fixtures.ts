@@ -479,6 +479,35 @@ export const buildGoldenFixtureSet = (): GoldenFixtureSet => {
 
 	add('valid-timing-production', baseBatch(), []);
 	add('valid-timing-full', timingFullBatch(), []);
+	add(
+		'valid-timing-sampled',
+		{
+			...timingFullBatch(),
+			measurement_format: 'timing_sampled_v1',
+			batch_id: batchId('5'),
+			minutes: [
+				{
+					function_index: 0,
+					execution_type_index: 0,
+					bucket_start: BUCKET,
+					started_calls: 10,
+					completed_calls: 8,
+					failed_calls: 1,
+					...timingFrom([100, 1000], 1),
+				},
+				{
+					function_index: 1,
+					execution_type_index: 1,
+					bucket_start: BUCKET_LATER,
+					started_calls: 2,
+					completed_calls: 2,
+					failed_calls: 2,
+					...emptyTiming,
+				},
+			],
+		},
+		[],
+	);
 	add('valid-duplicate-minute', duplicateMinuteBatch(), []);
 	add('invalid-fractional-count', replaceMinute(baseBatch(), 0, { started_calls: 1.5 }), [
 		'invalid_count',
@@ -497,6 +526,19 @@ export const buildGoldenFixtureSet = (): GoldenFixtureSet => {
 		'invalid-full-timing-mismatch',
 		replaceMinute(timingFullBatch(), 0, { completed_calls: 10, failed_calls: 1 }),
 		['full_timing_sample_mismatch'],
+	);
+	add(
+		'invalid-sampled-overcount',
+		{
+			...replaceMinute(timingFullBatch(), 0, {
+				completed_calls: 1,
+				failed_calls: 0,
+				...timingFrom([100, 100], 0),
+			}),
+			measurement_format: 'timing_sampled_v1',
+			batch_id: batchId('6'),
+		},
+		['invalid_count'],
 	);
 	add(
 		'invalid-unknown-format',

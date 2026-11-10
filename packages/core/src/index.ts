@@ -115,8 +115,11 @@ export {
 	FUNCTION_METRICS_MAX_SOURCE_POSITION,
 	FUNCTION_METRICS_MAX_STATE_BYTES,
 	FUNCTION_METRICS_MEASUREMENT_FORMAT,
+	FUNCTION_METRICS_MEASUREMENT_FORMATS,
 	FUNCTION_METRICS_MINUTE_MS,
+	FUNCTION_METRICS_SAMPLED_MEASUREMENT_FORMAT,
 	FUNCTION_METRICS_SCHEMA_VERSION,
+	isFunctionMetricsMeasurementFormat,
 } from './function-metrics/function-metrics-limits';
 export { functionMetricsTraceDeclaration } from './function-metrics/function-metrics-trace-declaration';
 export type {

@@ -44,7 +44,9 @@ const bindingIdentity = (input: {
 	url: string;
 	environment: RasputinEnvironment;
 	release: string;
-}): string => `${input.ingestToken}\n${input.url}\n${input.environment}\n${input.release}`;
+	sampledMeasurementFormat: boolean;
+}): string =>
+	`${input.ingestToken}\n${input.url}\n${input.environment}\n${input.release}\n${input.sampledMeasurementFormat ? '1' : '0'}`;
 
 const warnIncompatible = (runtime: FunctionMetricsRuntime) => {
 	if (runtime.warnedMismatch) return;
@@ -60,6 +62,7 @@ const createBindings = (input: {
 	url: string;
 	environment: RasputinEnvironment;
 	fetch?: TransportFetch;
+	sampledMeasurementFormat: boolean;
 }): FunctionMetricsBindings => {
 	installFunctionMetricDeclarationSink();
 
@@ -67,6 +70,7 @@ const createBindings = (input: {
 		environment: input.environment,
 		producerId: randomUUID(),
 		release: input.release,
+		sampledMeasurementFormat: input.sampledMeasurementFormat,
 	});
 	return {
 		collector,
@@ -87,6 +91,7 @@ export const bindFunctionMetrics = (input: {
 	ingestToken: string;
 	apiUrl?: string;
 	fetch?: TransportFetch;
+	sampledMeasurementFormat?: boolean;
 }): FunctionMetricsBindings | undefined => {
 	if (!input.clientEnabled) return undefined;
 	if (input.options?.enabled === false) return undefined;
@@ -94,12 +99,14 @@ export const bindFunctionMetrics = (input: {
 	if (!/^[0-9a-f]{7,40}$/.test(release)) return undefined;
 
 	const url = resolveEndpointUrls(input.apiUrl).functionMetricsUrl;
+	const sampledMeasurementFormat = input.sampledMeasurementFormat === true;
 
 	const key = bindingIdentity({
 		ingestToken: input.ingestToken,
 		url,
 		environment: input.environment,
 		release,
+		sampledMeasurementFormat,
 	});
 
 	const existing = Reflect.get(globalThis, SLOT);
@@ -118,6 +125,7 @@ export const bindFunctionMetrics = (input: {
 		url,
 		environment: input.environment,
 		fetch: input.fetch,
+		sampledMeasurementFormat,
 	});
 
 	Reflect.set(globalThis, SLOT, {

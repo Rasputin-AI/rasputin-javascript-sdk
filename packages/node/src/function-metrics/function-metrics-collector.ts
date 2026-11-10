@@ -7,7 +7,9 @@ import {
 	FUNCTION_METRICS_MAX_FUNCTIONS,
 	FUNCTION_METRICS_MAX_MINUTE_ROWS,
 	FUNCTION_METRICS_MAX_STATE_BYTES,
+	FUNCTION_METRICS_MEASUREMENT_FORMAT,
 	FUNCTION_METRICS_MINUTE_MS,
+	FUNCTION_METRICS_SAMPLED_MEASUREMENT_FORMAT,
 	type FunctionMetricsBatch,
 	type FunctionMetricsCoverage,
 	type FunctionMetricsDeclaration,
@@ -44,13 +46,25 @@ export type FunctionMetricsCollectorOptions = {
 	clock?: FunctionMetricsClock;
 	batchId?: () => string;
 	limits?: Partial<FunctionMetricsCollectorLimits>;
+	sampledMeasurementFormat?: boolean;
+};
+
+export type FunctionMetricsCallStart = {
+	measure: boolean;
+	startedNs?: bigint;
+};
+
+export type FunctionMetricsCallTiming = {
+	startedNs?: bigint;
+	endedNs?: bigint;
 };
 
 type FunctionMetricsCall = {
 	settled: boolean;
 	functionHandle: number;
 	executionHandle: number;
-	startedNs: bigint;
+	startedNs?: bigint;
+	measure: boolean;
 };
 
 const SERIES_BYTES = 256;
@@ -168,18 +182,19 @@ export type FunctionMetricsCollector = {
 	startCall: (
 		functionHandle: number,
 		executionHandle: number | undefined,
-		startedNs?: bigint,
-	) => bigint | undefined;
+		options?: { startedNs?: bigint; measure?: boolean },
+	) => FunctionMetricsCallStart | undefined;
 	finishCall: (
 		functionHandle: number,
 		executionHandle: number,
-		startedNs: bigint,
 		failed: boolean,
-		endedNs?: bigint,
+		timing?: FunctionMetricsCallTiming,
 	) => void;
 	beginCall: (input: {
 		declaration: FunctionMetricsDeclaration | undefined;
 		executionKey: string | undefined;
+		measure?: boolean;
+		startedNs?: bigint;
 	}) => FunctionMetricsCall | undefined;
 	completeCall: (call: FunctionMetricsCall | undefined, failed: boolean) => void;
 	drain: (options?: { flushAll?: boolean }) => FunctionMetricsBatch[];
@@ -192,6 +207,9 @@ export const createFunctionMetricsCollector = (
 	const limits = { ...defaultLimits(), ...options.limits };
 	const clock = options.clock ?? defaultClock();
 	const batchId = options.batchId ?? newFunctionMetricsBatchId;
+	const measurementFormat = options.sampledMeasurementFormat
+		? FUNCTION_METRICS_SAMPLED_MEASUREMENT_FORMAT
+		: FUNCTION_METRICS_MEASUREMENT_FORMAT;
 	const coverage = emptyCoverage();
 	const functions: FunctionMetricsDeclaration[] = [];
 	const functionHandleByRuntimeId = new Map<string, number>();
@@ -376,6 +394,32 @@ export const createFunctionMetricsCollector = (
 		return true;
 	};
 
+	const rememberOutcome = (series: FunctionMetricsSeries, failed: boolean): boolean => {
+		const completed = series.completed + 1;
+		const failures = series.failed + (failed ? 1 : 0);
+		if (!Number.isSafeInteger(completed) || !Number.isSafeInteger(failures)) return false;
+		series.completed = completed;
+		series.failed = failures;
+		return true;
+	};
+
+	const rememberInvalidTiming = (series: FunctionMetricsSeries, failed: boolean): boolean => {
+		const completed = series.completed + 1;
+		const failures = series.failed + (failed ? 1 : 0);
+		const invalidTiming = series.invalidTiming + 1;
+		if (
+			!Number.isSafeInteger(completed) ||
+			!Number.isSafeInteger(failures) ||
+			!Number.isSafeInteger(invalidTiming)
+		) {
+			return false;
+		}
+		series.completed = completed;
+		series.failed = failures;
+		series.invalidTiming = invalidTiming;
+		return true;
+	};
+
 	const rememberCompletion = (
 		series: FunctionMetricsSeries,
 		startedNs: bigint,
@@ -407,7 +451,7 @@ export const createFunctionMetricsCollector = (
 	const startCall: FunctionMetricsCollector['startCall'] = (
 		functionHandle,
 		executionHandle,
-		startedNs,
+		callOptions,
 	) => {
 		if (sealed) {
 			note(coverage, 'dropped_unexportable');
@@ -435,15 +479,24 @@ export const createFunctionMetricsCollector = (
 		}
 
 		series.started = started;
-		return startedNs ?? clock.monotonicNs();
+
+		const measure = callOptions?.measure !== false;
+		if (!measure) return { measure: false };
+		if (callOptions && 'startedNs' in callOptions) {
+			return { measure: true, startedNs: callOptions.startedNs };
+		}
+		try {
+			return { measure: true, startedNs: clock.monotonicNs() };
+		} catch {
+			return { measure: true };
+		}
 	};
 
 	const finishCall: FunctionMetricsCollector['finishCall'] = (
 		functionHandle,
 		executionHandle,
-		startedNs,
 		failed,
-		endedNs,
+		timing,
 	) => {
 		if (sealed) {
 			note(coverage, 'dropped_late_completion');
@@ -460,12 +513,12 @@ export const createFunctionMetricsCollector = (
 		const series = ensureSeries(minute, functionHandle, executionHandle);
 		if (!series) return;
 
-		const remembered = rememberCompletion(
-			series,
-			startedNs,
-			failed,
-			endedNs ?? clock.monotonicNs(),
-		);
+		const remembered =
+			timing === undefined
+				? rememberOutcome(series, failed)
+				: timing.startedNs !== undefined && timing.endedNs !== undefined
+					? rememberCompletion(series, timing.startedNs, failed, timing.endedNs)
+					: rememberInvalidTiming(series, failed);
 		if (!remembered) note(coverage, 'dropped_unexportable');
 	};
 
@@ -478,15 +531,37 @@ export const createFunctionMetricsCollector = (
 		}
 		const executionHandle = internExecutionKey(input.executionKey);
 		if (executionHandle === undefined) return undefined;
-		const startedNs = startCall(functionHandle, executionHandle);
-		if (startedNs === undefined) return undefined;
-		return { settled: false, functionHandle, executionHandle, startedNs };
+		const started = startCall(functionHandle, executionHandle, {
+			measure: input.measure,
+			...('startedNs' in input ? { startedNs: input.startedNs } : {}),
+		});
+		if (!started) return undefined;
+		return {
+			settled: false,
+			functionHandle,
+			executionHandle,
+			startedNs: started.startedNs,
+			measure: started.measure,
+		};
 	};
 
 	const completeCall: FunctionMetricsCollector['completeCall'] = (call, failed) => {
 		if (!call || call.settled) return;
 		call.settled = true;
-		finishCall(call.functionHandle, call.executionHandle, call.startedNs, failed);
+		if (!call.measure) {
+			finishCall(call.functionHandle, call.executionHandle, failed);
+			return;
+		}
+		let endedNs: bigint | undefined;
+		try {
+			endedNs = clock.monotonicNs();
+		} catch {
+			endedNs = undefined;
+		}
+		finishCall(call.functionHandle, call.executionHandle, failed, {
+			startedNs: call.startedNs,
+			endedNs,
+		});
 	};
 
 	const drain: FunctionMetricsCollector['drain'] = (drainOptions) => {
@@ -507,6 +582,7 @@ export const createFunctionMetricsCollector = (
 			executionKeys,
 			queued: queue,
 			coverage: { ...coverage, covered_bucket_starts: [] },
+			measurementFormat,
 		});
 
 		if (batches.length === 0) return [];

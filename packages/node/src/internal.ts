@@ -17,3 +17,4 @@ export {
 } from './function-metrics/bind-function-metrics';
 export type { InstallGlobalHandlersOptions } from './install-global-handlers';
 export { installGlobalHandlers } from './install-global-handlers';
+export { createDynamicDurationSampleBuckets } from './runtime-timing/dynamic-duration-sampling';

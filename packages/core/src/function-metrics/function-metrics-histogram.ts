@@ -4,9 +4,10 @@ import {
 } from './function-metrics-limits';
 
 /**
- * Layout for `timing_full_v1`. Bucket 0 is exact 0µs. Bucket k+1 is
- * (previous, 2^(k/8)] for k = 0..292. The last bucket is overflow.
- * Upper edges are inclusive. A layout change needs a new format id.
+ * Layout shared by `timing_full_v1` and `timing_sampled_v1`. Bucket 0 is
+ * exact 0µs. Bucket k+1 is (previous, 2^(k/8)] for k = 0..292. The last
+ * bucket is overflow. Upper edges are inclusive. A layout change needs a
+ * new format id.
  */
 const UPPER_BOUND_US: readonly number[] = Array.from(
 	{ length: FUNCTION_METRICS_HISTOGRAM_FINITE_BOUNDS },

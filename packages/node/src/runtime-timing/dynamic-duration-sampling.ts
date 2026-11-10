@@ -8,15 +8,22 @@ const DYNAMIC_DURATION_SAMPLE_STAGES = [
 	{ below: 5000, divisor: 53 },
 ] as const;
 
+const MAX_DYNAMIC_DURATION_SAMPLE_BUCKETS = 4096;
+
 export const DYNAMIC_DURATION_SAMPLE_TAIL_AFTER = 5000;
 export const DYNAMIC_DURATION_SAMPLE_TAIL_DIVISOR = 100;
 export const DYNAMIC_DURATION_SAMPLE_RESET_MS = 60 * 60 * 1000; // 1 hour
-const MAX_DYNAMIC_DURATION_SAMPLE_BUCKETS = 4096;
+
+export type DurationSampler = {
+	take: (executionType: string, callerFunctionId: string, functionId: string) => boolean;
+	stop: () => void;
+};
 
 export const dynamicDurationSampleDivisor = (index: number): number => {
 	for (const stage of DYNAMIC_DURATION_SAMPLE_STAGES) {
 		if (index < stage.below) return stage.divisor;
 	}
+
 	return DYNAMIC_DURATION_SAMPLE_TAIL_DIVISOR;
 };
 
@@ -38,15 +45,13 @@ export const createDynamicDurationSampleBuckets = (options: {
 	nowMs: () => number;
 	maxBuckets?: number;
 	resetMs?: number;
-}): {
-	take: (executionType: string, callerFunctionId: string, functionId: string) => boolean;
-	stop: () => void;
-} => {
+}): DurationSampler => {
 	const buckets = new Map<string, number>();
 	const maxBuckets = options.maxBuckets ?? MAX_DYNAMIC_DURATION_SAMPLE_BUCKETS;
 	const resetMs = options.resetMs ?? DYNAMIC_DURATION_SAMPLE_RESET_MS;
 
 	let lastResetAtMs = options.nowMs();
+	let stopped = false;
 
 	const reset = () => {
 		buckets.clear();
@@ -81,6 +86,8 @@ export const createDynamicDurationSampleBuckets = (options: {
 			return shouldSampleDynamicDuration(0);
 		},
 		stop: () => {
+			if (stopped) return;
+			stopped = true;
 			clearInterval(resetTimer);
 		},
 	};

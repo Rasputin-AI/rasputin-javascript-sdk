@@ -15,6 +15,7 @@ import {
 	type AdaptiveRecordingPolicy,
 	bindAdaptiveRecorder,
 	bindFunctionMetrics,
+	createDynamicDurationSampleBuckets,
 	type ExecutionRuntime,
 	type FunctionMetricsBindings,
 	inertErrorObservation,
@@ -150,6 +151,7 @@ const createBoundRuntime = (
 } => {
 	const enabled = capture && isClientEnabled(options);
 	const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
+	const durationSampling = options.dynamicDurationSampling === true;
 
 	const activation = resolveClientActivation({
 		enabled: options.enabled === false || !capture ? false : options.enabled,
@@ -169,8 +171,14 @@ const createBoundRuntime = (
 				ingestToken: activation.ingestToken,
 				apiUrl: activation.apiUrl,
 				fetch: hooks.fetch,
+				sampledMeasurementFormat: durationSampling,
 			})
 		: undefined;
+
+	const durationSampler =
+		durationSampling && (recorderEnabled || Boolean(metrics))
+			? createDynamicDurationSampleBuckets({ nowMs: () => Date.now() })
+			: undefined;
 
 	const { runtime, policy } = bindAdaptiveRecorder({
 		executionRecorder: options.executionRecorder,
@@ -186,6 +194,7 @@ const createBoundRuntime = (
 		sdkVersion: SDK_VERSION,
 		scrubPII: options.scrubPII,
 		functionMetrics: metrics?.collector,
+		durationSampler,
 	});
 
 	const client = createClient(

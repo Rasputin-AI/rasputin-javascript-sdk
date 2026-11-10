@@ -233,8 +233,9 @@ export type RuntimeHistoryLink = {
 export type RuntimeExecutionState = {
 	version: 4;
 	/**
-	 * Set when inactive adaptive left some retained call timings unmeasured.
-	 * Absent when every retained call was timed.
+	 * Set when duration sampling left some retained call timings unmeasured.
+	 * Absent when every retained call was timed, including older fully timed
+	 * recordings that never carried this field.
 	 */
 	durationSampling?: { policy: 'progressive' };
 	/** How complete this snapshot is, and whether wrapping was automatic or manual. */

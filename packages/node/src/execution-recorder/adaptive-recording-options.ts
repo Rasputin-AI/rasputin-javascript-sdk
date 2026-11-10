@@ -12,6 +12,3 @@ export const sanitizeFullCaptureDurationMs = (value: unknown): number => {
 		Math.max(MIN_FULL_CAPTURE_DURATION_MS, Math.floor(value)),
 	);
 };
-
-/** Only literal `true` enables progressive duration sampling. */
-export const sanitizeDynamicDurationSampling = (value: unknown): boolean => value === true;

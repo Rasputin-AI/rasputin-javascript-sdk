@@ -1,4 +1,5 @@
 import type { FunctionMetricsCollector } from '../function-metrics/function-metrics-collector';
+import type { DurationSampler } from '../runtime-timing/dynamic-duration-sampling';
 import type {
 	ExecutionMetadata,
 	ExecutionRecorderStats,
@@ -47,4 +48,6 @@ export type ExecutionRecorderHooks = {
 	onSessionRecording?: (payload: SessionRecordingPayload) => void;
 	/** In-memory function metrics. Still counted when the recorder journal is off. */
 	functionMetrics?: FunctionMetricsCollector;
+	/** Shared duration sampler. Owned by RasputinInit; stop() is idempotent. */
+	durationSampler?: DurationSampler;
 };

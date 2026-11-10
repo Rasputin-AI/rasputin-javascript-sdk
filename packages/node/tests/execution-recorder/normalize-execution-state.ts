@@ -33,7 +33,6 @@ export const normalizeExecutionState = (state: ExecutionState | undefined) => {
 		events: state.events.map(stripTime),
 		...(state.truncated ? { truncated: state.truncated } : {}),
 		...(state.capture ? { capture: state.capture } : {}),
-		...(state.durationSampling ? { durationSampling: state.durationSampling } : {}),
 	};
 };
 

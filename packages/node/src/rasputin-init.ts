@@ -35,6 +35,7 @@ import {
 	releaseFunctionMetricsBindings,
 } from './function-metrics/bind-function-metrics';
 import { installGlobalHandlers } from './install-global-handlers';
+import { createDynamicDurationSampleBuckets } from './runtime-timing/dynamic-duration-sampling';
 import { SDK_NAME, SDK_VERSION } from './sdk-meta';
 
 export type RasputinNodeOptions = RasputinOptions & {
@@ -62,10 +63,21 @@ export type RasputinNodeOptions = RasputinOptions & {
 	 */
 	installTransportSignalHandlers?: boolean;
 	/**
+	 * Measure durations on a progressive schedule shared by function metrics
+	 * and lightweight execution recording. Default false times every eligible
+	 * call. True counts every call and failure, and times a subset per
+	 * function, direct caller, and execution type, resetting hourly. After
+	 * 5,000 calls the tail rate still samples. Selected sessions, activations,
+	 * and full capture still record every duration; metric duration statistics
+	 * follow this schedule so incident traffic does not bias aggregates.
+	 * Invalid values are treated as false.
+	 */
+	dynamicDurationSampling?: boolean;
+	/**
 	 * Function-level counts, failures, and duration histograms. On with a
 	 * valid client. Set `enabled: false` to turn them off. Independent of
-	 * `executionRecorder`. A build key is optional; omit it to use the
-	 * server artifact id or a process fallback.
+	 * `executionRecorder`. A build key is optional; omit it to use the server
+	 * artifact id or a process fallback.
 	 */
 	functionMetrics?: FunctionMetricsOptions;
 };
@@ -187,6 +199,7 @@ export function RasputinInit(
 		const enabled = isClientEnabled(options);
 		const activation = resolveClientActivation(options);
 		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
+		const durationSampling = options.dynamicDurationSampling === true;
 		const metrics = activation.enabled
 			? bindFunctionMetrics({
 					options: options.functionMetrics,
@@ -196,8 +209,13 @@ export function RasputinInit(
 					ingestToken: activation.ingestToken,
 					apiUrl: activation.apiUrl,
 					fetch: hooks.fetch,
+					sampledMeasurementFormat: durationSampling,
 				})
 			: undefined;
+		const durationSampler =
+			durationSampling && (recorderEnabled || Boolean(metrics))
+				? createDynamicDurationSampleBuckets({ nowMs: () => Date.now() })
+				: undefined;
 
 		const { runtime, policy } = bindAdaptiveRecorder({
 			executionRecorder: options.executionRecorder,
@@ -213,6 +231,7 @@ export function RasputinInit(
 			scrubPII: options.scrubPII,
 			fetch: hooks.fetch,
 			functionMetrics: metrics?.collector,
+			durationSampler,
 		});
 
 		const client = createClient(options, {

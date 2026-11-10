@@ -36,15 +36,6 @@ export type ExecutionRecorderOptions = {
 		 * qualifying error. Default: 24 hours. Clamped to 1 second–7 days.
 		 */
 		fullCaptureDurationMs?: number;
-		/**
-		 * Inactive adaptive only. Default false: every eligible invocation is
-		 * timed. True turns on progressive duration sampling per function,
-		 * direct caller, and execution type, with counters reset each hour.
-		 * Invalid values are treated as false. Full capture and selected
-		 * sessions or activations ignore this and stay fully timed. Sampling
-		 * never drops calls, exceptions, or retained history.
-		 */
-		dynamicDurationSampling?: boolean;
 	};
 	/** How many call events one request or job may keep. Older events are dropped first. Default: 1500. */
 	maxEventsPerExecution?: number;
@@ -104,7 +95,6 @@ export type ExecutionKind = RuntimeExecutionKind;
 /**
  * Snapshot of the request or job that failed: which functions ran, with what
  * arguments and return values. Attached to the error automatically.
- * Version 4 may omit timings for inactive-adaptive calls that were not sampled.
  */
 export type ExecutionState = RuntimeExecutionState;
 

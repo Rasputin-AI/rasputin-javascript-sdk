@@ -7,7 +7,7 @@ import {
 	dynamicDurationSampleDivisor,
 	nextDurationSampleIndex,
 	shouldSampleDynamicDuration,
-} from '../../src/execution-recorder/dynamic-duration-sampling';
+} from '../../src/runtime-timing/dynamic-duration-sampling';
 
 describe('dynamic duration sampling policy', () => {
 	test('uses the specified divisor at every stage boundary', () => {

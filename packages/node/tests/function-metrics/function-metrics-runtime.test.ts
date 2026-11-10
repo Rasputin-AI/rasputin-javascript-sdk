@@ -18,6 +18,7 @@ import {
 	resetFunctionMetricDeclarations,
 } from '../../src/function-metrics/function-metric-declaration-registry';
 import { createFunctionMetricsCollector } from '../../src/function-metrics/function-metrics-collector';
+import { createDynamicDurationSampleBuckets } from '../../src/runtime-timing/dynamic-duration-sampling';
 import { installFunctionMetricDeclarationSink } from '../../src/function-metrics/install-function-metric-declaration-sink';
 import { observeState } from '../error-state';
 
@@ -32,14 +33,17 @@ afterEach(() => {
 	resetFunctionMetricDeclarations();
 });
 
-const collectorFor = () =>
+const collectorFor = (sampledMeasurementFormat = false) =>
 	createFunctionMetricsCollector({
 		environment: 'local',
 
 		release: 'abcdef1',
 		producerId: PRODUCER_ID,
 		batchId: () => '00000000-0000-4000-8000-000000000002',
+		sampledMeasurementFormat,
 	});
+
+const sampling = () => createDynamicDurationSampleBuckets({ nowMs: () => Date.now() });
 
 const prepared = (
 	execution: ReturnType<typeof createExecutionRecorder>,
@@ -99,15 +103,16 @@ describe('function metrics runtime', () => {
 		}
 	});
 
-	test('full metrics timing preserves the recorder duration sampling', () => {
-		const collector = collectorFor();
+	test('lightweight sampling omits unselected recorder timings and metric duration samples', () => {
+		const collector = collectorFor(true);
+		const durationSampler = sampling();
 		const execution = createExecutionRecorder(
 			{
 				enabled: true,
 				maxCapturedCallsPerFunction: 100,
-				adaptive: { enabled: true, dynamicDurationSampling: true },
+				adaptive: { enabled: true },
 			},
-			{ functionMetrics: collector },
+			{ functionMetrics: collector, durationSampler },
 		);
 		const plan = prepared(execution, resolve('src/billing/create-payment.ts'), 'getPaymentDetails');
 		const scope = execution.createScope({ kind: 'job', name: 'billing' });
@@ -121,16 +126,21 @@ describe('function metrics runtime', () => {
 			});
 			const state = observeState(scope, execution, new Error('retain execution'));
 			const exits = state?.events.filter((event) => event.type === 'function_exit');
-			expect(exits?.length).toBeGreaterThan(0);
-			expect(exits?.some((event) => event.durationMs === undefined)).toBe(true);
-			expect(exits?.some((event) => event.durationMs !== undefined)).toBe(true);
-			expect(collector.drain({ flushAll: true })[0]?.minutes[0]).toMatchObject({
+			const measuredExits = exits?.filter((event) => event.durationMs !== undefined) ?? [];
+			expect(exits?.length).toBe(30);
+			expect(measuredExits.length).toBeGreaterThan(0);
+			expect(measuredExits.length).toBeLessThan(30);
+			expect(state?.durationSampling).toEqual({ policy: 'progressive' });
+			expect(state?.captureProfile.timings).toBe('partial');
+			const batch = collector.drain({ flushAll: true })[0];
+			expect(batch?.measurement_format).toBe('timing_sampled_v1');
+			expect(batch?.minutes[0]).toMatchObject({
 				started_calls: 30,
 				completed_calls: 30,
 				failed_calls: 0,
-				duration_sample_count: 30,
 				invalid_timing_count: 0,
 			});
+			expect(batch?.minutes[0]?.duration_sample_count).toBe(measuredExits.length);
 		} finally {
 			scope.finish();
 			execution.close();
@@ -157,6 +167,12 @@ describe('function metrics runtime', () => {
 			});
 			scope.finish();
 			expect(execution.getStats().activeExecutions).toBe(0);
+			expect(collector.drain({ flushAll: true })[0]?.minutes[0]).toMatchObject({
+				started_calls: 1,
+				completed_calls: 1,
+				duration_sample_count: 0,
+				invalid_timing_count: 1,
+			});
 		} finally {
 			scope.finish();
 			execution.close();
@@ -214,6 +230,27 @@ describe('function metrics runtime', () => {
 			failed_calls: 0,
 			duration_sample_count: 1,
 		});
+		expect(execution.getStats().functionCallsObserved).toBe(0);
+	});
+
+	test('a disabled recorder still samples metrics durations', () => {
+		const collector = collectorFor(true);
+		const execution = createExecutionRecorder(
+			{ enabled: false },
+			{ functionMetrics: collector, durationSampler: sampling() },
+		);
+		const scope = execution.createScope({ kind: 'job', name: 'billing' });
+		scope.run(() => {
+			const work = execution.trace('getPaymentDetails', (id: number) => id);
+			for (let index = 0; index < 16; index += 1) work(index);
+		});
+		scope.finish();
+		const batch = collector.drain({ flushAll: true })[0];
+		expect(batch?.measurement_format).toBe('timing_sampled_v1');
+		expect(batch?.minutes[0]?.started_calls).toBe(16);
+		expect(batch?.minutes[0]?.completed_calls).toBe(16);
+		expect(batch?.minutes[0]?.duration_sample_count).toBeLessThan(16);
+		expect(batch?.minutes[0]?.duration_sample_count).toBeGreaterThan(0);
 		expect(execution.getStats().functionCallsObserved).toBe(0);
 	});
 

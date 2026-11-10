@@ -34,4 +34,18 @@ export const FUNCTION_METRICS_MAX_SOURCE_POSITION = 1_000_000;
 export const FUNCTION_METRICS_MAX_EXECUTION_KEY_LENGTH = 256;
 
 export const FUNCTION_METRICS_MEASUREMENT_FORMAT = 'timing_full_v1';
-export type FunctionMetricsMeasurementFormat = typeof FUNCTION_METRICS_MEASUREMENT_FORMAT;
+export const FUNCTION_METRICS_SAMPLED_MEASUREMENT_FORMAT = 'timing_sampled_v1';
+
+export const FUNCTION_METRICS_MEASUREMENT_FORMATS = [
+	FUNCTION_METRICS_MEASUREMENT_FORMAT,
+	FUNCTION_METRICS_SAMPLED_MEASUREMENT_FORMAT,
+] as const;
+
+export type FunctionMetricsMeasurementFormat =
+	(typeof FUNCTION_METRICS_MEASUREMENT_FORMATS)[number];
+
+export const isFunctionMetricsMeasurementFormat = (
+	value: unknown,
+): value is FunctionMetricsMeasurementFormat =>
+	value === FUNCTION_METRICS_MEASUREMENT_FORMAT ||
+	value === FUNCTION_METRICS_SAMPLED_MEASUREMENT_FORMAT;

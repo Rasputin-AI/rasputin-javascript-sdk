@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
-	FUNCTION_METRICS_MEASUREMENT_FORMAT,
 	FUNCTION_METRICS_SCHEMA_VERSION,
 	type FunctionMetricsBatch,
 	type FunctionMetricsCoverage,
 	type FunctionMetricsDeclaration,
+	type FunctionMetricsMeasurementFormat,
 	type FunctionMetricsMinute,
 	type RasputinEnvironment,
 } from '@rasputin-ai/core';
@@ -42,6 +42,7 @@ export type FunctionMetricsBatchDraft = {
 	executionKeys: readonly string[];
 	queued: readonly QueuedFunctionMetricsMinute[];
 	coverage: FunctionMetricsCoverage;
+	measurementFormat: FunctionMetricsMeasurementFormat;
 };
 
 type DraftRow = {
@@ -196,7 +197,7 @@ const batchForChunk = (
 
 	return {
 		schema_version: FUNCTION_METRICS_SCHEMA_VERSION,
-		measurement_format: FUNCTION_METRICS_MEASUREMENT_FORMAT,
+		measurement_format: draft.measurementFormat,
 		producer_id: draft.producerId,
 		batch_id: draft.batchId(),
 		environment: draft.environment,
@@ -221,7 +222,7 @@ export const functionMetricsBatchesFromQueue = (
 		return [
 			{
 				schema_version: FUNCTION_METRICS_SCHEMA_VERSION,
-				measurement_format: FUNCTION_METRICS_MEASUREMENT_FORMAT,
+				measurement_format: draft.measurementFormat,
 				producer_id: draft.producerId,
 				batch_id: draft.batchId(),
 				environment: draft.environment,
