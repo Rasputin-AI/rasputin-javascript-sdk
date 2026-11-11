@@ -101,7 +101,6 @@ describe('execution recording sync', () => {
 			return Response.json({ activations: [], sessions: [] });
 		};
 		const coordinator = createCoordinator(fetchImpl);
-		coordinator.observeType('job:sync');
 		await coordinator.flush(1_000);
 		coordinator.enqueueRecording(recordingPayload());
 		await coordinator.flush(1_000);
@@ -201,7 +200,6 @@ describe('execution recording sync', () => {
 			redactKeys: ['email'],
 			excludeSources: ['src/logger/**'],
 		});
-		coordinator.observeType('job:sync');
 		await coordinator.flush(1_000);
 		const sync = received.find((item) => item.url.endsWith('/sync'));
 		expect(sync?.body).toMatchObject({
@@ -215,6 +213,7 @@ describe('execution recording sync', () => {
 				},
 			},
 		});
+		expect(sync?.body).not.toHaveProperty('types');
 	});
 
 	test('sync reports scrubPII when the client option is on', async () => {
@@ -239,7 +238,6 @@ describe('execution recording sync', () => {
 			pollJitterMs: 0,
 		});
 		coordinators.push(coordinator);
-		coordinator.observeType('job:sync');
 		await coordinator.flush(1_000);
 		expect(received[0]?.body).toMatchObject({
 			instance: { reported_settings: { scrubPII: true } },
@@ -330,49 +328,21 @@ describe('execution recording sync', () => {
 		});
 	});
 
-	test('busy catalog entries that change during sync do not hide later types', async () => {
-		const batches: string[][] = [];
-		let coordinator: ReturnType<typeof createCoordinator>;
-		const catalogKeys = (body: unknown): string[] => {
-			if (!body || typeof body !== 'object' || !('types' in body) || !Array.isArray(body.types)) {
-				return [];
-			}
-			const keys: string[] = [];
-			for (const entry of body.types) {
-				if (!entry || typeof entry !== 'object' || !('execution_key' in entry)) continue;
-				if (typeof entry.execution_key !== 'string') continue;
-				keys.push(entry.execution_key);
-			}
-			return keys;
-		};
-		coordinator = createCoordinator(async (input, init) => {
-			if (String(input).endsWith('/sync')) {
-				const keys = catalogKeys(parseBody(init));
-				if (keys.length > 0) {
-					batches.push(keys);
-					for (const key of keys) coordinator.observeType(key);
-				}
-			}
-			return Response.json({ activations: [], sessions: [] });
-		});
-		for (let index = 0; index < 64; index++) coordinator.observeType(`job:hot-${index}`);
-		coordinator.observeType('job:cold');
-		await coordinator.flush(1_000);
-		await coordinator.flush(1_000);
-		expect(batches[0]?.includes('job:cold')).toBe(false);
-		expect(batches.some((keys) => keys.includes('job:cold'))).toBe(true);
-	});
-
-	test('close reports an unflushed execution catalog', async () => {
+	test('close still POSTs /sync with instance presence and without types', async () => {
 		const syncBodies: unknown[] = [];
 		const coordinator = createCoordinator(async (input, init) => {
 			if (String(input).endsWith('/sync')) syncBodies.push(parseBody(init));
 			return Response.json({ activations: [], sessions: [] });
 		});
-		coordinator.observeType('job:short-lived');
 		await coordinator.close();
 		expect(syncBodies).toHaveLength(1);
-		expect(JSON.stringify(syncBodies[0])).toContain('job:short-lived');
+		expect(syncBodies[0]).toMatchObject({
+			instance: {
+				sdk_name: '@rasputin-ai/node',
+				release: 'abcdef0',
+			},
+		});
+		expect(syncBodies[0]).not.toHaveProperty('types');
 	});
 
 	test('successful sync polls do not retain abort listeners', async () => {

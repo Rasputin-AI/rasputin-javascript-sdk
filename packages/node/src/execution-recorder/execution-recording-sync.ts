@@ -8,7 +8,7 @@ import {
 	type TransportFetch,
 } from '@rasputin-ai/core';
 import type { AdaptiveRecordingPolicy } from './adaptive-recording-policy';
-import { executionTypeKey, MAX_EXECUTION_TYPE_KEY_LENGTH } from './execution-identity';
+import { executionTypeKey } from './execution-identity';
 import type {
 	AdaptiveActivationWindow,
 	SessionCaptureView,
@@ -23,8 +23,7 @@ import {
 
 const MAX_CACHE_ENTRIES = 1024;
 const MAX_PENDING_NOTIFIES = 32;
-const MAX_PENDING_TYPES = 64;
-const DEFAULT_POLL_INTERVAL_MS = 10_000;
+const DEFAULT_POLL_INTERVAL_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 5_000;
 const MAX_RETRIES = 5;
 const MAX_POLL_JITTER_MS = 2_000;
@@ -32,7 +31,6 @@ const MAX_POLL_JITTER_MS = 2_000;
 type ExecutionRecordingCoordinator = AdaptiveRecordingPolicy & {
 	peekSessions: () => ReadonlyMap<string, SessionCaptureView>;
 	consumeSession: (executionKey: string, sessionId?: string) => SessionCaptureView | undefined;
-	observeType: (executionKey: string) => void;
 	enqueueRecording: (payload: SessionRecordingPayload) => void;
 };
 
@@ -61,8 +59,6 @@ type LocalSession = SessionCaptureView & {
 	requestedCount: number;
 	admitted: number;
 };
-
-type CatalogEntry = { executionKey: string; lastSeenAtMs: number };
 
 const trimmed = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
@@ -105,11 +101,10 @@ export const createExecutionRecordingCoordinator = (
 	const serializers = createSerializerCache(options.recorderOptions);
 	const cache = new Map<string, number>();
 	const pending = new Map<string, PendingNotify>();
-	const catalog = new Map<string, number>();
 	const sessionsById = new Map<string, LocalSession>();
 	const completedSessionIds = new Set<string>();
 	const recordings: SessionRecordingPayload[] = [];
-	const capabilities = ['catalog', 'manual_sessions', 'settings_overrides'];
+	const capabilities = ['manual_sessions', 'settings_overrides'];
 	let closed = false;
 	let closing = false;
 	let sessionsDirty = true;
@@ -399,15 +394,6 @@ export const createExecutionRecordingCoordinator = (
 		void drainNotifies(notifySignal());
 	};
 
-	const rememberCatalog = (key: string, atMs: number) => {
-		if (key.length === 0 || key.length > MAX_EXECUTION_TYPE_KEY_LENGTH) return;
-		if (catalog.size >= MAX_CACHE_ENTRIES && !catalog.has(key)) {
-			const oldest = catalog.keys().next().value;
-			if (oldest !== undefined) catalog.delete(oldest);
-		}
-		catalog.set(key, atMs);
-	};
-
 	const applyCompletedSessionIds = (value: unknown) => {
 		if (!Array.isArray(value)) return;
 		for (const entry of value) {
@@ -473,18 +459,8 @@ export const createExecutionRecordingCoordinator = (
 		for (const key of seen) pending.delete(key);
 	};
 
-	const catalogTypes = (): CatalogEntry[] => {
-		const entries: CatalogEntry[] = [];
-		for (const [executionKey, lastSeenAtMs] of catalog) {
-			entries.push({ executionKey, lastSeenAtMs });
-			if (entries.length >= MAX_PENDING_TYPES) break;
-		}
-		return entries;
-	};
-
 	const syncOnce = async (signal: AbortSignal) => {
 		if (closed) return;
-		const types = catalogTypes();
 		try {
 			const { response, body: payload } = await postJson<JsonPayload>(
 				options.syncUrl,
@@ -501,10 +477,6 @@ export const createExecutionRecordingCoordinator = (
 						reported_settings: reportedRecorderSettings(options.recorderOptions, options.scrubPII),
 						capabilities,
 					},
-					types: types.map((entry) => ({
-						execution_key: entry.executionKey,
-						last_seen_at: new Date(entry.lastSeenAtMs).toISOString(),
-					})),
 				},
 				signal,
 				async (syncResponse) => {
@@ -519,14 +491,6 @@ export const createExecutionRecordingCoordinator = (
 			}
 			applyActivations(payload?.activations);
 			applySessions(payload?.sessions);
-			for (const entry of types) {
-				const current = catalog.get(entry.executionKey);
-				if (current === undefined) continue;
-				catalog.delete(entry.executionKey);
-				if (current !== entry.lastSeenAtMs) {
-					catalog.set(entry.executionKey, current);
-				}
-			}
 		} catch (error) {
 			if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
 				rememberFailure('aborted');
@@ -702,10 +666,6 @@ export const createExecutionRecordingCoordinator = (
 		return undefined;
 	};
 
-	const observeType = (executionKeyValue: string) => {
-		rememberCatalog(executionKeyValue, nowMs());
-	};
-
 	const enqueueRecording = (payload: SessionRecordingPayload) => {
 		if (closed || closing) return;
 		recordings.push(payload);
@@ -743,7 +703,6 @@ export const createExecutionRecordingCoordinator = (
 		activate,
 		peekSessions,
 		consumeSession,
-		observeType,
 		enqueueRecording,
 		getStats: () => ({
 			adaptiveNotifyFailures: notifyFailures,

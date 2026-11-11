@@ -45,7 +45,6 @@ const bind = (input: {
 	fetch: TransportFetch;
 }) =>
 	bindFunctionMetrics({
-		options: { enabled: true },
 		clientEnabled: true,
 		environment: input.environment ?? 'local',
 		release: input.release ?? 'abcdef0',

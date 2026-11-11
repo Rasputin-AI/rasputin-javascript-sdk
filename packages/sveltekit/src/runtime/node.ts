@@ -171,7 +171,6 @@ const createBoundRuntime = (
 
 	const metrics = activation.enabled
 		? bindFunctionMetrics({
-				options: options.functionMetrics,
 				clientEnabled: true,
 				environment: activation.environment,
 				release: activation.release,
@@ -184,7 +183,6 @@ const createBoundRuntime = (
 
 	const executionMetrics = activation.enabled
 		? bindExecutionMetrics({
-				options: options.executionMetrics,
 				clientEnabled: true,
 				environment: activation.environment,
 				release: activation.release,
@@ -195,8 +193,9 @@ const createBoundRuntime = (
 			})
 		: undefined;
 
+	const observeExecutions = recorderEnabled || Boolean(metrics) || Boolean(executionMetrics);
 	const durationSampler =
-		durationSampling && (recorderEnabled || Boolean(metrics) || Boolean(executionMetrics))
+		durationSampling && observeExecutions
 			? createDynamicDurationSampleBuckets({ nowMs: () => Date.now() })
 			: undefined;
 
@@ -235,7 +234,7 @@ const createBoundRuntime = (
 	const bound = bindClient(
 		client,
 		runtime,
-		recorderEnabled || Boolean(metrics),
+		observeExecutions,
 		{
 			projectApiKey: options.projectApiKey,
 			release: options.release,

@@ -306,21 +306,6 @@ describe('manual session admission', () => {
 		expect(enterArgs(uploads[0]?.runtimeState, 'work')?.args).toEqual(['ok']);
 		expect(enterArgs(uploads[0]?.runtimeState, 'log')).toBeUndefined();
 	});
-
-	test('observes successful HTTP and jobs, not unnamed scopes', () => {
-		const seen: string[] = [];
-		const execution = createExecutionRecorder(
-			{ enabled: true },
-			{ observeExecutionType: (key) => seen.push(key) },
-		);
-		runScoped(execution, { kind: 'job', name: 'sync-invoices' }, () => 'ok');
-		const http = execution.createScope({ kind: 'http', request: { method: 'GET' } });
-		http.mergeMetadata({ request: { route: '/orders/:id' } });
-		http.run(() => 'ok');
-		http.finish();
-		runScoped(execution, { kind: 'http', request: { method: 'GET' } }, () => 'ok');
-		expect(seen).toEqual(['job:sync-invoices', 'http:GET:/orders/:id']);
-	});
 });
 
 describe('session recording on Node and Bun', () => {

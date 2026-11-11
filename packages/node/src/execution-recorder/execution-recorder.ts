@@ -1418,8 +1418,6 @@ export const createExecutionRecorder = (
 			if (!recording.hasError && !recording.retainSuccess) {
 				stats.successfulExecutionsDiscarded++;
 			}
-			const finishedKey = executionTypeKey(recording.execution);
-			if (finishedKey) hooks.observeExecutionType?.(finishedKey);
 			recording.finishedAtNs = process.hrtime.bigint();
 			addRecorderTime(recording, recording.finishedAtNs - recorderStartedAtNs);
 			recordInlineTiming(recording);

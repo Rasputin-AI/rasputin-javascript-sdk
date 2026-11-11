@@ -8,8 +8,6 @@ import {
 	type CaptureContext,
 	copyRedactKeys,
 	createClient,
-	type ExecutionMetricsOptions,
-	type FunctionMetricsOptions,
 	isClientEnabled,
 	parseDsn,
 	type RasputinClient,
@@ -86,17 +84,6 @@ export type RasputinElysiaOptions = RasputinOptions & {
 	 * values are treated as false.
 	 */
 	dynamicDurationSampling?: boolean;
-	/**
-	 * Opt-in function-level aggregate metrics. Off unless `enabled` is `true`.
-	 * Independent of `executionRecorder`.
-	 */
-	functionMetrics?: FunctionMetricsOptions;
-	/**
-	 * Execution-level counts, failures, and duration histograms. On with a
-	 * valid client. Set `enabled: false` to turn them off. Independent of
-	 * `executionRecorder` and `functionMetrics`.
-	 */
-	executionMetrics?: ExecutionMetricsOptions;
 };
 
 /** @internal Test seams for exercising the integration without mutating process globals. */
@@ -362,7 +349,6 @@ export function RasputinInit(
 		const durationSampling = options.dynamicDurationSampling === true;
 		const metrics = activation.enabled
 			? bindFunctionMetrics({
-					options: options.functionMetrics,
 					clientEnabled: true,
 					environment: activation.environment,
 					release: activation.release,
@@ -374,7 +360,6 @@ export function RasputinInit(
 			: undefined;
 		const executionMetrics = activation.enabled
 			? bindExecutionMetrics({
-					options: options.executionMetrics,
 					clientEnabled: true,
 					environment: activation.environment,
 					release: activation.release,
@@ -384,8 +369,9 @@ export function RasputinInit(
 					sampledMeasurementFormat: durationSampling,
 				})
 			: undefined;
+		const observeExecutions = recorderEnabled || Boolean(metrics) || Boolean(executionMetrics);
 		const durationSampler =
-			durationSampling && (recorderEnabled || Boolean(metrics) || Boolean(executionMetrics))
+			durationSampling && observeExecutions
 				? createDynamicDurationSampleBuckets({ nowMs: () => Date.now() })
 				: undefined;
 		const { runtime, policy } = bindAdaptiveRecorder({
@@ -420,7 +406,7 @@ export function RasputinInit(
 		const { client: wrappedClient, startManifestUpload } = withExecution(
 			client,
 			runtime,
-			recorderEnabled || Boolean(metrics),
+			observeExecutions,
 			{
 				projectApiKey: options.projectApiKey,
 				release: options.release,
@@ -442,25 +428,23 @@ export function RasputinInit(
 		}
 
 		// Announce after listen so a self-hosted API can reach its own /deploy.
-		const plugin = buildPlugin(wrappedClient, runtime, recorderEnabled || Boolean(metrics)).onStart(
-			() => {
-				startManifestUpload();
-				if (!enabled || announceDeploy === false) return;
-				const parsed = parseDsn(options.dsn);
-				const apiUrl =
-					typeof options.apiUrl === 'string' && options.apiUrl.trim()
-						? options.apiUrl.trim()
-						: parsed?.apiUrl;
-				if (!apiUrl) return;
-				scheduleAnnounceDeploy({
-					deployUrl: resolveEndpointUrls(apiUrl).deployUrl,
-					projectApiKey: options.projectApiKey,
-					environment: options.environment,
-					release: options.release,
-					fetch,
-				});
-			},
-		);
+		const plugin = buildPlugin(wrappedClient, runtime, observeExecutions).onStart(() => {
+			startManifestUpload();
+			if (!enabled || announceDeploy === false) return;
+			const parsed = parseDsn(options.dsn);
+			const apiUrl =
+				typeof options.apiUrl === 'string' && options.apiUrl.trim()
+					? options.apiUrl.trim()
+					: parsed?.apiUrl;
+			if (!apiUrl) return;
+			scheduleAnnounceDeploy({
+				deployUrl: resolveEndpointUrls(apiUrl).deployUrl,
+				projectApiKey: options.projectApiKey,
+				environment: options.environment,
+				release: options.release,
+				fetch,
+			});
+		});
 
 		return {
 			client: wrappedClient,

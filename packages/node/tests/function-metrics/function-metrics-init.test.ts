@@ -80,6 +80,9 @@ describe('RasputinInit function metrics', () => {
 			request.url.includes('functionMetrics'),
 		);
 		expect(metricsPosts.length).toBe(1);
+		expect(recorded.requests.some((request) => request.url.includes('executionMetrics'))).toBe(
+			true,
+		);
 		const batch = metricsBatchOf(metricsPosts[0]?.body);
 		expect(batch.measurement_format).toBe('timing_full_v1');
 		expect(batch.minutes[0]).toMatchObject({
@@ -89,29 +92,10 @@ describe('RasputinInit function metrics', () => {
 		});
 
 		const beforeInert = recorded.requests.length;
-		const inert = RasputinInit(
-			{ ...baseOptions, enabled: false, functionMetrics: { enabled: true } },
-			{ fetch: recorded.fetchFn },
-		);
+		const inert = RasputinInit({ ...baseOptions, enabled: false }, { fetch: recorded.fetchFn });
 		clients.push(inert);
 		await inert.flush(200);
 		expect(recorded.requests.length).toBe(beforeInert);
-	});
-
-	test('an explicit disable leaves metrics off', async () => {
-		const recorded = recordingFetch();
-		const client = RasputinInit(
-			{ ...baseOptions, functionMetrics: { enabled: false } },
-			{ fetch: recorded.fetchFn },
-		);
-		clients.push(client);
-		const scope = client.execution.createScope({ kind: 'job', name: 'billing' });
-		scope.run(() => client.execution.trace('getPaymentDetails', () => 1)());
-		scope.finish();
-		await client.flush(200);
-		expect(recorded.requests.some((request) => request.url.includes('functionMetrics'))).toBe(
-			false,
-		);
 	});
 
 	test('exports from a metrics-only runtime and shares one exporter across duplicate init', async () => {
@@ -120,7 +104,6 @@ describe('RasputinInit function metrics', () => {
 			{
 				...baseOptions,
 				executionRecorder: { enabled: false },
-				functionMetrics: { enabled: true },
 			},
 			{ fetch: recorded.fetchFn },
 		);
@@ -128,7 +111,6 @@ describe('RasputinInit function metrics', () => {
 			{
 				...baseOptions,
 				executionRecorder: { enabled: false },
-				functionMetrics: { enabled: true },
 			},
 			{ fetch: recorded.fetchFn },
 		);
@@ -143,6 +125,9 @@ describe('RasputinInit function metrics', () => {
 			request.url.includes('/ingest/functionMetrics'),
 		);
 		expect(metricsPosts.length).toBe(1);
+		expect(
+			recorded.requests.some((request) => request.url.includes('/ingest/executionMetrics')),
+		).toBe(true);
 		const firstBatch = metricsBatchOf(metricsPosts[0]?.body);
 		expect(firstBatch.measurement_format).toBe('timing_full_v1');
 		expect(firstBatch.minutes[0]).toMatchObject({
@@ -188,7 +173,6 @@ describe('RasputinInit function metrics', () => {
 					...baseOptions,
 					dsn: 'http://rdn_one@localhost/proj_one',
 					executionRecorder: { enabled: false },
-					functionMetrics: { enabled: true },
 				},
 				{ fetch: firstRecorded.fetchFn },
 			);
@@ -198,7 +182,6 @@ describe('RasputinInit function metrics', () => {
 					dsn: 'http://rdn_two@localhost/proj_two',
 					environment: 'production',
 					executionRecorder: { enabled: false },
-					functionMetrics: { enabled: true },
 				},
 				{ fetch: secondRecorded.fetchFn },
 			);
@@ -258,7 +241,6 @@ describe('RasputinInit function metrics', () => {
 				installGlobalHandlers: false,
 				installTransportSignalHandlers: false,
 				executionRecorder: { enabled: false },
-				functionMetrics: { enabled: true },
 			});
 			clients.push(client);
 			const scope = client.execution.createScope({ kind: 'job', name: 'function-metrics-smoke' });

@@ -45,7 +45,6 @@ export type ExecutionRecorderHooks = {
 	getStats?: () => Partial<ExecutionRecorderStats>;
 	sessionCaptureSnapshot?: () => SessionCaptureSnapshot;
 	consumeSession?: (executionKey: string, sessionId?: string) => SessionCaptureView | undefined;
-	observeExecutionType?: (executionKey: string) => void;
 	onSessionRecording?: (payload: SessionRecordingPayload) => void;
 	/** In-memory function metrics. Still counted when the recorder journal is off. */
 	functionMetrics?: FunctionMetricsCollector;

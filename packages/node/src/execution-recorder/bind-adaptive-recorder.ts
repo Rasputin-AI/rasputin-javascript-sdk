@@ -68,7 +68,6 @@ export const bindAdaptiveRecorder = (input: {
 		recorderHooks.getStats = coordinator.getStats;
 		recorderHooks.sessionCaptureSnapshot = coordinator.peekSessions;
 		recorderHooks.consumeSession = coordinator.consumeSession;
-		recorderHooks.observeExecutionType = coordinator.observeType;
 		recorderHooks.onSessionRecording = coordinator.enqueueRecording;
 	}
 

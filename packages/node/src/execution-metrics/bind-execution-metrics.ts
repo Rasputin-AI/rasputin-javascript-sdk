@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
 	defaultIngestFetch,
-	type ExecutionMetricsOptions,
 	type RasputinEnvironment,
 	resolveEndpointUrls,
 	type TransportFetch,
@@ -81,7 +80,6 @@ const createBindings = (input: {
 };
 
 export const bindExecutionMetrics = (input: {
-	options: ExecutionMetricsOptions | undefined;
 	clientEnabled: boolean;
 	environment: RasputinEnvironment;
 	release: string;
@@ -91,7 +89,6 @@ export const bindExecutionMetrics = (input: {
 	sampledMeasurementFormat?: boolean;
 }): ExecutionMetricsBindings | undefined => {
 	if (!input.clientEnabled) return undefined;
-	if (input.options?.enabled === false) return undefined;
 	const release = input.release.trim().toLowerCase();
 	if (!/^[0-9a-f]{7,40}$/.test(release)) return undefined;
 

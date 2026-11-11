@@ -57,7 +57,6 @@ export {
 } from './derivation/sensitive-property-name';
 export type { RasputinEnvironment } from './environment';
 export { isRasputinEnvironment } from './environment';
-export type { ExecutionMetricsOptions } from './execution-metrics/execution-metrics-config';
 export { EXECUTION_METRICS_SCHEMA_VERSION } from './execution-metrics/execution-metrics-schema-version';
 export type {
 	ExecutionMetricsBatch,
@@ -88,7 +87,6 @@ export {
 	parseFunctionMetricsBucketStart,
 } from './function-metrics/function-metrics-bucket';
 export { coalesceFunctionMetricMinutes } from './function-metrics/function-metrics-coalesce';
-export type { FunctionMetricsOptions } from './function-metrics/function-metrics-config';
 export { isCanonicalFunctionMetricsExecutionKey } from './function-metrics/function-metrics-execution-key';
 export {
 	durationHistogramBucket,

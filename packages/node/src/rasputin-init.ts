@@ -8,8 +8,6 @@ import {
 	type CaptureContext,
 	copyRedactKeys,
 	createClient,
-	type ExecutionMetricsOptions,
-	type FunctionMetricsOptions,
 	isClientEnabled,
 	type RasputinClient,
 	type RasputinClientStats,
@@ -82,19 +80,6 @@ export type RasputinNodeOptions = RasputinOptions & {
 	 * values are treated as false.
 	 */
 	dynamicDurationSampling?: boolean;
-	/**
-	 * Function-level counts, failures, and duration histograms. On with a
-	 * valid client. Set `enabled: false` to turn them off. Independent of
-	 * `executionRecorder`. A build key is optional; omit it to use the server
-	 * artifact id or a process fallback.
-	 */
-	functionMetrics?: FunctionMetricsOptions;
-	/**
-	 * Execution-level counts, failures, and duration histograms. On with a
-	 * valid client. Set `enabled: false` to turn them off. Independent of
-	 * `executionRecorder` and `functionMetrics`.
-	 */
-	executionMetrics?: ExecutionMetricsOptions;
 };
 
 /** @internal Test seams omitted from the published declaration surface. */
@@ -221,7 +206,6 @@ export function RasputinInit(
 		const durationSampling = options.dynamicDurationSampling === true;
 		const metrics = activation.enabled
 			? bindFunctionMetrics({
-					options: options.functionMetrics,
 					clientEnabled: true,
 					environment: activation.environment,
 					release: activation.release,
@@ -233,7 +217,6 @@ export function RasputinInit(
 			: undefined;
 		const executionMetrics = activation.enabled
 			? bindExecutionMetrics({
-					options: options.executionMetrics,
 					clientEnabled: true,
 					environment: activation.environment,
 					release: activation.release,
@@ -243,8 +226,9 @@ export function RasputinInit(
 					sampledMeasurementFormat: durationSampling,
 				})
 			: undefined;
+		const observeExecutions = recorderEnabled || Boolean(metrics) || Boolean(executionMetrics);
 		const durationSampler =
-			durationSampling && (recorderEnabled || Boolean(metrics) || Boolean(executionMetrics))
+			durationSampling && observeExecutions
 				? createDynamicDurationSampleBuckets({ nowMs: () => Date.now() })
 				: undefined;
 
@@ -287,7 +271,7 @@ export function RasputinInit(
 		const wrappedClient = withExecution(
 			client,
 			runtime,
-			recorderEnabled || Boolean(metrics),
+			observeExecutions,
 			{
 				projectApiKey: options.projectApiKey,
 				release: options.release,
