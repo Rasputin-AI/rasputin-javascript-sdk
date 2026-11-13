@@ -1,5 +1,17 @@
 # @rasputin-ai/elysia
 
+## 0.15.0
+
+### Minor Changes
+
+- 375c58c: Function and execution metrics are always on for a valid SDK client. The `functionMetrics` and `executionMetrics` init options are removed. Execution recording `/sync` no longer registers execution types; metrics ingestion does. Periodic `/sync` polling is 30 seconds.
+
+### Patch Changes
+
+- Updated dependencies [375c58c]
+  - @rasputin-ai/core@0.15.0
+  - @rasputin-ai/node@0.15.0
+
 ## 0.14.0
 
 ### Minor Changes
