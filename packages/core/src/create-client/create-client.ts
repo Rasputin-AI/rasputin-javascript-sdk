@@ -154,7 +154,6 @@ export const createClient = (
 			installSignalHandlers: hooks.installTransportSignalHandlers,
 			sdkVersion: hooks.sdkVersion ?? SDK_VERSION,
 			sdkName: hooks.sdkName ?? SDK_NAME,
-			scrubPii: options.scrubPII === true,
 			redactKeys: hooks.redactKeys,
 			beforeFlush: () => enqueuePendingSummaries(),
 			onGroupingRefs: ({

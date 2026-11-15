@@ -49,14 +49,6 @@ export type RasputinBrowserOptions = {
 	 * Observe `window` `error` and `unhandledrejection`. Default true.
 	 */
 	installGlobalHandlers?: boolean;
-	/**
-	 * When `true`, the ingest API also redacts PII such as names, emails, and
-	 * phone numbers from stored runtime state. Authentication secrets are always
-	 * redacted. Set to `false` to keep personal data in captured values.
-	 *
-	 * @default false
-	 */
-	scrubPII?: boolean;
 };
 
 export type RasputinBrowserTransportStats = {

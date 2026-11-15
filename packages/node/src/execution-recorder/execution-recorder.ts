@@ -135,7 +135,6 @@ type ActiveExecution = {
 	sessionMaxCapturedCalls?: number;
 	sessionHoldNs?: bigint;
 	sessionRedactKeys?: string[];
-	sessionScrubPii?: boolean;
 	retainSuccess?: boolean;
 	sessionId?: string;
 	sessionRecordingEnqueued?: boolean;
@@ -590,7 +589,6 @@ export const createExecutionRecorder = (
 		recording.captureValues = true;
 		if (session.serializer) recording.serializer = session.serializer;
 		if (session.redactKeys?.length) recording.sessionRedactKeys = session.redactKeys;
-		if (session.scrubPII !== undefined) recording.sessionScrubPii = session.scrubPII;
 		if (session.excludeSources?.length) {
 			recording.sessionExcludes = createSourceExclusionMatcher(session.excludeSources);
 		}
@@ -1350,7 +1348,6 @@ export const createExecutionRecorder = (
 				outcome: recording.hasError || recording.runFailed ? 'error' : 'success',
 				runtimeState: stateFrom(recording),
 				redactKeys: recording.sessionRedactKeys,
-				scrubPii: recording.sessionScrubPii,
 			});
 		} catch {
 			// Session upload is recorder bookkeeping.

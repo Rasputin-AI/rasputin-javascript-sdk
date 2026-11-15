@@ -252,7 +252,6 @@ export const createTransport = (options: CreateTransportOptions): Transport => {
 					idempotencyKey,
 					sdkVersion: options.sdkVersion,
 					sdkName: options.sdkName,
-					scrubPii: options.scrubPii,
 					redactKeys: options.redactKeys,
 					gzipThresholdBytes,
 					gzipLevel: GZIP_LEVEL,

@@ -277,7 +277,6 @@ describe('manual session admission', () => {
 				capture({
 					excludeSources: ['src/logger.ts'],
 					redactKeys: ['email'],
-					scrubPII: true,
 				}),
 			],
 		]);
@@ -302,7 +301,6 @@ describe('manual session admission', () => {
 		runScoped(execution, { kind: 'job', name: 'sync' }, () => work('ok'));
 		expect(uploads).toHaveLength(1);
 		expect(uploads[0]?.redactKeys).toEqual(['email']);
-		expect(uploads[0]?.scrubPii).toBe(true);
 		expect(enterArgs(uploads[0]?.runtimeState, 'work')?.args).toEqual(['ok']);
 		expect(enterArgs(uploads[0]?.runtimeState, 'log')).toBeUndefined();
 	});

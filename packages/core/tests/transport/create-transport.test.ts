@@ -51,7 +51,6 @@ type CapturedRequest = {
 	summaries: IngestSummary[];
 	sdk_version?: string;
 	sdk_name?: string;
-	scrub_pii?: boolean;
 	redact_keys?: string[];
 	idempotency_key?: string;
 };
@@ -66,7 +65,6 @@ const decodeBody = async (init?: RequestInit) => {
 			summaries: [] as IngestSummary[],
 			sdk_version: undefined as string | undefined,
 			sdk_name: undefined as string | undefined,
-			scrub_pii: undefined as boolean | undefined,
 			redact_keys: undefined as string[] | undefined,
 			idempotency_key: undefined as string | undefined,
 		};
@@ -86,7 +84,6 @@ const decodeBody = async (init?: RequestInit) => {
 		summaries?: IngestSummary[];
 		sdk_version?: string;
 		sdk_name?: string;
-		scrub_pii?: boolean;
 		redact_keys?: string[];
 		idempotency_key?: string;
 	};
@@ -96,7 +93,6 @@ const decodeBody = async (init?: RequestInit) => {
 		summaries: parsed.summaries ?? [],
 		sdk_version: parsed.sdk_version,
 		sdk_name: parsed.sdk_name,
-		scrub_pii: parsed.scrub_pii,
 		redact_keys: parsed.redact_keys,
 		idempotency_key: parsed.idempotency_key,
 	};
@@ -134,16 +130,8 @@ const recordingFetch = (
 	const received: CapturedRequest[] = [];
 	const fetch: TransportFetch = async (input, init) => {
 		const url = String(input);
-		const {
-			encoding,
-			events,
-			summaries,
-			sdk_version,
-			sdk_name,
-			scrub_pii,
-			redact_keys,
-			idempotency_key,
-		} = await decodeBody(init);
+		const { encoding, events, summaries, sdk_version, sdk_name, redact_keys, idempotency_key } =
+			await decodeBody(init);
 		const captured: CapturedRequest = {
 			url,
 			authorization: new Headers(init?.headers).get('authorization'),
@@ -152,7 +140,6 @@ const recordingFetch = (
 			summaries,
 			sdk_version,
 			sdk_name,
-			scrub_pii,
 			redact_keys,
 			idempotency_key,
 		};
@@ -338,21 +325,7 @@ describe('createTransport', () => {
 		expect(received[0]).toMatchObject({
 			sdk_version: '0.1.0',
 			sdk_name: '@rasputin-ai/core',
-			scrub_pii: false,
 		});
-	});
-
-	test('POSTs scrub_pii true when opted in', async () => {
-		const { fetch, received } = recordingFetch();
-		const client = transport({
-			batchSize: 1,
-			fetch,
-			scrubPii: true,
-		});
-		client.enqueue(sampleEvent('scrub-pii'));
-		await client.flush(5_000);
-
-		expect(received[0]).toMatchObject({ scrub_pii: true });
 	});
 
 	test('POSTs redact_keys on events, summaries, and retries', async () => {

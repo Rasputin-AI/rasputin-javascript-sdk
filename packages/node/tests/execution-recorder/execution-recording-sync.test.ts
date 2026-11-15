@@ -209,39 +209,10 @@ describe('execution recording sync', () => {
 					redactKeys: ['email'],
 					excludeSources: ['src/logger/**'],
 					recorder_enabled: true,
-					scrubPII: false,
 				},
 			},
 		});
 		expect(sync?.body).not.toHaveProperty('types');
-	});
-
-	test('sync reports scrubPII when the client option is on', async () => {
-		const received: Captured[] = [];
-		const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
-			received.push({ url: String(input), body: parseBody(init) });
-			return Response.json({ activations: [], sessions: [] });
-		};
-		const coordinator = createExecutionRecordingCoordinator({
-			environment: 'local',
-			ingestToken: 'token',
-			activateUrl: 'http://localhost:3000/ingest/executionRecording/activate',
-			syncUrl: 'http://localhost:3000/ingest/executionRecording/sync',
-			recordingsUrl: 'http://localhost:3000/ingest/executionRecording/recordings',
-			sdkName: '@rasputin-ai/node',
-			sdkVersion: '0.0.0',
-			release: 'abcdef0',
-			mode: 'adaptive',
-			scrubPII: true,
-			fetch: fetchImpl,
-			pollIntervalMs: 60_000,
-			pollJitterMs: 0,
-		});
-		coordinators.push(coordinator);
-		await coordinator.flush(1_000);
-		expect(received[0]?.body).toMatchObject({
-			instance: { reported_settings: { scrubPII: true } },
-		});
 	});
 
 	test('session recordings post only to recordings and leave ingest unused', async () => {
@@ -306,7 +277,6 @@ describe('execution recording sync', () => {
 							excludeSources: ['src/logger.ts'],
 							maxCapturedCallsPerFunction: 6,
 							maxExecutionHoldMs: 2_000,
-							scrubPII: true,
 						},
 						status: 'active',
 					},
@@ -320,7 +290,6 @@ describe('execution recording sync', () => {
 			excludeSources: ['src/logger.ts'],
 			maxCapturedCallsPerFunction: 6,
 			maxExecutionHoldMs: 2_000,
-			scrubPII: true,
 		});
 		expect(session?.serializer).toBeDefined();
 		expect(session?.serializer?.serialize({ a: { b: { c: { d: 1 } } } })).toEqual({

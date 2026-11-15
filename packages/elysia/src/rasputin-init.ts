@@ -386,7 +386,6 @@ export function RasputinInit(
 			enabled: options.enabled,
 			sdkName: SDK_NAME,
 			sdkVersion: SDK_VERSION,
-			scrubPII: options.scrubPII,
 			functionMetrics: metrics?.collector,
 			executionMetrics: executionMetrics?.collector,
 			durationSampler,

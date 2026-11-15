@@ -23,7 +23,6 @@ export type SessionCaptureView = {
 	excludeSources?: string[];
 	maxCapturedCallsPerFunction?: number;
 	maxExecutionHoldMs?: number;
-	scrubPII?: boolean;
 };
 
 type SessionCaptureSnapshot = ReadonlyMap<string, SessionCaptureView>;
@@ -34,7 +33,6 @@ export type SessionRecordingPayload = {
 	outcome: 'success' | 'error';
 	runtimeState: ExecutionState;
 	redactKeys?: string[];
-	scrubPii?: boolean;
 };
 
 /** Test and init seams. Not part of public RasputinInit options. */

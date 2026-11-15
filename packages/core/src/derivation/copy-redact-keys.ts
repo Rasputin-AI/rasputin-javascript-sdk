@@ -1,5 +1,5 @@
 /** Copied at init and sent on every ingest batch. Server matching stays authoritative. */
-export const MAX_REDACT_KEYS = 64;
+export const MAX_REDACT_KEYS = 256;
 export const MAX_REDACT_KEY_LENGTH = 128;
 
 export const copyRedactKeys = (keys: readonly string[] | undefined): string[] | undefined => {

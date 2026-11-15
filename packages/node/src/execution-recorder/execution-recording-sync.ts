@@ -44,7 +44,6 @@ type ExecutionRecordingCoordinatorOptions = {
 	sdkVersion: string;
 	release: string;
 	recorderOptions?: ExecutionRecorderOptions;
-	scrubPII?: boolean;
 	mode: 'full' | 'adaptive';
 	fetch?: TransportFetch;
 	nowMs?: () => number;
@@ -97,7 +96,6 @@ export const createExecutionRecordingCoordinator = (
 	const instanceId = crypto.randomUUID();
 	const startedAt = new Date();
 	const redactKeys = copyRedactKeys(options.recorderOptions?.redactKeys);
-	const scrubPii = options.scrubPII === true;
 	const serializers = createSerializerCache(options.recorderOptions);
 	const cache = new Map<string, number>();
 	const pending = new Map<string, PendingNotify>();
@@ -154,7 +152,6 @@ export const createExecutionRecordingCoordinator = (
 		excludeSources: session.excludeSources,
 		maxCapturedCallsPerFunction: session.maxCapturedCallsPerFunction,
 		maxExecutionHoldMs: session.maxExecutionHoldMs,
-		scrubPII: session.scrubPII,
 	});
 
 	const sessionHasRoom = (session: LocalSession, atMs: number) =>
@@ -435,7 +432,6 @@ export const createExecutionRecordingCoordinator = (
 				excludeSources: overrides?.excludeSources,
 				maxCapturedCallsPerFunction: overrides?.maxCapturedCallsPerFunction,
 				maxExecutionHoldMs: overrides?.maxExecutionHoldMs,
-				scrubPII: overrides?.scrubPII,
 			});
 		}
 		sessionsById.clear();
@@ -474,7 +470,7 @@ export const createExecutionRecordingCoordinator = (
 						pid: process.pid,
 						started_at: startedAt.toISOString(),
 						reported_mode: options.mode,
-						reported_settings: reportedRecorderSettings(options.recorderOptions, options.scrubPII),
+						reported_settings: reportedRecorderSettings(options.recorderOptions),
 						capabilities,
 					},
 				},
@@ -536,7 +532,6 @@ export const createExecutionRecordingCoordinator = (
 								...(redactKeys ?? []),
 								...(item.redactKeys ?? []),
 							])?.slice(0, MAX_REDACT_KEYS),
-							scrub_pii: item.scrubPii ?? scrubPii,
 						})),
 					},
 					undefined,

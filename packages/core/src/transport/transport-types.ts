@@ -115,8 +115,6 @@ export type CreateTransportOptions = {
 	prepareSummary?: PrepareSummaryFrames;
 	sdkVersion?: string;
 	sdkName?: string;
-	/** When false, ingest skips PII redaction. Secrets are still redacted. Default true. */
-	scrubPii?: boolean;
 	/** Extra property names to redact at ingest. Omitted from the wire when empty. */
 	redactKeys?: string[];
 	/** Drain pending work (burst summaries) immediately before a flush or timer tick. */

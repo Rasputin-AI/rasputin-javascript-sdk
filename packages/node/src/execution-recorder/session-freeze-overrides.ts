@@ -15,7 +15,6 @@ type SessionSettingsOverrides = {
 	maxExecutionHoldMs?: number;
 	excludeSources?: string[];
 	redactKeys?: string[];
-	scrubPII?: boolean;
 };
 
 const BOUNDS = {
@@ -117,7 +116,6 @@ export const parseSessionSettings = (value: unknown): SessionSettingsOverrides |
 	const redactKeys = optionalStringList(value.redactKeys);
 	if (excludeSources) overrides.excludeSources = excludeSources;
 	if (redactKeys) overrides.redactKeys = redactKeys;
-	if (typeof value.scrubPII === 'boolean') overrides.scrubPII = value.scrubPII;
 	return Object.keys(overrides).length > 0 ? overrides : undefined;
 };
 
@@ -172,10 +170,7 @@ const serializeSourceExclusions = (
 	return out.length > 0 ? out : undefined;
 };
 
-export const reportedRecorderSettings = (
-	options: ExecutionRecorderOptions | undefined,
-	scrubPII?: boolean,
-) => ({
+export const reportedRecorderSettings = (options: ExecutionRecorderOptions | undefined) => ({
 	maxDepth: options?.maxDepth,
 	maxObjectKeys: options?.maxObjectKeys,
 	maxArrayElements: options?.maxArrayElements,
@@ -190,7 +185,6 @@ export const reportedRecorderSettings = (
 	recorder_enabled: options?.enabled !== false,
 	excludeSources: serializeSourceExclusions(options?.excludeSources),
 	redactKeys: options?.redactKeys,
-	scrubPII: scrubPII === true,
 });
 
 export const createSerializerCache = (options: ExecutionRecorderOptions | undefined) => {

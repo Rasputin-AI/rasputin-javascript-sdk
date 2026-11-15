@@ -25,7 +25,6 @@ export const bindAdaptiveRecorder = (input: {
 	enabled?: boolean;
 	sdkName: string;
 	sdkVersion: string;
-	scrubPII?: boolean;
 	functionMetrics?: FunctionMetricsCollector;
 	executionMetrics?: ExecutionMetricsCollector;
 	durationSampler?: DurationSampler;
@@ -54,7 +53,6 @@ export const bindAdaptiveRecorder = (input: {
 					sdkVersion: input.sdkVersion,
 					release: activation.release,
 					recorderOptions: options,
-					scrubPII: input.scrubPII,
 					mode: adaptiveEnabled ? 'adaptive' : 'full',
 					fetch: input.fetch,
 				})

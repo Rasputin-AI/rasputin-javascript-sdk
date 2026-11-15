@@ -48,7 +48,6 @@ describe('createClient', () => {
 		apiUrl?: string;
 		repoRoot?: string;
 		moduleUrl?: string;
-		scrubPII?: boolean;
 	};
 
 	const clientOptions = (overrides: ClientOverrides = {}): RasputinOptions => {
@@ -59,7 +58,6 @@ describe('createClient', () => {
 			release: overrides.release ?? 'abcdef0',
 			...('apiUrl' in overrides ? { apiUrl: overrides.apiUrl } : { apiUrl: LOCAL_API }),
 			...('enabled' in overrides ? { enabled: overrides.enabled } : {}),
-			...('scrubPII' in overrides ? { scrubPII: overrides.scrubPII } : {}),
 		};
 
 		if (overrides.repoRoot) {
@@ -278,20 +276,6 @@ describe('createClient', () => {
 		expect(body.summaries).toHaveLength(1);
 		expect(body.summaries[0]?.count).toBe(1);
 		expect(body.summaries[0]?.stack_frames).toEqual(body.events[0]?.stack_frames);
-	});
-
-	test('POSTs scrub_pii false by default and true when opted in', async () => {
-		const defaultClient = recordingFetch();
-		const clientWithDefault = client({}, { fetch: defaultClient.fetch });
-		clientWithDefault.captureException(new Error('pii off'));
-		await clientWithDefault.flush(5_000);
-		expect(defaultClient.received[0]?.body).toMatchObject({ scrub_pii: false });
-
-		const enabled = recordingFetch();
-		const enabledClient = client({ scrubPII: true }, { fetch: enabled.fetch });
-		enabledClient.captureException(new Error('pii on'));
-		await enabledClient.flush(5_000);
-		expect(enabled.received[0]?.body).toMatchObject({ scrub_pii: true });
 	});
 
 	test('does not send when release is missing or not a git SHA', async () => {
