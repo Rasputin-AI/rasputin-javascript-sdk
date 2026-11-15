@@ -284,9 +284,22 @@ beforeAll(async () => {
 				await request.arrayBuffer();
 				return Response.json({ ok: true });
 			}
+			if (url.pathname === '/instrumentationManifest/preflight') {
+				await request.arrayBuffer();
+				return Response.json({
+					status: 'success',
+					payload: { outcome: 'upload', uploadToken: 'fixture-upload-token' },
+				});
+			}
 			if (url.pathname === '/instrumentationManifest') {
 				manifests.push(await decodeJson<ManifestUpload>(request));
-				return Response.json({ ok: true });
+				return Response.json({
+					status: 'success',
+					payload: {
+						ok: true,
+						verification: { status: 'unavailable', verified: 0, unresolved: [] },
+					},
+				});
 			}
 			// Drain leftover POSTs. An unread keep-alive body hangs Node fetch
 			// against this Bun server, so the fixture never reaches process.exit(0).

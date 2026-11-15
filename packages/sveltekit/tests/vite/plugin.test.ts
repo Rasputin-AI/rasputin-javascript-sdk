@@ -17,11 +17,18 @@ const installRecordingFetch = () => {
 	const requests: RecordedUpload[] = [];
 	const previousFetch = globalThis.fetch;
 	globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+		const url = String(input);
 		requests.push({
-			url: String(input),
+			url,
 			authorization: new Headers(init?.headers).get('authorization'),
 			body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
 		});
+		if (url.endsWith('/preflight')) {
+			return Response.json({
+				status: 'success',
+				payload: { outcome: 'upload', uploadToken: 'test-upload-token' },
+			});
+		}
 		return Response.json(
 			{ ok: true, payload: { verification: { status: 'verified', verified: 0, unresolved: [] } } },
 			{ status: 201 },
@@ -279,11 +286,13 @@ describe('rasputin sveltekit vite coordinator', () => {
 				},
 				false,
 			]);
-			expect(recorded.requests).toHaveLength(1);
-			expect(recorded.requests[0]?.url).toBe(`${API_URL}/instrumentationManifest`);
-			expect(recorded.requests[0]?.authorization).toBe(`Bearer ${PLUGIN_KEY}`);
-			expect(recorded.requests[0]?.body.release).toBe(required.release);
-			const manifest = recorded.requests[0]?.body.manifest as InstrumentationManifestContent;
+			expect(recorded.requests.map((item) => item.url)).toEqual([
+				`${API_URL}/instrumentationManifest/preflight`,
+				`${API_URL}/instrumentationManifest`,
+			]);
+			expect(recorded.requests[1]?.authorization).toBe(`Bearer ${PLUGIN_KEY}`);
+			expect(recorded.requests[1]?.body.release).toBe(required.release);
+			const manifest = recorded.requests[1]?.body.manifest as InstrumentationManifestContent;
 			expect(manifest.schema_version).toBe(3);
 			expect(manifest.functions).toHaveLength(1);
 			expect(manifest.functions[0]?.metricsDeclaration).toMatchObject({
@@ -291,7 +300,7 @@ describe('rasputin sveltekit vite coordinator', () => {
 				identity_kind: 'stable',
 				descriptor: { binding_name: 'load' },
 			});
-			expect(JSON.stringify(recorded.requests[0]?.body)).not.toContain('SECRET_SERVER_MAP');
+			expect(JSON.stringify(recorded.requests[1]?.body)).not.toContain('SECRET_SERVER_MAP');
 		} finally {
 			recorded.restore();
 		}
@@ -639,11 +648,12 @@ describe('rasputin sveltekit vite coordinator', () => {
 				false,
 			]);
 			expect(recorded.requests.map((item) => item.url)).toEqual([
+				`${API_URL}/instrumentationManifest/preflight`,
 				`${API_URL}/instrumentationManifest`,
 			]);
-			expect(recorded.requests[0]?.body.artifact).toBeUndefined();
+			expect(recorded.requests[1]?.body.artifact).toBeUndefined();
 			expect(
-				(recorded.requests[0]?.body.manifest as { schema_version?: number } | undefined)
+				(recorded.requests[1]?.body.manifest as { schema_version?: number } | undefined)
 					?.schema_version,
 			).toBe(3);
 		} finally {

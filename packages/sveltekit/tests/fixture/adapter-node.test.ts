@@ -32,6 +32,16 @@ const mock = createServer((req, res) => {
 		}
 		const path = req.url ?? '';
 		ingest.push({ path, body });
+		if (path.includes('instrumentationManifest/preflight')) {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(
+				JSON.stringify({
+					status: 'success',
+					payload: { outcome: 'upload', uploadToken: 'test-upload-token' },
+				}),
+			);
+			return;
+		}
 		if (path.includes('instrumentationManifest')) {
 			res.writeHead(200, { 'content-type': 'application/json' });
 			res.end(
@@ -144,10 +154,16 @@ describe('adapter-node fixture', () => {
 		expect(existsSync(join(artifactsDir, 'artifacts.json'))).toBe(false);
 		expect(existsSync(join(artifactsDir, 'server', 'instrumentation-manifest.json'))).toBe(false);
 		const browserUploads = buildUploads.filter((item) => item.path.includes('browserArtifacts'));
-		const manifestUploads = buildUploads.filter((item) =>
-			item.path.includes('instrumentationManifest'),
+		const preflightUploads = buildUploads.filter((item) =>
+			item.path.includes('instrumentationManifest/preflight'),
+		);
+		const manifestUploads = buildUploads.filter(
+			(item) =>
+				item.path.includes('instrumentationManifest') &&
+				!item.path.includes('instrumentationManifest/preflight'),
 		);
 		expect(browserUploads).toHaveLength(1);
+		expect(preflightUploads).toHaveLength(1);
 		expect(manifestUploads).toHaveLength(1);
 		expect(buildUploads.some((item) => item.path.includes('/ingest'))).toBe(false);
 		expect(buildUploads.some((item) => item.path.includes('/deploy'))).toBe(false);

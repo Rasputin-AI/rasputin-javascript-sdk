@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { functionMetricsTraceDeclaration } from '@rasputin-ai/core';
 import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import {
+	isInstrumentationManifestDirty,
 	recordInstrumentationManifestDelta,
 	resetInstrumentationManifestRegistry,
 } from '../../src/auto-instrumentation/instrumentation-manifest-registry';
@@ -37,6 +38,30 @@ afterEach(() => {
 	resetInstrumentationManifestRegistry();
 });
 
+const verifiedPayload = {
+	ok: true,
+	verification: {
+		status: 'verified' as const,
+		verified: 1,
+		unresolved: [] as [],
+		packages: [{ packageName: '@rasputin-ai/node', repositoryRoot: 'node' }],
+	},
+};
+
+const preflightThen = (
+	upload: (input: string | URL | Request, init?: RequestInit) => Promise<Response> | Response,
+) => {
+	return async (input: string | URL | Request, init?: RequestInit) => {
+		if (String(input).endsWith('/preflight')) {
+			return Response.json({
+				status: 'success',
+				payload: { outcome: 'upload', uploadToken: 'tok' },
+			});
+		}
+		return upload(input, init);
+	};
+};
+
 describe('scheduleInstrumentationManifestUpload', () => {
 	test('uploads a dirty snapshot and logs a success report', async () => {
 		recordFailFile();
@@ -48,21 +73,13 @@ describe('scheduleInstrumentationManifestUpload', () => {
 			apiUrl: 'http://localhost:3000',
 			enabled: true,
 			logSuccess: true,
-			fetch: async (_input, init) => {
+			fetch: preflightThen(async (_input, init) => {
 				received.push(init?.body ? JSON.parse(String(init.body)) : null);
 				return Response.json({
 					status: 'success',
-					payload: {
-						ok: true,
-						verification: {
-							status: 'verified',
-							verified: 1,
-							unresolved: [],
-							packages: [{ packageName: '@rasputin-ai/node', repositoryRoot: 'node' }],
-						},
-					},
+					payload: verifiedPayload,
 				});
-			},
+			}),
 		});
 
 		await handle.wait();
@@ -103,7 +120,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 			apiUrl: 'http://localhost:3000',
 			enabled: true,
 			logSuccess: false,
-			fetch: async () =>
+			fetch: preflightThen(() =>
 				Response.json({
 					status: 'success',
 					payload: {
@@ -111,6 +128,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 						verification: { status: 'verified', verified: 1, unresolved: [] },
 					},
 				}),
+			),
 		});
 		await handle.wait();
 		handle.disconnect();
@@ -126,7 +144,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 			apiUrl: 'http://localhost:3000',
 			enabled: true,
 			logSuccess: false,
-			fetch: async () => {
+			fetch: preflightThen(async () => {
 				calls += 1;
 				return Response.json({
 					status: 'success',
@@ -135,7 +153,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 						verification: { status: 'verified', verified: 1, unresolved: [] },
 					},
 				});
-			},
+			}),
 		});
 		recordFailFile();
 		recordFailFile();
@@ -156,7 +174,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 			apiUrl: 'http://localhost:3000',
 			enabled: true,
 			logSuccess: false,
-			fetch: async () => {
+			fetch: preflightThen(async () => {
 				inflight += 1;
 				peak = Math.max(peak, inflight);
 				await Bun.sleep(40);
@@ -168,7 +186,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 						verification: { status: 'verified', verified: 1, unresolved: [] },
 					},
 				});
-			},
+			}),
 		});
 		for (let index = 0; index < 10; index++) handle.flushSoon();
 		await handle.wait();
@@ -203,7 +221,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 			apiUrl: 'http://localhost:3000',
 			enabled: true,
 			logSuccess: false,
-			fetch: async () =>
+			fetch: preflightThen(() =>
 				Response.json({
 					status: 'success',
 					payload: {
@@ -225,6 +243,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 						},
 					},
 				}),
+			),
 		});
 		await handle.wait();
 		handle.disconnect();
@@ -243,7 +262,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 			enabled: true,
 			logSuccess: false,
 			deferStart: true,
-			fetch: async () => {
+			fetch: preflightThen(async () => {
 				calls += 1;
 				return Response.json({
 					status: 'success',
@@ -252,7 +271,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 						verification: { status: 'verified', verified: 1, unresolved: [] },
 					},
 				});
-			},
+			}),
 		});
 		await Bun.sleep(600);
 		expect(calls).toBe(0);
@@ -271,7 +290,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 			apiUrl: 'http://localhost:3000',
 			enabled: true,
 			logSuccess: false,
-			fetch: async () => {
+			fetch: preflightThen(async () => {
 				calls += 1;
 				if (calls === 1) return new Response('fail', { status: 500 });
 				return Response.json({
@@ -281,7 +300,7 @@ describe('scheduleInstrumentationManifestUpload', () => {
 						verification: { status: 'verified', verified: 1, unresolved: [] },
 					},
 				});
-			},
+			}),
 		});
 		await handle.wait();
 		expect(calls).toBe(1);
@@ -299,10 +318,10 @@ describe('scheduleInstrumentationManifestUpload', () => {
 			apiUrl: 'http://localhost:3000',
 			enabled: true,
 			logSuccess: false,
-			fetch: async () => {
+			fetch: preflightThen(async () => {
 				calls += 1;
 				return new Response('fail', { status: 500 });
-			},
+			}),
 		});
 		await handle.wait();
 		const afterFailure = calls;
@@ -311,5 +330,51 @@ describe('scheduleInstrumentationManifestUpload', () => {
 		handle.disconnect();
 		expect(afterFailure).toBe(1);
 		expect(calls).toBeGreaterThan(afterFailure);
+	});
+
+	test('a stored preflight still marks the generation uploaded', async () => {
+		recordFailFile();
+		let uploads = 0;
+		const handle = scheduleInstrumentationManifestUpload({
+			projectApiKey: 'test-key',
+			release: 'abcdef0',
+			apiUrl: 'http://localhost:3000',
+			enabled: true,
+			logSuccess: false,
+			fetch: async (input) => {
+				if (String(input).endsWith('/preflight')) {
+					return Response.json({
+						status: 'success',
+						payload: { outcome: 'stored', verification: verifiedPayload.verification },
+					});
+				}
+				uploads += 1;
+				return new Response('nope', { status: 500 });
+			},
+		});
+		await handle.wait();
+		expect(await handle.verify()).toMatchObject({ status: 'verified', verified: 1 });
+		handle.disconnect();
+		expect(uploads).toBe(0);
+		expect(isInstrumentationManifestDirty()).toBe(false);
+	});
+
+	test('does not mark the generation uploaded while another upload is in progress', async () => {
+		recordFailFile();
+		const handle = scheduleInstrumentationManifestUpload({
+			projectApiKey: 'test-key',
+			release: 'abcdef0',
+			apiUrl: 'http://localhost:3000',
+			enabled: true,
+			logSuccess: false,
+			fetch: async () =>
+				Response.json({
+					status: 'success',
+					payload: { outcome: 'in_progress', retryAfterMs: 50 },
+				}),
+		});
+		await handle.wait(200);
+		expect(isInstrumentationManifestDirty()).toBe(true);
+		handle.disconnect();
 	});
 });
