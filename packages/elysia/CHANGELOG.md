@@ -1,5 +1,14 @@
 # @rasputin-ai/elysia
 
+## 0.15.1
+
+### Patch Changes
+
+- 7a69cd8: Skip uploading an instrumentation manifest the API already stored. Runtime and build-time uploads fingerprint the snapshot and ask the server before sending the JSON. Waiting builds wait long enough to take over an abandoned reservation.
+- Updated dependencies [7a69cd8]
+  - @rasputin-ai/core@0.15.1
+  - @rasputin-ai/node@0.15.1
+
 ## 0.15.0
 
 ### Minor Changes
