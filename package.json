@@ -11,9 +11,7 @@
 	"scripts": {
 		"build": "bun scripts/build-packages.ts",
 		"typecheck": "turbo run typecheck",
-		"validate": "turbo run lint typecheck && bun run version:check && bun run tier0:check",
-		"tier0": "bun benchmarks/tier0/run.ts",
-		"tier0:check": "biome check benchmarks && tsc -p benchmarks/tsconfig.json --noEmit",
+		"validate": "turbo run lint typecheck && bun run version:check",
 		"test": "bun test \"--path-ignore-patterns=fixtures/**\" \"--path-ignore-patterns=artifacts/**\" --isolate",
 		"test:ci": "bun run test",
 		"fixtures": "bun run --cwd fixtures test",

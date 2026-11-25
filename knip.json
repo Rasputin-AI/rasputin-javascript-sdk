@@ -9,18 +9,14 @@
 		"fixtures/vendor/**"
 	],
 	"ignoreUnresolved": [".git"],
-	"ignoreIssues": {
-		"benchmarks/tier0/worker.ts": ["exports"]
-	},
 	"workspaces": {
 		".": {
 			"entry": [
 				"scripts/sanitize-published-package-json.ts!",
 				"scripts/verify-pack-exports.ts",
-				"scripts/tests/**/*.ts",
-				"benchmarks/tier0/tests/**/*.ts"
+				"scripts/tests/**/*.ts"
 			],
-			"project": ["scripts/**/*.ts", "benchmarks/**/*.ts"]
+			"project": ["scripts/**/*.ts"]
 		},
 		"packages/core": {
 			"entry": ["src/index.ts!", "tests/**/*.test.ts", "src/**/*probe.ts", "fixtures/**/*.{ts,js}"],
