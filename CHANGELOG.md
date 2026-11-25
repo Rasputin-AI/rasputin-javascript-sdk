@@ -1,5 +1,11 @@
 # @rasputin-ai/core
 
+## 0.16.0
+
+### Minor Changes
+
+- 3da6450: Remove the `scrubPII` init option. Ingest no longer classifies personal data with an LLM. Default sensitive property names and `redactKeys` still mask captured values.
+
 ## 0.15.1
 
 ### Patch Changes
