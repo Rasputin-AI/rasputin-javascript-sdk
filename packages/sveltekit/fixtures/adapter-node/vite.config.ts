@@ -28,10 +28,6 @@ export default defineConfig({
 				replacement: resolve(sveltekitRoot, 'src/runtime/node.ts'),
 			},
 			{
-				find: /^@rasputin-ai\/sveltekit\/client$/,
-				replacement: resolve(sveltekitRoot, 'src/client/hooks.ts'),
-			},
-			{
 				find: /^@rasputin-ai\/sveltekit\/vite$/,
 				replacement: resolve(sveltekitRoot, 'src/vite/index.ts'),
 			},

@@ -96,15 +96,11 @@ describe('scheduleInstrumentationManifestUpload', () => {
 		expect(received[0]).toMatchObject({
 			release: 'abcdef0',
 			manifest: {
-				schema_version: 3,
-				functions: [
+				schema_version: 4,
+				sources: [
 					{
-						functionId: expect.stringMatching(/^rf_/),
-						name: 'fail',
-						source: {
-							packageName: '@rasputin-ai/node',
-							packageRelativePath: 'src/fail.ts',
-						},
+						packageName: '@rasputin-ai/node',
+						packageRelativePath: 'src/fail.ts',
 					},
 				],
 			},

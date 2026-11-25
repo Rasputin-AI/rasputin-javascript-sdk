@@ -19,7 +19,6 @@ await $`bun run test:ci`;
 await $`bun run fixtures`;
 await $`bun install --frozen-lockfile`;
 await $`bun run auto-instrumentation-fixtures`;
-await $`bunx playwright install --with-deps chromium`.cwd('pack-smoke');
 await $`bun run pack-smoke`;
 await $`bun run pack-check`;
 await import('./publish-packages.ts');

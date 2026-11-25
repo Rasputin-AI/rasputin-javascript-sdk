@@ -137,10 +137,8 @@ export type {
 export { sha256Hex } from './generic/sha256-hex';
 export type {
 	InstrumentationArgIdentifier,
-	InstrumentationManifestCallSite,
 	InstrumentationManifestContent,
-	InstrumentationManifestDestructure,
-	InstrumentationManifestFunction,
+	InstrumentationManifestSourceFile,
 	InstrumentationParamBinding,
 	InstrumentationSkipReason,
 	SourceVerification,

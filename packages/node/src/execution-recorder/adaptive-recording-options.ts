@@ -6,7 +6,9 @@ const MAX_FULL_CAPTURE_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const resolveExecutionRecordingMode = (
 	options?: Pick<ExecutionRecorderOptions, 'alwaysCaptureValues'>,
-): 'full' | 'adaptive' => (options?.alwaysCaptureValues === true ? 'full' : 'adaptive');
+): 'full' | 'adaptive' => {
+	return options?.alwaysCaptureValues === true ? 'full' : 'adaptive';
+};
 
 export const sanitizeFullCaptureDurationMs = (value: unknown): number => {
 	if (typeof value !== 'number' || !Number.isFinite(value)) {

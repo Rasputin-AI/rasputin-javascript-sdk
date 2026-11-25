@@ -2,22 +2,20 @@
  * Transformed modules and RasputinInit can load through different bundled package instances. This
  * global registry collects static source facts without assuming the deployed filesystem mirrors Git.
  */
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
 	INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
-	type InstrumentationManifestCallSite,
 	type InstrumentationManifestContent,
-	type InstrumentationManifestFunction,
+	type InstrumentationManifestSourceFile,
 	type InstrumentationParamBinding,
-	type SourcePosition,
 	sourceLocatorFromFile,
+	sourceLocatorKey,
 } from '@rasputin-ai/core';
 import type { InstrumentationManifestDelta } from '@rasputin-ai/instrumentation';
 import { definitionFromEncodedPlan } from '@rasputin-ai/recorder';
 
-const INSTRUMENTATION_MANIFEST_SYMBOL = 'rasputin.instrumentation.manifest.v3';
+const INSTRUMENTATION_MANIFEST_SYMBOL = 'rasputin.instrumentation.manifest.v4';
 
 const registrySymbol = Symbol.for(INSTRUMENTATION_MANIFEST_SYMBOL);
 
@@ -73,13 +71,28 @@ const getRegistry = (): InstrumentationManifestRegistry => {
 	return registry;
 };
 
-const sourceAt = (filePath: string, line: number, column: number): SourcePosition | undefined => {
-	const source = sourceLocatorFromFile(filePath);
-	return source ? { ...source, line, column } : undefined;
-};
+const rememberSource = (
+	sources: Map<string, InstrumentationManifestSourceFile>,
+	source: InstrumentationManifestSourceFile,
+) => {
+	const key = sourceLocatorKey(source);
+	const previous = sources.get(key);
 
-const stableId = (kind: string, ...parts: Array<string | number>): string =>
-	`${kind}_${createHash('sha256').update(parts.join('\0')).digest('base64url').slice(0, 24)}`;
+	sources.set(key, {
+		...previous,
+		packageRelativePath: source.packageRelativePath,
+		...(source.packageName
+			? { packageName: source.packageName }
+			: previous?.packageName
+				? { packageName: previous.packageName }
+				: {}),
+		...(source.repositoryPath
+			? { repositoryPath: source.repositoryPath }
+			: previous?.repositoryPath
+				? { repositoryPath: previous.repositoryPath }
+				: {}),
+	});
+};
 
 export const recordInstrumentationManifestDelta = (
 	filePath: string,
@@ -108,7 +121,7 @@ const loadInstrumentationManifestFile = (path: string): boolean => {
 	try {
 		const parsed = JSON.parse(readFileSync(path, 'utf8')) as InstrumentationManifestContent;
 		if (parsed.schema_version !== INSTRUMENTATION_MANIFEST_SCHEMA_VERSION) return false;
-		if (!Array.isArray(parsed.functions)) return false;
+		if (!Array.isArray(parsed.sources)) return false;
 		recordPrebuiltInstrumentationManifest(parsed);
 		return true;
 	} catch {
@@ -167,7 +180,7 @@ export const instrumentationManifestModuleCount = (): number => {
 	const registry = getRegistry();
 	if (registry.files.size > 0) return registry.files.size;
 	if (!registry.prebuilt) return 0;
-	return new Set(registry.prebuilt.functions.map((fn) => fn.source.packageRelativePath)).size;
+	return registry.prebuilt.sources.length;
 };
 
 const snapshotOptionsKey = (options: SnapshotOptions) =>
@@ -189,13 +202,8 @@ export const snapshotInstrumentationManifest = (
 		return registry.snapshotCache.manifest;
 	}
 
-	const functions = new Map<string, InstrumentationManifestFunction>(
-		registry.prebuilt?.functions.map((fn) => [fn.functionId, fn]),
-	);
-
-	const callSites = new Map<string, InstrumentationManifestCallSite>(
-		registry.prebuilt?.callSites.map((site) => [site.id, site]),
-	);
+	const sources = new Map<string, InstrumentationManifestSourceFile>();
+	for (const source of registry.prebuilt?.sources ?? []) rememberSource(sources, source);
 
 	const remember = (manifest: InstrumentationManifestContent | undefined) => {
 		registry.snapshotCache = {
@@ -206,58 +214,23 @@ export const snapshotInstrumentationManifest = (
 		return manifest;
 	};
 
-	for (const delta of registry.files.values()) {
+	for (const [filePath, delta] of registry.files) {
+		let recorded = false;
 		for (const fn of delta.functions) {
 			const definition = definitionFromEncodedPlan(fn.plan);
 			if (!definition.source) continue;
-			if (!fn.metricsDeclaration) {
-				throw new Error(`Missing function metrics declaration: ${fn.functionId}`);
-			}
-
-			functions.set(definition.functionId, {
-				...functions.get(definition.functionId),
-				functionId: definition.functionId,
-				source: {
-					packageRelativePath: definition.source.packageRelativePath,
-					...(definition.source.packageName ? { packageName: definition.source.packageName } : {}),
-					...(definition.source.repositoryPath
-						? { repositoryPath: definition.source.repositoryPath }
-						: {}),
-				},
-				name: fn.name,
-				startLine: fn.startLine,
-				startColumn: fn.startColumn,
-				endLine: fn.endLine,
-				endColumn: fn.endColumn,
-				metricsDeclaration: fn.metricsDeclaration,
-				...(fn.instrumented === false ? { instrumented: false, skipReason: fn.skipReason } : {}),
+			rememberSource(sources, {
+				packageRelativePath: definition.source.packageRelativePath,
+				...(definition.source.packageName ? { packageName: definition.source.packageName } : {}),
+				...(definition.source.repositoryPath
+					? { repositoryPath: definition.source.repositoryPath }
+					: {}),
 			});
+			recorded = true;
 		}
-
-		for (const site of delta.callSites) {
-			const source = sourceAt(site.filePath, site.line, site.column);
-			if (!source) continue;
-			const id = stableId(
-				'cs',
-				site.callerFunctionId,
-				source.packageName ?? '',
-				source.packageRelativePath,
-				site.line,
-				site.column,
-			);
-
-			callSites.set(id, {
-				id,
-				callerFunctionId: site.callerFunctionId,
-				calleeName: site.calleeName,
-				calleeText: site.calleeText,
-				line: site.line,
-				column: site.column,
-				endLine: site.endLine,
-				endColumn: site.endColumn,
-				resultBinding: site.resultBinding,
-			});
-		}
+		if (recorded) continue;
+		const locator = sourceLocatorFromFile(filePath);
+		if (locator) rememberSource(sources, locator);
 	}
 
 	if (registry.prebuilt && registry.files.size === 0) {
@@ -271,9 +244,7 @@ export const snapshotInstrumentationManifest = (
 		});
 	}
 
-	if (functions.size === 0 && callSites.size === 0) {
-		return remember(undefined);
-	}
+	if (sources.size === 0) return remember(undefined);
 
 	const packages = { ...registry.prebuilt?.sourceRoots?.packages, ...options.sourceRoots };
 	const sourceRoot = options.sourceRoot ?? registry.prebuilt?.sourceRoots?.default;
@@ -288,8 +259,7 @@ export const snapshotInstrumentationManifest = (
 					},
 				}
 			: {}),
-		functions: [...functions.values()],
-		callSites: [...callSites.values()],
+		sources: [...sources.values()],
 	});
 };
 

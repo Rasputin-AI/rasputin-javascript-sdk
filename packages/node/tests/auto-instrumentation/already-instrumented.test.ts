@@ -13,6 +13,7 @@ import { buildNodeProbe } from '../../../../scripts/build-node-probe';
 import { loadSourceForInstrumentation } from '../../src/auto-instrumentation/bun-plugin';
 import { instrumentCompiledDirectory } from '../../src/auto-instrumentation/instrument-compiled-esm';
 import {
+	instrumentationCoverageStats,
 	recordInstrumentationManifestDelta,
 	resetInstrumentationManifestRegistry,
 	snapshotInstrumentationManifest,
@@ -110,7 +111,8 @@ describe('already-instrumented source is not wrapped again', () => {
 		if (!second) throw new Error('second transform failed');
 		recordInstrumentationManifestDelta(filePath, second.delta);
 		const manifest = snapshotInstrumentationManifest();
-		expect(manifest?.functions.filter((fn) => fn.name === 'add')).toHaveLength(1);
+		expect(manifest?.sources).toHaveLength(1);
+		expect(instrumentationCoverageStats().instrumented).toBe(1);
 	});
 
 	test('build-time instrumentation skips files that already have the preamble', () => {

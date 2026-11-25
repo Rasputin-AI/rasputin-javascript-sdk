@@ -3,7 +3,6 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RASPUTIN_PACKAGES = [
-	'browser',
 	'core',
 	'node',
 	'recorder',
@@ -16,8 +15,7 @@ const packageGroup = RASPUTIN_PACKAGES.join('|');
 
 const scopedPackage = new RegExp(`(?:^|/)@rasputin-ai/(?:${packageGroup})(?:/|$)`);
 
-// Vite flattenId turns @rasputin-ai/sveltekit/client into @rasputin-ai_sveltekit_client.js
-// and may append a content hash: @rasputin-ai_node-abc123.js
+// Vite flattenId may append a content hash: @rasputin-ai_node-abc123.js
 const viteOptimizedDep = new RegExp(
 	`(?:^|/)\\.vite/deps/@rasputin-ai_(?:${packageGroup})(?:_[A-Za-z0-9]+)*(?:-[A-Za-z0-9]+)?(?:\\.[cm]?js)?$`,
 );

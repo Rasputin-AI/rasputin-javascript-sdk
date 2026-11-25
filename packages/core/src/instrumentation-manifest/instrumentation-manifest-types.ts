@@ -1,14 +1,12 @@
 /**
  * Static per-release facts about instrumented source. Runtime events only carry opaque function
- * IDs; this payload joins those IDs to source without coupling them to a container filesystem.
+ * IDs; this payload lists the source files those IDs came from without coupling them to a
+ * container filesystem.
  * Keep in sync with `packages/~core/data-types/error-group-instrumentation-manifest.ts`.
  * ⚠️ DERIVATION LOCKSTEP — manifest schema must match the server.
  */
 
-import type { FunctionMetricsDeclaration } from '../function-metrics/function-metrics-wire';
-import type { SourcePosition } from '../source-identity/source-identity';
-
-export const INSTRUMENTATION_MANIFEST_SCHEMA_VERSION = 3;
+export const INSTRUMENTATION_MANIFEST_SCHEMA_VERSION = 4;
 
 export type InstrumentationParamBinding =
 	| { kind: 'identifier'; name: string }
@@ -24,20 +22,6 @@ export type InstrumentationArgIdentifier =
 	| { index: number; kind: 'identifier'; name: string }
 	| { index: number; kind: 'object'; properties: Array<{ key: string; name: string }> };
 
-export type InstrumentationManifestFunction = {
-	functionId: string;
-	source: SourcePosition;
-	name: string;
-	startLine: number;
-	startColumn: number;
-	endLine: number;
-	endColumn: number;
-	/** Shared with metrics uploads; available before the function is ever called. */
-	metricsDeclaration: FunctionMetricsDeclaration;
-	instrumented?: boolean;
-	skipReason?: InstrumentationSkipReason;
-};
-
 export type InstrumentationSkipReason =
 	| 'direct_eval'
 	| 'unsupported_for_await'
@@ -49,27 +33,6 @@ export type InstrumentationSkipReason =
 	| 'verification_failed'
 	| 'parameter_rebinding'
 	| 'arguments_binding';
-
-export type InstrumentationManifestCallSite = {
-	id: string;
-	callerFunctionId: string;
-	calleeName: string;
-	calleeText: string;
-	line: number;
-	column: number;
-	endLine: number;
-	endColumn: number;
-	resultBinding: string | null;
-};
-
-export type InstrumentationManifestDestructure = {
-	callerFunctionId: string;
-	sourceParam: string;
-	source: SourcePosition;
-	line: number;
-	column: number;
-	binding: InstrumentationParamBinding;
-};
 
 /** One instrumented file that could not be matched to the Git release. */
 export type SourceVerificationIssue = {
@@ -115,6 +78,14 @@ export type SourceVerification = {
 	packages?: SourcePackageMapping[];
 };
 
+/** One instrumented file, identified by package and path inside that package. */
+export type InstrumentationManifestSourceFile = {
+	packageName?: string;
+	packageRelativePath: string;
+	/** Path in the Git repo after Rasputin has matched this file to the configured release. */
+	repositoryPath?: string;
+};
+
 export type InstrumentationManifestContent = {
 	schema_version: typeof INSTRUMENTATION_MANIFEST_SCHEMA_VERSION;
 	sourceRoots?: {
@@ -122,6 +93,5 @@ export type InstrumentationManifestContent = {
 		packages: Record<string, string>;
 	};
 	verification?: SourceVerification;
-	functions: InstrumentationManifestFunction[];
-	callSites: InstrumentationManifestCallSite[];
+	sources: InstrumentationManifestSourceFile[];
 };

@@ -1,19 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
-import { isBrowserClientEntry, isCompiledSveltePath } from '../../src/vite/module-kind';
+import { isApplicationJsPath, isCompiledSveltePath } from '../../src/vite/module-kind';
 
 const packagesRoot = resolve(import.meta.dir, '../../..');
-const sveltekitHooks = resolve(packagesRoot, 'sveltekit/src/client/hooks.ts');
+const sveltekitIndex = resolve(packagesRoot, 'sveltekit/src/index.ts');
 const sveltekitWidget = resolve(packagesRoot, 'sveltekit/src/internal/Widget.svelte');
 
 describe('sveltekit module ownership', () => {
-	test('only treats the client hooks entry as a browser identity injection point', () => {
-		expect(isBrowserClientEntry('/pkg/src/client/hooks.ts')).toBe(false);
-		expect(isBrowserClientEntry(resolve(packagesRoot, 'sveltekit/src/index.ts'))).toBe(false);
-		expect(isBrowserClientEntry(sveltekitHooks)).toBe(true);
-		expect(isBrowserClientEntry('/node_modules/@rasputin-ai/sveltekit/client')).toBe(true);
-		expect(isBrowserClientEntry('C:/apps/web/src/browser/src/index.ts')).toBe(false);
-		expect(isBrowserClientEntry('C:/repo/packages/sveltekit/src/client/hooks.ts')).toBe(false);
+	test('application JS excludes framework, SDK, and Svelte files', () => {
+		expect(isApplicationJsPath(resolve(import.meta.dir, 'probe-app.ts'))).toBe(true);
+		expect(isApplicationJsPath('/apps/web/src/routes/+page.server.ts')).toBe(true);
+		expect(isApplicationJsPath(sveltekitIndex)).toBe(false);
+		expect(isApplicationJsPath('/app/node_modules/@rasputin-ai/node/dist/internal.js')).toBe(false);
+		expect(isApplicationJsPath('/apps/web/src/routes/+page.svelte')).toBe(false);
+		expect(isApplicationJsPath('C:/apps/web/src/browser/src/index.ts')).toBe(true);
 	});
 
 	test('compiled Svelte inside Rasputin is not application code', () => {

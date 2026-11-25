@@ -9,15 +9,12 @@ import { canonicalJson } from './canonical-json';
 
 const hashCache = new WeakMap<object, string>();
 
-type HashedSource = InstrumentationManifestContent['functions'][number]['source'];
+type HashedSource = InstrumentationManifestContent['sources'][number];
 
 const hashableSource = (source: HashedSource) => {
 	const { repositoryPath: _repositoryPath, ...rest } = source;
 	return rest;
 };
-
-const hashableLocated = <T extends { source: HashedSource }>(items: T[]) =>
-	items.map((item) => ({ ...item, source: hashableSource(item.source) }));
 
 export const hashInstrumentationManifest = (manifest: InstrumentationManifestContent): string => {
 	const cached = hashCache.get(manifest);
@@ -25,8 +22,7 @@ export const hashInstrumentationManifest = (manifest: InstrumentationManifestCon
 	const hash = sha256Hex(
 		canonicalJson({
 			schema_version: manifest.schema_version,
-			functions: hashableLocated(manifest.functions),
-			callSites: manifest.callSites,
+			sources: manifest.sources.map(hashableSource),
 		}),
 	);
 	hashCache.set(manifest, hash);

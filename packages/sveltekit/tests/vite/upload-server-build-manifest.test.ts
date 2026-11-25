@@ -27,8 +27,7 @@ describe('uploadServerBuildManifest', () => {
 			await uploadServerBuildManifest({
 				manifest: {
 					schema_version: INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
-					functions: [],
-					callSites: [],
+					sources: [],
 				},
 				release: 'abcdef0',
 				projectApiKey: 'rp_sk_build_key',

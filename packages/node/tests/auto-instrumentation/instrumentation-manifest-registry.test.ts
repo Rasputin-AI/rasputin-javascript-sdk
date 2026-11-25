@@ -39,7 +39,7 @@ const functionDelta = (
 };
 
 describe('instrumentation manifest registry', () => {
-	test('rejects an incomplete server inventory', () => {
+	test('snapshots a source inventory even when a function has no metrics declaration', () => {
 		const filePath = resolve('packages/node/src/incomplete.ts');
 		const fn = functionDelta(filePath, 'incomplete', 1, 1);
 		delete fn.metricsDeclaration;
@@ -48,10 +48,15 @@ describe('instrumentation manifest registry', () => {
 			callSites: [],
 			destructures: [],
 		});
-		expect(() => snapshotInstrumentationManifest()).toThrow('Missing function metrics declaration');
+		expect(snapshotInstrumentationManifest()?.sources).toEqual([
+			{
+				packageName: '@rasputin-ai/node',
+				packageRelativePath: 'src/incomplete.ts',
+			},
+		]);
 	});
 
-	test('registers declarations before functions execute and preserves prebuilt inventory alongside lazy modules', () => {
+	test('deduplicates source files across prebuilt inventory and lazy modules', () => {
 		const firstPath = resolve('packages/node/src/uncalled.ts');
 		const first = transformSource('export function uncalled() { return 42; }', {
 			filePath: firstPath,
@@ -61,15 +66,12 @@ describe('instrumentation manifest registry', () => {
 		recordInstrumentationManifestDelta(firstPath, first.delta);
 		const prebuilt = snapshotInstrumentationManifest();
 		if (!prebuilt) throw new Error('missing manifest');
-		expect(prebuilt.functions).toHaveLength(1);
-		expect(prebuilt.functions[0]?.metricsDeclaration).toEqual(first.declarations?.[0]);
-		expect(prebuilt.functions[0]?.metricsDeclaration?.descriptor).toMatchObject({
-			identity_kind: 'stable',
-			binding_name: 'uncalled',
-		});
-		expect(prebuilt.functions[0]?.metricsDeclaration?.implementation_fingerprint).toMatch(
-			/^fp1_[0-9a-f]{64}$/,
-		);
+		expect(prebuilt.sources).toEqual([
+			{
+				packageName: '@rasputin-ai/node',
+				packageRelativePath: 'src/uncalled.ts',
+			},
+		]);
 		resetInstrumentationManifestRegistry();
 		recordPrebuiltInstrumentationManifest(prebuilt);
 		const lazyPath = resolve('packages/node/src/lazy.ts');
@@ -80,13 +82,13 @@ describe('instrumentation manifest registry', () => {
 		if (!lazy) throw new Error('missing transform');
 		recordInstrumentationManifestDelta(lazyPath, lazy.delta);
 		const snapshot = snapshotInstrumentationManifest();
-		expect(snapshot?.functions.map((fn) => fn.name).sort()).toEqual(['lazy', 'uncalled']);
-		expect(snapshot?.functions.find((fn) => fn.name === 'uncalled')?.metricsDeclaration).toEqual(
-			first.declarations?.[0],
-		);
+		expect(snapshot?.sources.map((source) => source.packageRelativePath).sort()).toEqual([
+			'src/lazy.ts',
+			'src/uncalled.ts',
+		]);
 	});
 
-	test('snapshots opaque IDs with package-relative source locators', () => {
+	test('snapshots package-relative source locators without call sites', () => {
 		const filePath = resolve('packages/node/src/orders.ts');
 		const fail = functionDelta(filePath, 'fail', 4, 19);
 		recordInstrumentationManifestDelta(filePath, {
@@ -109,24 +111,18 @@ describe('instrumentation manifest registry', () => {
 		});
 
 		const snapshot = snapshotInstrumentationManifest();
-		expect(snapshot?.schema_version).toBe(3);
-		expect(snapshot?.functions).toHaveLength(1);
-		expect(snapshot?.functions[0]).toMatchObject({
-			functionId: expect.stringMatching(/^rf_/),
-			source: {
+		expect(snapshot?.schema_version).toBe(4);
+		expect(snapshot?.sources).toEqual([
+			{
 				packageName: '@rasputin-ai/node',
 				packageRelativePath: 'src/orders.ts',
 			},
-			name: 'fail',
-		});
-		expect(snapshot?.callSites[0]).toMatchObject({
-			id: expect.stringMatching(/^cs_/),
-			callerFunctionId: snapshot?.functions[0]?.functionId,
-			calleeName: 'load',
-		});
+		]);
+		expect(snapshot).not.toHaveProperty('functions');
+		expect(snapshot).not.toHaveProperty('callSites');
 	});
 
-	test('later transforms of the same file replace the previous delta', () => {
+	test('later transforms of the same file keep a single source entry', () => {
 		const filePath = resolve('packages/node/src/a.ts');
 		recordInstrumentationManifestDelta(filePath, {
 			functions: [functionDelta(filePath, 'old', 1, 1)],
@@ -139,28 +135,16 @@ describe('instrumentation manifest registry', () => {
 			destructures: [],
 		});
 
-		expect(snapshotInstrumentationManifest()?.functions.map((fn) => fn.name)).toEqual(['next']);
+		expect(snapshotInstrumentationManifest()?.sources).toHaveLength(1);
 	});
 
 	test('returns a prebuilt build-time manifest when no runtime deltas exist', () => {
 		recordPrebuiltInstrumentationManifest({
-			schema_version: 3,
-			functions: [
-				{
-					functionId: 'rf_prebuilt',
-					metricsDeclaration: functionMetricsTraceDeclaration({ runtimeId: 'rf_prebuilt' }),
-					source: { packageRelativePath: 'src/app.ts', line: 1, column: 1 },
-					name: 'handle',
-					startLine: 1,
-					startColumn: 1,
-					endLine: 4,
-					endColumn: 2,
-				},
-			],
-			callSites: [],
+			schema_version: 4,
+			sources: [{ packageRelativePath: 'src/app.ts' }],
 		});
 
-		expect(snapshotInstrumentationManifest()?.functions[0]?.functionId).toBe('rf_prebuilt');
+		expect(snapshotInstrumentationManifest()?.sources[0]?.packageRelativePath).toBe('src/app.ts');
 	});
 
 	test('looks up Node params from the registry for recordings', () => {

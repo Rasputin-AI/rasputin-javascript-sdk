@@ -1,56 +1,30 @@
 /**
- * One Vite coordinator for SvelteKit client and SSR builds.
- * It does not install `@rasputin-ai/browser/vite`. Identities and artifacts
- * stay isolated per target. The machine running Vite is not assumed to be
- * the deployment runtime.
+ * Vite coordinator for SvelteKit SSR builds. Client bundles are not transformed.
+ * The machine running Vite is not assumed to be the deployment runtime.
  */
-import { createHash } from 'node:crypto';
 import type { RasputinEnvironment } from '@rasputin-ai/core';
 import type { Plugin } from 'vite';
-import { svelteClientPolicy } from '../compiler/client-policy';
 import { decideSvelteSsrFunction, recognizeSvelteSsrModule } from '../compiler/ssr-policy';
 import { normalizeExplicitCompileId } from './build-identity';
-import { type IdentifiedBuildTarget, identifyBuildTarget } from './identify-environment';
-import {
-	isApplicationJsPath,
-	isBrowserClientEntry,
-	isCompiledSveltePath,
-	isServerOnlyPath,
-} from './module-kind';
+import { identifyBuildTarget } from './identify-environment';
+import { isApplicationJsPath, isCompiledSveltePath } from './module-kind';
 import { isRasputinSdkPath, normalizeModulePath } from './rasputin-sdk-path';
-import { createTargetState, forgetModule, type TargetState } from './target-state';
-import { instrumentClientModule, instrumentServerModule } from './transform-module';
+import { createTargetState, forgetModule } from './target-state';
+import { instrumentServerModule } from './transform-module';
 import {
-	snapshotClientBuildArtifact,
 	snapshotServerInstrumentationManifest,
-	uploadClientBuildArtifact,
 	uploadServerBuildManifest,
 } from './upload-build-artifacts';
-import {
-	BUILD_IDENTITIES_MARKER,
-	BUILD_STATS_MARKER,
-	clientIdentitySource,
-	isVirtualIdentityId,
-	RESOLVED_VIRTUAL_IDENTITY_ID,
-	VIRTUAL_IDENTITY_ID,
-} from './virtual-identity';
 
 export type RasputinSvelteKitViteOptions = {
 	enabled?: boolean;
 	onlyIfPathIncludes?: string[];
 	release: string;
-	/** Secret project API key used to upload build artifacts. Never injected into the browser. */
+	/** Secret project API key used to upload the server instrumentation manifest. */
 	projectApiKey?: string;
 	apiUrl?: string;
 	environment?: RasputinEnvironment;
 	buildId?: string;
-	serverBuildId?: string;
-	includeRuntimeNames?: boolean;
-};
-
-const contentDebugId = (source: string): string => {
-	const hex = createHash('sha256').update(source).digest('hex');
-	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 };
 
 const environmentNameOf = (pluginThis: unknown): string | undefined => {
@@ -75,29 +49,13 @@ const incomingMapOf = (pluginThis: unknown): unknown => {
 export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 	if (options.enabled === false) return [];
 	const release = options.release.trim();
-
-	const client = createTargetState(
-		'client',
-		normalizeExplicitCompileId(options.buildId) || undefined,
-	);
-
-	const server = createTargetState(
-		'ssr',
-		normalizeExplicitCompileId(options.serverBuildId) || undefined,
-	);
-
-	const stateFor = (target: IdentifiedBuildTarget): TargetState | undefined => {
-		if (target === 'client') return client;
-		if (target === 'ssr') return server;
-		return undefined;
-	};
+	const server = createTargetState(normalizeExplicitCompileId(options.buildId) || undefined);
 
 	let command: 'build' | 'serve' | 'unknown' = 'unknown';
 	let configSsr: boolean | undefined;
-	let includeRuntimeNames = options.includeRuntimeNames ?? true;
 	let keepPublicMaps = false;
 
-	const identify = (pluginThis: unknown, ssr?: boolean): IdentifiedBuildTarget =>
+	const identify = (pluginThis: unknown, ssr?: boolean) =>
 		identifyBuildTarget({
 			environmentName: environmentNameOf(pluginThis),
 			ssr,
@@ -111,132 +69,50 @@ export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 			const requested = config.build?.sourcemap;
 			keepPublicMaps = requested === true || requested === 'inline';
 			if (requested === false || keepPublicMaps) return undefined;
+			// SvelteKit copies top-level build.sourcemap into its client Vite build.
 			return { build: { sourcemap: 'hidden' } };
 		},
 		configResolved(config) {
 			command =
 				config.command === 'serve' || config.command === 'build' ? config.command : 'unknown';
 			configSsr = typeof config.build?.ssr === 'boolean' ? config.build.ssr : undefined;
-			includeRuntimeNames =
-				options.includeRuntimeNames ?? (config.command !== 'build' || config.mode !== 'production');
-		},
-		resolveId(id) {
-			if (isVirtualIdentityId(id)) return RESOLVED_VIRTUAL_IDENTITY_ID;
-			return undefined;
-		},
-		load(id) {
-			if (!isVirtualIdentityId(id)) return undefined;
-			if (identify(this) !== 'client') return 'export {};';
-			return clientIdentitySource({
-				buildId: client.buildId,
-				release,
-				environment: options.environment,
-			});
 		},
 		transform(code, id, transformOptions) {
-			const target = identify(this, transformOptions?.ssr);
-			if (target === 'unknown') return undefined;
+			if (identify(this, transformOptions?.ssr) !== 'ssr') return undefined;
 			const filePath = normalizeModulePath(id);
-			if (!filePath) return undefined;
-			const state = stateFor(target);
+			if (!filePath || isRasputinSdkPath(filePath)) return undefined;
+			if (!isApplicationJsPath(id, options.onlyIfPathIncludes)) return undefined;
 			try {
-				let next = code;
-				if (target === 'client' && isBrowserClientEntry(filePath)) {
-					next = `import '${VIRTUAL_IDENTITY_ID}';\n${code}`;
-				}
-				if (isRasputinSdkPath(filePath)) {
-					return next === code ? undefined : { code: next };
-				}
-				if (target === 'client' && isServerOnlyPath(filePath)) {
-					return next === code ? undefined : { code: next };
-				}
-				if (!isApplicationJsPath(id, options.onlyIfPathIncludes)) {
-					return next === code ? undefined : { code: next };
-				}
-				if (!state) return next === code ? undefined : { code: next };
-				const incomingMap = incomingMapOf(this);
-				const transformed =
-					target === 'client'
-						? instrumentClientModule(state, next, filePath, incomingMap, includeRuntimeNames)
-						: instrumentServerModule(state, next, filePath, incomingMap);
-				if (!transformed) return next === code ? undefined : { code: next };
-				return transformed;
+				return instrumentServerModule(server, code, filePath, incomingMapOf(this));
 			} catch {
-				if (state) forgetModule(state, filePath);
+				forgetModule(server, filePath);
 				return undefined;
 			}
 		},
-		async generateBundle(_output, bundle) {
-			const target = identify(this);
-			if (target === 'unknown') return;
-			if (target === 'ssr') {
-				if (command !== 'build') return;
-				try {
-					await uploadServerBuildManifest({
-						manifest: snapshotServerInstrumentationManifest(server),
-						release,
-						projectApiKey: options.projectApiKey,
-						apiUrl: options.apiUrl,
-					});
-				} catch {
-					console.warn(
-						'[rasputin] instrumentation manifest upload failed; the build still succeeded',
-					);
-				}
-				return;
-			}
-			const identitiesJson = includeRuntimeNames ? JSON.stringify(client.identities) : '[]';
-			const statsJson = JSON.stringify({
-				functions: client.functions.size,
-				verificationFailed: client.verificationFailed.size,
-			});
-			const debugImages: Array<{ debugId: string; fileName: string; map: unknown }> = [];
-			for (const [fileName, item] of Object.entries(bundle)) {
-				if (!keepPublicMaps && fileName.endsWith('.map')) {
-					Reflect.deleteProperty(bundle, fileName);
-					continue;
-				}
-				if (item.type !== 'chunk') continue;
-				const debugId = contentDebugId(item.code);
-				item.code = item.code.replaceAll(
-					new RegExp(`[\`"']${BUILD_IDENTITIES_MARKER}[\`"']`, 'g'),
-					identitiesJson,
-				);
-				item.code = item.code.replaceAll(
-					new RegExp(`[\`"']${BUILD_STATS_MARKER}[\`"']`, 'g'),
-					statsJson,
-				);
-				item.code = `${item.code.replace(/\n?$/, '\n')}//# debugId=${debugId}\n`;
-				if (!keepPublicMaps) {
-					item.code = item.code.replace(/\n\/\/# sourceMappingURL=[^\n]+/g, '\n');
-				}
-				debugImages.push({ debugId, fileName: item.fileName, map: item.map ?? null });
-				if (!keepPublicMaps) item.map = null;
-			}
-			if (command !== 'build') return;
+		async generateBundle() {
+			if (identify(this) !== 'ssr' || command !== 'build') return;
 			try {
-				await uploadClientBuildArtifact({
-					artifacts: snapshotClientBuildArtifact(client, debugImages),
+				await uploadServerBuildManifest({
+					manifest: snapshotServerInstrumentationManifest(server),
 					release,
 					projectApiKey: options.projectApiKey,
 					apiUrl: options.apiUrl,
 				});
 			} catch {
-				console.warn('[rasputin] artifact upload failed; the build still succeeded');
+				console.warn(
+					'[rasputin] instrumentation manifest upload failed; the build still succeeded',
+				);
 			}
 		},
 		handleHotUpdate(ctx) {
 			const filePath = normalizeModulePath(ctx.file);
-			if (filePath) {
-				forgetModule(client, filePath);
-				forgetModule(server, filePath);
-			}
+			if (filePath) forgetModule(server, filePath);
 			return undefined;
 		},
 	};
 
 	Reflect.set(plugin, 'applyToEnvironment', (environmentRef: { name: string }) => {
-		return environmentRef.name === 'client' || environmentRef.name === 'ssr';
+		return environmentRef.name === 'ssr';
 	});
 
 	const sveltePlugin: Plugin = {
@@ -245,35 +121,21 @@ export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 		transform: {
 			order: 'post',
 			handler(code, id, transformOptions) {
-				const target = identify(this, transformOptions?.ssr);
-				if (target === 'unknown') return undefined;
+				if (identify(this, transformOptions?.ssr) !== 'ssr') return undefined;
 				if (!isCompiledSveltePath(id, options.onlyIfPathIncludes)) return undefined;
 				const filePath = normalizeModulePath(id);
 				if (!filePath || isRasputinSdkPath(filePath)) return undefined;
-				const state = stateFor(target);
-				if (!state) return undefined;
+				if (!recognizeSvelteSsrModule(code, filePath)) return undefined;
 				try {
-					const incomingMap = incomingMapOf(this);
-					if (target === 'client') {
-						return instrumentClientModule(
-							state,
-							code,
-							filePath,
-							incomingMap,
-							includeRuntimeNames,
-							svelteClientPolicy,
-						);
-					}
-					if (!recognizeSvelteSsrModule(code, filePath)) return undefined;
 					return instrumentServerModule(
-						state,
+						server,
 						code,
 						filePath,
-						incomingMap,
+						incomingMapOf(this),
 						decideSvelteSsrFunction,
 					);
 				} catch {
-					forgetModule(state, filePath);
+					forgetModule(server, filePath);
 					return undefined;
 				}
 			},
@@ -281,8 +143,30 @@ export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 	};
 
 	Reflect.set(sveltePlugin, 'applyToEnvironment', (environmentRef: { name: string }) => {
-		return environmentRef.name === 'client' || environmentRef.name === 'ssr';
+		return environmentRef.name === 'ssr';
 	});
 
-	return [plugin, sveltePlugin];
+	const stripClientMaps: Plugin = {
+		name: 'rasputin-sveltekit-client-maps',
+		apply: 'build',
+		enforce: 'post',
+		generateBundle(_output, bundle) {
+			if (keepPublicMaps || identify(this) === 'ssr') return;
+			for (const [fileName, item] of Object.entries(bundle)) {
+				if (fileName.endsWith('.map')) {
+					Reflect.deleteProperty(bundle, fileName);
+					continue;
+				}
+				if (item.type !== 'chunk') continue;
+				item.code = item.code.replace(/\n\/\/# sourceMappingURL=[^\n]+/g, '\n');
+				item.map = null;
+			}
+		},
+	};
+
+	Reflect.set(stripClientMaps, 'applyToEnvironment', (environmentRef: { name: string }) => {
+		return environmentRef.name !== 'ssr';
+	});
+
+	return [plugin, sveltePlugin, stripClientMaps];
 };

@@ -99,20 +99,23 @@ describe('unsupported constructor and sync generator coverage', () => {
 		if (!transformed) throw new Error('expected transform');
 		recordInstrumentationManifestDelta(filePath, transformed.delta);
 		const snapshot = snapshotInstrumentationManifest();
-		const skipped = snapshot?.functions.filter((fn) => fn.instrumented === false) ?? [];
+		const skipped = transformed.delta.functions.filter((fn) => fn.instrumented === false);
 		expect(skipped.some((fn) => fn.skipReason === 'unsupported_constructor')).toBe(true);
 		expect(skipped.some((fn) => fn.skipReason === 'unsupported_sync_generator')).toBe(true);
-		expect(snapshot?.functions.some((fn) => fn.name === 'init' && fn.instrumented !== false)).toBe(
-			true,
-		);
+		expect(
+			transformed.delta.functions.some((fn) => fn.name === 'init' && fn.instrumented !== false),
+		).toBe(true);
 		const coverage = instrumentationCoverageStats();
 		expect(coverage.skippedByReason.unsupported_constructor ?? 0).toBe(2);
 		expect(coverage.skippedByReason.unsupported_sync_generator ?? 0).toBe(2);
 		expect(coverage.instrumented).toBeGreaterThan(0);
 		if (!snapshot) throw new Error('expected manifest snapshot');
-		const instrumentedCount = snapshot.functions.filter((fn) => fn.instrumented !== false).length;
+		expect(snapshot.sources.length).toBeGreaterThan(0);
+		const instrumentedCount = transformed.delta.functions.filter(
+			(fn) => fn.instrumented !== false,
+		).length;
 		const skippedCount = skipped.length;
-		expect(instrumentedCount + skippedCount).toBe(snapshot.functions.length);
+		expect(instrumentedCount + skippedCount).toBe(transformed.delta.functions.length);
 		expect(skippedCount).toBeGreaterThan(0);
 		const report = formatConfigurationReport({
 			release: 'abcdef0',

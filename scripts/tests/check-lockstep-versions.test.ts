@@ -11,12 +11,11 @@ const manifests = (): SdkLockstepManifests => ({
 	core: readPackageJson('core'),
 	node: readPackageJson('node'),
 	elysia: readPackageJson('elysia'),
-	browser: readPackageJson('browser'),
 	sveltekit: readPackageJson('sveltekit'),
 });
 
 describe('check-lockstep-versions', () => {
-	test('passes when core, node, elysia, browser, and sveltekit share one version', () => {
+	test('passes when core, node, elysia, and sveltekit share one version', () => {
 		expect(collectLockstepErrors()).toEqual([]);
 	});
 

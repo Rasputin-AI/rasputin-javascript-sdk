@@ -1,6 +1,6 @@
 # Changesets
 
-Add a changeset when your PR changes a published package (`core`, `node`, `elysia`, or `browser`):
+Add a changeset when your PR changes a published package (`core`, `node`, `elysia`, or `sveltekit`):
 
 ```bash
 bun changeset

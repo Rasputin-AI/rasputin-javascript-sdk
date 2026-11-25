@@ -88,8 +88,8 @@ export const scheduleInstrumentationManifestUpload = (
 	) =>
 		[
 			...new Set(
-				manifest.functions
-					.map((fn) => fn.source.packageName)
+				manifest.sources
+					.map((source) => source.packageName)
 					.filter((name): name is string => Boolean(name)),
 			),
 		].sort();
@@ -100,12 +100,18 @@ export const scheduleInstrumentationManifestUpload = (
 		next: SourceVerification,
 	) => {
 		const coverage = instrumentationCoverageStats();
+
+		const skippedFunctions = Object.values(coverage.skippedByReason).reduce(
+			(total, count) => total + count,
+			0,
+		);
+
 		return formatConfigurationReport({
 			release,
 			runtime: runtimeLabel(),
 			modules: instrumentationManifestModuleCount(),
-			functions: manifest.functions.filter((fn) => fn.instrumented !== false).length,
-			skippedFunctions: manifest.functions.filter((fn) => fn.instrumented === false).length,
+			functions: coverage.instrumented,
+			skippedFunctions,
 			instrumentedAsync: coverage.instrumentedAsync,
 			skippedByReason: coverage.skippedByReason,
 			packageNames: packageNamesOf(manifest),

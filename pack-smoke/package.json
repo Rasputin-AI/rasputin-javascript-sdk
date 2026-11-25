@@ -4,8 +4,5 @@
 	"type": "module",
 	"scripts": {
 		"test": "bun test smoke.test.ts"
-	},
-	"devDependencies": {
-		"@playwright/test": "1.55.0"
 	}
 }

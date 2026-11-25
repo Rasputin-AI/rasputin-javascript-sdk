@@ -6,8 +6,7 @@
 		"**/.rasputin/**",
 		"packages/sveltekit/fixtures/**",
 		"**/src/sdk-meta.ts",
-		"fixtures/vendor/**",
-		"fixtures/browser-prototype/vendor/**"
+		"fixtures/vendor/**"
 	],
 	"ignoreUnresolved": [".git"],
 	"ignoreIssues": {
@@ -16,7 +15,6 @@
 	"workspaces": {
 		".": {
 			"entry": [
-				"scripts/browser-core-entry.ts!",
 				"scripts/sanitize-published-package-json.ts!",
 				"scripts/verify-pack-exports.ts",
 				"scripts/tests/**/*.ts",
@@ -63,19 +61,9 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
-		"packages/browser": {
-			"entry": ["src/index.ts!", "src/vite/index.ts!", "tests/**/*.ts"],
-			"project": ["src/**/*.ts", "tests/**/*.ts"]
-		},
 		"packages/sveltekit": {
-			"ignoreDependencies": ["@rasputin-ai/browser", "@rasputin-ai/core", "@rasputin-ai/node"],
-			"entry": [
-				"src/index.ts!",
-				"src/client/hooks.ts!",
-				"src/vite/index.ts!",
-				"src/runtime/node.ts!",
-				"tests/**/*.ts"
-			],
+			"ignoreDependencies": ["@rasputin-ai/core", "@rasputin-ai/node"],
+			"entry": ["src/index.ts!", "src/vite/index.ts!", "src/runtime/node.ts!", "tests/**/*.ts"],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
 		"fixtures": {
@@ -87,10 +75,6 @@
 				"src/index.ts!"
 			],
 			"project": ["**/*.ts"]
-		},
-		"fixtures/browser-prototype": {
-			"entry": ["src/main.ts!", "vite.config.ts!", "tests/**/*.ts"],
-			"project": ["src/**/*.ts", "tests/**/*.ts", "vite.config.ts"]
 		},
 		"pack-smoke": {
 			"ignoreBinaries": ["vite", "elysia"],

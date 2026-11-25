@@ -32,14 +32,14 @@ jobs:
               - 'packages/instrumentation/**'
               - 'packages/node/**'
               - 'packages/elysia/**'
-              - 'packages/browser/**'
+              - 'packages/sveltekit/**'
             pack_smoke:
               - 'packages/core/**'
               - 'packages/recorder/**'
               - 'packages/instrumentation/**'
               - 'packages/node/**'
               - 'packages/elysia/**'
-              - 'packages/browser/**'
+              - 'packages/sveltekit/**'
               - 'pack-smoke/**'
 
   validate:
@@ -95,6 +95,4 @@ jobs:
           bun-version: 1.3.13
 
       - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
-        working-directory: pack-smoke
       - run: bun run pack-smoke

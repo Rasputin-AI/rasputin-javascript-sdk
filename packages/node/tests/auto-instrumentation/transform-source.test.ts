@@ -336,28 +336,7 @@ const fail = async ({ session, res, contextId }, dummyFunctions) => {
 			{ kind: 'identifier', name: 'dummyFunctions' },
 		]);
 
-		const findMany = transformed?.delta.callSites.find(
-			(site) => site.calleeText === 'CompanyWallets.findMany',
-		);
-		expect(findMany).toMatchObject({
-			calleeName: 'findMany',
-			resultBinding: 'wallets',
-			argIdentifiers: [
-				{
-					index: 0,
-					kind: 'object',
-					properties: [{ key: 'organizationId', name: 'activeOrganizationId' }],
-				},
-			],
-		});
-
-		const dummyCall = transformed?.delta.callSites.find(
-			(site) => site.calleeName === 'dummyFunctions',
-		);
-		expect(dummyCall).toMatchObject({
-			calleeText: 'dummyFunctions',
-			resultBinding: null,
-		});
+		expect(transformed?.delta.callSites).toEqual([]);
 
 		expect(transformed?.delta.destructures).toEqual([
 			expect.objectContaining({
@@ -420,11 +399,7 @@ async function caller(){ return await leaf(1) }
 			expect(transformed?.code).toContain("async function evalBody(a){ eval('var a = 2');");
 			expect(transformed?.code).toContain('async function withForAwait(items){ for await');
 			expect(transformed?.code.includes('evalBody(a){;const')).toBe(false);
-			expect(
-				transformed?.delta.callSites.some(
-					(site) => site.callerFunctionId === byName.evalBody?.functionId,
-				),
-			).toBe(false);
+			expect(transformed?.delta.callSites).toEqual([]);
 			expect(lines.some((line) => line.includes('evalBody') && line.includes('direct_eval'))).toBe(
 				true,
 			);

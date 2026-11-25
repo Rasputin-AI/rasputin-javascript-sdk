@@ -7,7 +7,6 @@ import {
 const sveltekitSource = {
 	name: '@rasputin-ai/sveltekit',
 	dependencies: {
-		'@rasputin-ai/browser': '0.6.1',
 		'@rasputin-ai/core': '0.6.1',
 		'@rasputin-ai/node': '0.6.1',
 		typescript: '5',
@@ -18,7 +17,6 @@ const sveltekitSource = {
 		vite: '>=5',
 	},
 	devDependencies: {
-		'@rasputin-ai/browser': 'workspace:*',
 		'@rasputin-ai/core': 'workspace:*',
 		'@rasputin-ai/instrumentation': 'workspace:*',
 		'@rasputin-ai/node': 'workspace:*',

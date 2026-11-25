@@ -49,9 +49,6 @@ const productionConfig = {
 	build: {},
 };
 
-const scanForSecret = (value: unknown, secret: string): boolean =>
-	JSON.stringify(value).includes(secret);
-
 const sveltePlugin = () => {
 	const plugin = rasputin(required)[1];
 	if (!plugin) throw new Error('missing svelte plugin');
@@ -64,20 +61,78 @@ const firstPlugin = () => {
 	return plugin;
 };
 
+const applyToEnvironment = (plugin: object) => {
+	const hook = Reflect.get(plugin, 'applyToEnvironment');
+	if (typeof hook !== 'function') throw new Error('missing applyToEnvironment');
+	return hook as (environment: { name: string }) => boolean;
+};
+
 describe('rasputin sveltekit vite coordinator', () => {
-	test('instruments client application modules', () => {
+	test('applyToEnvironment is ssr only', () => {
+		expect(applyToEnvironment(firstPlugin())({ name: 'ssr' })).toBe(true);
+		expect(applyToEnvironment(firstPlugin())({ name: 'client' })).toBe(false);
+		expect(applyToEnvironment(sveltePlugin())({ name: 'ssr' })).toBe(true);
+		expect(applyToEnvironment(sveltePlugin())({ name: 'client' })).toBe(false);
+		const strip = rasputin(required)[2];
+		if (!strip) throw new Error('missing client-maps plugin');
+		expect(applyToEnvironment(strip)({ name: 'ssr' })).toBe(false);
+		expect(applyToEnvironment(strip)({ name: 'client' })).toBe(true);
+	});
+
+	test('defaults hidden sourcemaps and strips them from the client bundle', () => {
+		const plugins = rasputin(required);
+		const plugin = plugins[0];
+		const strip = plugins[2];
+		if (!plugin || !strip) throw new Error('missing plugins');
+		expect(callPluginHook(plugin.config, {})).toEqual({ build: { sourcemap: 'hidden' } });
+
+		const bundle = {
+			'app.js': {
+				type: 'chunk',
+				code: 'console.log(1)\n//# sourceMappingURL=app.js.map\n',
+				fileName: 'app.js',
+				map: { mappings: 'AAAA', file: 'app.js' },
+			},
+			'app.js.map': { type: 'asset', fileName: 'app.js.map', source: '{}' },
+		};
+		applyPluginHook(strip.generateBundle, { environment: { name: 'client' } }, [{}, bundle]);
+		expect(bundle['app.js']?.map).toBeNull();
+		expect(bundle['app.js']?.code).not.toContain('sourceMappingURL');
+		expect(bundle['app.js.map']).toBeUndefined();
+		expect(callPluginHook(plugin.config, { build: { sourcemap: true } })).toBeUndefined();
+		expect(callPluginHook(plugin.config, { build: { sourcemap: false } })).toBeUndefined();
+	});
+
+	test('keeps client maps when the app asked for public sourcemaps', () => {
+		const plugins = rasputin(required);
+		const plugin = plugins[0];
+		const strip = plugins[2];
+		if (!plugin || !strip) throw new Error('missing plugins');
+		callPluginHook(plugin.config, { build: { sourcemap: true } });
+		const bundle = {
+			'app.js': {
+				type: 'chunk',
+				code: 'console.log(1)\n//# sourceMappingURL=app.js.map\n',
+				fileName: 'app.js',
+				map: { mappings: 'AAAA', file: 'app.js' },
+			},
+			'app.js.map': { type: 'asset', fileName: 'app.js.map', source: '{}' },
+		};
+		applyPluginHook(strip.generateBundle, { environment: { name: 'client' } }, [{}, bundle]);
+		expect(bundle['app.js']?.map).toEqual({ mappings: 'AAAA', file: 'app.js' });
+		expect(bundle['app.js.map']).toBeDefined();
+	});
+
+	test('does not instrument client application modules', () => {
 		const plugin = firstPlugin();
-		const result = callPluginHook(
-			plugin.transform,
-			'export function checkout(id) { return id }\n',
-			join(import.meta.dir, 'probe-app.ts'),
-			{ ssr: false },
-		);
-		if (!result || typeof result !== 'object' || !('code' in result)) {
-			throw new Error('expected client transform');
-		}
-		expect(result.code).toContain('rasputin.instrumented.v3');
-		expect(result.code).toContain('checkout');
+		expect(
+			callPluginHook(
+				plugin.transform,
+				'export function checkout(id) { return id }\n',
+				join(import.meta.dir, 'probe-app.ts'),
+				{ ssr: false },
+			),
+		).toBeUndefined();
 	});
 
 	test('instruments server application modules during SSR', () => {
@@ -115,8 +170,8 @@ describe('rasputin sveltekit vite coordinator', () => {
 		const result = callPluginHook(
 			plugin.transform,
 			'export function checkout(id) { return id }\n',
-			join(import.meta.dir, 'probe-app.ts'),
-			{ ssr: false },
+			join(import.meta.dir, 'page.server.ts'),
+			{ ssr: true },
 		);
 		if (!result || typeof result !== 'object' || !('code' in result)) {
 			throw new Error('expected transform without credentials');
@@ -135,134 +190,12 @@ describe('rasputin sveltekit vite coordinator', () => {
 		expect(result).toBeUndefined();
 	});
 
-	test('allocates independent client and server build ids', () => {
-		const plugin = firstPlugin();
-		callPluginHook(plugin.configResolved, {
-			root: import.meta.dir,
-			command: 'build',
-			mode: 'production',
-			build: {},
-		});
-		const clientIdentity = String(
-			applyPluginHook(plugin.load, { environment: { name: 'client' } }, [
-				'\0virtual:rasputin-identity',
-			]),
-		);
-		const serverIdentity = String(
-			applyPluginHook(plugin.load, { environment: { name: 'ssr' } }, [
-				'\0virtual:rasputin-identity',
-			]),
-		);
-		expect(clientIdentity).toContain('__RASPUTIN_BUILD_ID__');
-		expect(clientIdentity).toMatch(/b_[0-9a-f-]+/);
-		expect(serverIdentity).toBe('export {};');
-		expect(clientIdentity).not.toContain('projectApiKey');
-	});
-
-	test('production client build uploads BrowserArtifact once with the client identity', async () => {
-		const recorded = installRecordingFetch();
-		try {
-			const plugin = rasputin({
-				...required,
-				buildId: 'b_client_test',
-				projectApiKey: PLUGIN_KEY,
-				apiUrl: API_URL,
-			})[0];
-			if (!plugin) throw new Error('missing plugin');
-			callPluginHook(plugin.configResolved, productionConfig);
-			callPluginHook(
-				plugin.transform,
-				'export function checkout(id) { return id }\n',
-				join(import.meta.dir, 'probe-app.ts'),
-				{ ssr: false },
-			);
-			await applyPluginHook(plugin.generateBundle, { environment: { name: 'client' } }, [
-				{},
-				{
-					'app.js': {
-						type: 'chunk',
-						code: 'console.log(1)',
-						fileName: 'app.js',
-						map: { mappings: '' },
-					},
-				},
-				false,
-			]);
-			expect(recorded.requests).toHaveLength(1);
-			expect(recorded.requests[0]?.url).toBe(`${API_URL}/browserArtifacts`);
-			expect(recorded.requests[0]?.authorization).toBe(`Bearer ${PLUGIN_KEY}`);
-			expect(recorded.requests[0]?.body.buildId).toBe('b_client_test');
-			expect(recorded.requests[0]?.body.release).toBe(required.release);
-			const artifact = recorded.requests[0]?.body.artifact as {
-				buildId: string;
-				schema_version: number;
-			};
-			expect(artifact.buildId).toBe('b_client_test');
-			expect(artifact.schema_version).toBe(1);
-		} finally {
-			recorded.restore();
-		}
-	});
-
-	test('uploads client source maps and strips them from deployable output', async () => {
-		const recorded = installRecordingFetch();
-		try {
-			const plugin = rasputin({
-				...required,
-				buildId: 'b_client_maps',
-				projectApiKey: PLUGIN_KEY,
-				apiUrl: API_URL,
-			})[0];
-			if (!plugin) throw new Error('missing plugin');
-			callPluginHook(plugin.configResolved, productionConfig);
-			const map = {
-				version: 3,
-				file: 'app.js',
-				sources: ['src/app.ts'],
-				sourcesContent: ['export const x = 1\n'],
-				mappings: 'AAAA',
-			};
-			const bundle = {
-				'app.js': {
-					type: 'chunk',
-					code: 'function x(){}\n//# sourceMappingURL=app.js.map\n',
-					fileName: '_app/immutable/chunks/Cr209Vc3.js',
-					map,
-				},
-				'app.js.map': { type: 'asset', fileName: 'app.js.map', source: '{}' },
-			};
-			await applyPluginHook(plugin.generateBundle, { environment: { name: 'client' } }, [
-				{},
-				bundle,
-				false,
-			]);
-			expect(bundle['app.js'].map).toBeNull();
-			expect(bundle['app.js'].code).not.toContain('sourceMappingURL');
-			expect(Reflect.get(bundle, 'app.js.map')).toBeUndefined();
-			const artifact = recorded.requests[0]?.body.artifact as {
-				debugImages?: Array<{ debugId?: string; fileName?: string; map?: unknown }>;
-			};
-			expect(artifact.debugImages?.[0]).toEqual({
-				debugId: expect.any(String),
-				fileName: '_app/immutable/chunks/Cr209Vc3.js',
-				map: {
-					version: 3,
-					file: 'app.js',
-					sources: ['src/app.ts'],
-					mappings: 'AAAA',
-				},
-			});
-		} finally {
-			recorded.restore();
-		}
-	});
-
 	test('production SSR build uploads the server instrumentation manifest once', async () => {
 		const recorded = installRecordingFetch();
 		try {
 			const plugin = rasputin({
 				...required,
-				serverBuildId: 's_server_test',
+				buildId: 's_server_test',
 				projectApiKey: PLUGIN_KEY,
 				apiUrl: API_URL,
 			})[0];
@@ -293,14 +226,47 @@ describe('rasputin sveltekit vite coordinator', () => {
 			expect(recorded.requests[1]?.authorization).toBe(`Bearer ${PLUGIN_KEY}`);
 			expect(recorded.requests[1]?.body.release).toBe(required.release);
 			const manifest = recorded.requests[1]?.body.manifest as InstrumentationManifestContent;
-			expect(manifest.schema_version).toBe(3);
-			expect(manifest.functions).toHaveLength(1);
-			expect(manifest.functions[0]?.metricsDeclaration).toMatchObject({
-				runtime_id: manifest.functions[0]?.functionId,
-				identity_kind: 'stable',
-				descriptor: { binding_name: 'load' },
-			});
+			expect(manifest.schema_version).toBe(4);
+			expect(manifest.sources).toEqual([
+				expect.objectContaining({
+					packageRelativePath: expect.stringMatching(/page\.server\.ts$/),
+				}),
+			]);
 			expect(JSON.stringify(recorded.requests[1]?.body)).not.toContain('SECRET_SERVER_MAP');
+		} finally {
+			recorded.restore();
+		}
+	});
+
+	test('client generateBundle never uploads artifacts', async () => {
+		const recorded = installRecordingFetch();
+		try {
+			const plugin = rasputin({
+				...required,
+				buildId: 's_server_only',
+				projectApiKey: PLUGIN_KEY,
+				apiUrl: API_URL,
+			})[0];
+			if (!plugin) throw new Error('missing plugin');
+			callPluginHook(plugin.configResolved, productionConfig);
+			callPluginHook(
+				plugin.transform,
+				'export function checkout(id) { return id }\n',
+				join(import.meta.dir, 'probe-app.ts'),
+				{ ssr: false },
+			);
+			callPluginHook(
+				plugin.transform,
+				'export function load() { return 1 }\n',
+				join(import.meta.dir, 'page.server.ts'),
+				{ ssr: true },
+			);
+			await applyPluginHook(plugin.generateBundle, { environment: { name: 'client' } }, [
+				{},
+				{ 'app.js': { type: 'chunk', code: 'console.log(1)', fileName: 'app.js' } },
+				false,
+			]);
+			expect(recorded.requests).toEqual([]);
 		} finally {
 			recorded.restore();
 		}
@@ -323,9 +289,9 @@ describe('rasputin sveltekit vite coordinator', () => {
 			});
 			callPluginHook(
 				plugin.transform,
-				'export function checkout(id) { return id }\n',
-				join(import.meta.dir, 'probe-app.ts'),
-				{ ssr: false },
+				'export function load() { return 1 }\n',
+				join(import.meta.dir, 'page.server.ts'),
+				{ ssr: true },
 			);
 			await applyPluginHook(plugin.generateBundle, { environment: { name: 'client' } }, [
 				{},
@@ -347,14 +313,14 @@ describe('rasputin sveltekit vite coordinator', () => {
 		const plugin = firstPlugin();
 		const file = join(import.meta.dir, 'hmr-app.ts');
 		callPluginHook(plugin.transform, 'export function first(id) { return id }\n', file, {
-			ssr: false,
+			ssr: true,
 		});
 		callPluginHook(plugin.handleHotUpdate, { file });
 		const second = callPluginHook(
 			plugin.transform,
 			'export function second(id) { return id + 1 }\n',
 			file,
-			{ ssr: false },
+			{ ssr: true },
 		);
 		if (!second || typeof second !== 'object' || !('code' in second)) {
 			throw new Error('expected second transform');
@@ -367,8 +333,8 @@ describe('rasputin sveltekit vite coordinator', () => {
 		const plugin = firstPlugin();
 		const source = '/*rasputin.instrumented.v3*/export function checkout(id) { return id }\n';
 		expect(
-			callPluginHook(plugin.transform, source, join(import.meta.dir, 'probe-app.ts'), {
-				ssr: false,
+			callPluginHook(plugin.transform, source, join(import.meta.dir, 'page.server.ts'), {
+				ssr: true,
 			}),
 		).toBeUndefined();
 	});
@@ -405,7 +371,7 @@ describe('rasputin sveltekit vite coordinator', () => {
 			callPluginHook(
 				plugin.transform,
 				source,
-				'/app/node_modules/.vite/deps/@rasputin-ai_sveltekit_client.js?v=1',
+				'/app/node_modules/.vite/deps/@rasputin-ai_sveltekit_vite.js?v=1',
 				{ ssr: false },
 			),
 		).toBeUndefined();
@@ -422,7 +388,7 @@ describe('rasputin sveltekit vite coordinator', () => {
 				svelte.transform,
 				source,
 				join(packagesRoot, 'sveltekit/src/internal/Widget.svelte'),
-				{ ssr: false },
+				{ ssr: true },
 			),
 		).toBeUndefined();
 		expect(
@@ -460,9 +426,13 @@ describe('rasputin sveltekit vite coordinator', () => {
 		expect(core.code).toContain('rasputin.instrumented.v3');
 		const compiled = callPluginHook(
 			svelte.transform,
-			'export function counted(n) { return n + 1 }\n',
+			`import * as $ from 'svelte/internal/server';
+export default function Widget($$renderer) {
+  function counted(n) { return n + 1 }
+}
+`,
 			'C:/apps/web/src/browser/src/Widget.svelte',
-			{ ssr: false },
+			{ ssr: true },
 		);
 		if (!compiled || typeof compiled !== 'object' || !('code' in compiled)) {
 			throw new Error('expected user Svelte transform');
@@ -523,9 +493,11 @@ describe('rasputin sveltekit vite coordinator', () => {
 				})[0];
 				if (!plugin) throw new Error('missing plugin');
 				callPluginHook(plugin.configResolved, productionConfig);
-				await applyPluginHook(plugin.generateBundle, { environment: { name: 'client' } }, [
+				await applyPluginHook(plugin.generateBundle, { environment: { name: 'ssr' } }, [
 					{},
-					{ 'app.js': { type: 'chunk', code: 'console.log(1)', fileName: 'app.js' } },
+					{
+						'server.js': { type: 'chunk', code: 'export function load(){}', fileName: 'server.js' },
+					},
 					false,
 				]);
 			}
@@ -540,14 +512,14 @@ describe('rasputin sveltekit vite coordinator', () => {
 		const previousKey = process.env.RASPUTIN_PROJECT_API_KEY;
 		delete process.env.RASPUTIN_PROJECT_API_KEY;
 		try {
-			const plugin = rasputin({ ...required, apiUrl: API_URL, buildId: 'b_no_key' })[0];
+			const plugin = rasputin({ ...required, apiUrl: API_URL, buildId: 's_no_key' })[0];
 			if (!plugin) throw new Error('missing plugin');
 			callPluginHook(plugin.configResolved, productionConfig);
 			callPluginHook(
 				plugin.transform,
-				'export function checkout(id) { return id }\n',
-				join(import.meta.dir, 'probe-app.ts'),
-				{ ssr: false },
+				'export function load() { return 1 }\n',
+				join(import.meta.dir, 'page.server.ts'),
+				{ ssr: true },
 			);
 			await applyPluginHook(plugin.generateBundle, { environment: { name: 'client' } }, [
 				{},
@@ -607,66 +579,12 @@ describe('rasputin sveltekit vite coordinator', () => {
 		}
 	});
 
-	test("client and server builds never upload each other's artifact", async () => {
+	test('projectApiKey is absent from uploaded artifacts', async () => {
 		const recorded = installRecordingFetch();
 		try {
 			const plugin = rasputin({
 				...required,
-				buildId: 'b_client_only',
-				serverBuildId: 's_server_only',
-				projectApiKey: PLUGIN_KEY,
-				apiUrl: API_URL,
-			})[0];
-			if (!plugin) throw new Error('missing plugin');
-			callPluginHook(plugin.configResolved, productionConfig);
-			callPluginHook(
-				plugin.transform,
-				'export function checkout(id) { return id }\n',
-				join(import.meta.dir, 'probe-app.ts'),
-				{ ssr: false },
-			);
-			callPluginHook(
-				plugin.transform,
-				'export function load() { return 1 }\n',
-				join(import.meta.dir, 'page.server.ts'),
-				{ ssr: true },
-			);
-			await applyPluginHook(plugin.generateBundle, { environment: { name: 'client' } }, [
-				{},
-				{ 'app.js': { type: 'chunk', code: 'console.log(1)', fileName: 'app.js' } },
-				false,
-			]);
-			expect(recorded.requests.map((item) => item.url)).toEqual([`${API_URL}/browserArtifacts`]);
-			expect(
-				(recorded.requests[0]?.body.artifact as { buildId?: string } | undefined)?.buildId,
-			).toBe('b_client_only');
-			expect(recorded.requests[0]?.body.manifest).toBeUndefined();
-			recorded.requests.length = 0;
-			await applyPluginHook(plugin.generateBundle, { environment: { name: 'ssr' } }, [
-				{},
-				{ 'server.js': { type: 'chunk', code: 'export function load(){}', fileName: 'server.js' } },
-				false,
-			]);
-			expect(recorded.requests.map((item) => item.url)).toEqual([
-				`${API_URL}/instrumentationManifest/preflight`,
-				`${API_URL}/instrumentationManifest`,
-			]);
-			expect(recorded.requests[1]?.body.artifact).toBeUndefined();
-			expect(
-				(recorded.requests[1]?.body.manifest as { schema_version?: number } | undefined)
-					?.schema_version,
-			).toBe(3);
-		} finally {
-			recorded.restore();
-		}
-	});
-
-	test('projectApiKey is absent from browser-consumable output and uploaded artifacts', async () => {
-		const recorded = installRecordingFetch();
-		try {
-			const plugin = rasputin({
-				...required,
-				buildId: 'b_secret_scan',
+				buildId: 's_secret_scan',
 				projectApiKey: PLUGIN_KEY,
 				apiUrl: API_URL,
 			})[0];
@@ -674,37 +592,27 @@ describe('rasputin sveltekit vite coordinator', () => {
 			callPluginHook(plugin.configResolved, productionConfig);
 			const transformed = callPluginHook(
 				plugin.transform,
-				'export function checkout(id) { return id }\n',
-				join(import.meta.dir, 'probe-app.ts'),
-				{ ssr: false },
+				'export function load() { return 1 }\n',
+				join(import.meta.dir, 'page.server.ts'),
+				{ ssr: true },
 			);
-			const identity = String(
-				applyPluginHook(plugin.load, { environment: { name: 'client' } }, [
-					'\0virtual:rasputin-identity',
-				]),
-			);
-			const bundle = {
-				'app.js': {
-					type: 'chunk',
-					code: 'console.log(1)',
-					fileName: 'app.js',
-					map: { mappings: 'AAAA', file: 'app.js' },
-				},
-				'app.js.map': { type: 'asset', fileName: 'app.js.map', source: '{"version":3}' },
-			};
-			await applyPluginHook(plugin.generateBundle, { environment: { name: 'client' } }, [
+			await applyPluginHook(plugin.generateBundle, { environment: { name: 'ssr' } }, [
 				{},
-				bundle,
+				{
+					'server.js': {
+						type: 'chunk',
+						code: 'export function load(){}',
+						fileName: 'server.js',
+						map: { mappings: 'AAAA', file: 'server.js' },
+					},
+				},
 				false,
 			]);
-			expect(scanForSecret(transformed, PLUGIN_KEY)).toBe(false);
-			expect(identity).not.toContain(PLUGIN_KEY);
-			expect(identity).not.toContain('projectApiKey');
-			expect(bundle['app.js'].code).not.toContain(PLUGIN_KEY);
-			expect(bundle['app.js'].map).toBeNull();
-			expect(Reflect.get(bundle, 'app.js.map')).toBeUndefined();
-			expect(scanForSecret(recorded.requests[0]?.body.artifact, PLUGIN_KEY)).toBe(false);
-			expect(JSON.stringify(recorded.requests[0]?.body.artifact)).not.toContain('projectApiKey');
+			expect(JSON.stringify(transformed)).not.toContain(PLUGIN_KEY);
+			expect(JSON.stringify(recorded.requests.map((item) => item.body))).not.toContain(PLUGIN_KEY);
+			expect(JSON.stringify(recorded.requests.map((item) => item.body))).not.toContain(
+				'projectApiKey',
+			);
 		} finally {
 			recorded.restore();
 		}

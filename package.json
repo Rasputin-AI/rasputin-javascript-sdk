@@ -6,7 +6,6 @@
 	"workspaces": [
 		"packages/*",
 		"fixtures",
-		"fixtures/browser-prototype",
 		"pack-smoke"
 	],
 	"scripts": {
@@ -15,14 +14,12 @@
 		"validate": "turbo run lint typecheck && bun run version:check && bun run tier0:check",
 		"tier0": "bun benchmarks/tier0/run.ts",
 		"tier0:check": "biome check benchmarks && tsc -p benchmarks/tsconfig.json --noEmit",
-		"test": "bun test \"--path-ignore-patterns=fixtures/**\" \"--path-ignore-patterns=artifacts/**\" \"--path-ignore-patterns=**/tests-browser/**\" \"--path-ignore-patterns=**/browser-smoke.test.ts\" --isolate",
-		"test:browser-prototype": "bun test ./browser && bun fixtures/browser-prototype/scripts/build-both.ts && bun test ./fixtures/browser-prototype/tests",
-		"test:browser-prototype:browsers": "bun run test:browser-prototype && bun run --cwd fixtures/browser-prototype test:browsers",
+		"test": "bun test \"--path-ignore-patterns=fixtures/**\" \"--path-ignore-patterns=artifacts/**\" --isolate",
 		"test:ci": "bun run test",
 		"fixtures": "bun run --cwd fixtures test",
 		"auto-instrumentation-fixtures": "bun run --cwd fixtures test:auto-instrumentation",
 		"version:check": "bun scripts/check-lockstep-versions.ts",
-		"pack-smoke": "bun test pack-smoke/smoke.test.ts pack-smoke/browser-smoke.test.ts pack-smoke/sveltekit-smoke.test.ts \"--path-ignore-patterns=artifacts/**\"",
+		"pack-smoke": "bun test pack-smoke/smoke.test.ts pack-smoke/sveltekit-smoke.test.ts \"--path-ignore-patterns=artifacts/**\"",
 		"pack-check": "bun scripts/pack-check.ts",
 		"changeset": "changeset",
 		"version-packages": "changeset version && bun scripts/post-changeset-version.ts",

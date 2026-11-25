@@ -8,7 +8,6 @@
 		"emitDeclarationOnly": true,
 		"noEmit": false,
 		"paths": {
-			"@rasputin-ai/browser": ["../browser/dist/index.d.ts"],
 			"@rasputin-ai/core": ["../core/dist/index.d.ts"],
 			"@rasputin-ai/instrumentation": ["../instrumentation/dist/index.d.ts"],
 			"@rasputin-ai/node": ["../node/dist/index.d.ts"],
@@ -18,10 +17,5 @@
 		"stripInternal": true,
 		"types": ["node"]
 	},
-	"include": [
-		"./src/index.ts",
-		"./src/client/hooks.ts",
-		"./src/vite/index.ts",
-		"./src/runtime/node.ts"
-	]
+	"include": ["./src/index.ts", "./src/vite/index.ts", "./src/runtime/node.ts"]
 }

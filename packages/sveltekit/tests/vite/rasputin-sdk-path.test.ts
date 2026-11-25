@@ -11,11 +11,9 @@ const packagesRoot = resolve(import.meta.dir, '../../..');
 const workspace = {
 	nodeSrc: resolve(packagesRoot, 'node/src/internal.ts'),
 	nodeDist: resolve(packagesRoot, 'node/dist/internal.js'),
-	browserSrc: resolve(packagesRoot, 'browser/src/index.ts'),
-	browserDist: resolve(packagesRoot, 'browser/dist/index.js'),
 	coreSrc: resolve(packagesRoot, 'core/src/index.ts'),
-	sveltekitSrc: resolve(packagesRoot, 'sveltekit/src/client/hooks.ts'),
-	sveltekitDist: resolve(packagesRoot, 'sveltekit/dist/client/hooks.js'),
+	sveltekitSrc: resolve(packagesRoot, 'sveltekit/src/index.ts'),
+	sveltekitDist: resolve(packagesRoot, 'sveltekit/dist/index.js'),
 	sveltekitSvelte: resolve(packagesRoot, 'sveltekit/src/internal/Widget.svelte'),
 };
 
@@ -23,8 +21,6 @@ describe('isRasputinSdkPath', () => {
 	test('matches this workspace Rasputin src and dist', () => {
 		expect(isRasputinSdkPath(workspace.nodeSrc)).toBe(true);
 		expect(isRasputinSdkPath(workspace.nodeDist)).toBe(true);
-		expect(isRasputinSdkPath(workspace.browserSrc)).toBe(true);
-		expect(isRasputinSdkPath(workspace.browserDist)).toBe(true);
 		expect(isRasputinSdkPath(workspace.coreSrc)).toBe(true);
 		expect(isRasputinSdkPath(workspace.sveltekitSrc)).toBe(true);
 		expect(isRasputinSdkPath(workspace.sveltekitDist)).toBe(true);
@@ -49,23 +45,20 @@ describe('isRasputinSdkPath', () => {
 				'/app/.yarn/cache/@rasputin-ai-node-npm-0.6.1-hash.zip/node_modules/@rasputin-ai/node/dist/index.js',
 			),
 		).toBe(true);
-		expect(isRasputinSdkPath('/tmp/rasputin-ai-sveltekit-0.6.1/package/dist/client/hooks.js')).toBe(
-			true,
-		);
+		expect(isRasputinSdkPath('/tmp/rasputin-ai-sveltekit-0.6.1/package/dist/index.js')).toBe(true);
 		expect(isRasputinSdkPath('/tmp/rasputin-ai-node-0.6.1/dist/index.js')).toBe(true);
 	});
 
 	test('matches Vite optimized deps, export suffixes, hashes, and query strings', () => {
 		expect(isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_node.js')).toBe(true);
-		expect(isRasputinSdkPath('C:/app/.vite/deps/@rasputin-ai_browser.js')).toBe(true);
 		expect(isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_sveltekit.js?v=1')).toBe(
 			true,
 		);
-		expect(isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_sveltekit_client.js')).toBe(
+		expect(isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_sveltekit_vite.js')).toBe(
 			true,
 		);
 		expect(
-			isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_sveltekit_client.js?v=abc'),
+			isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_sveltekit_vite.js?v=abc'),
 		).toBe(true);
 		expect(
 			isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_sveltekit_runtime_node.js'),
@@ -74,7 +67,7 @@ describe('isRasputinSdkPath', () => {
 			true,
 		);
 		expect(
-			isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_sveltekit_client-abc123.js'),
+			isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_sveltekit_vite-abc123.js'),
 		).toBe(true);
 	});
 
@@ -115,6 +108,7 @@ describe('isRasputinSdkPath', () => {
 			isRasputinSdkPath('C:/apps/web/src/routes/+page.svelte?svelte&type=script&compiler=5'),
 		).toBe(false);
 		expect(isRasputinSdkPath('/tmp/rasputin-ai-core-notes/src/index.ts')).toBe(false);
+		expect(isRasputinSdkPath('C:/app/.vite/deps/@rasputin-ai_browser.js')).toBe(false);
 		expect(isRasputinSdkPath('/app/node_modules/.vite/deps/@rasputin-ai_other.js')).toBe(false);
 	});
 

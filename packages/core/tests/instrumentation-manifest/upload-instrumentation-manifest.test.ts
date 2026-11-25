@@ -1,7 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { gunzipSync } from 'node:zlib';
 import { fingerprintInstrumentationManifestUpload } from '../../src/derivation/fingerprint-instrumentation-manifest-upload';
-import { functionMetricsTraceDeclaration } from '../../src/function-metrics/function-metrics-trace-declaration';
 import {
 	INSTRUMENTATION_MANIFEST_UPLOAD_RESERVATION_MS,
 	PREFLIGHT_MAX_WAIT_MS,
@@ -12,9 +11,8 @@ const URL = 'http://localhost:3000/instrumentationManifest';
 const PREFLIGHT = `${URL}/preflight`;
 
 const emptyManifest = {
-	schema_version: 3 as const,
-	functions: [],
-	callSites: [],
+	schema_version: 4 as const,
+	sources: [],
 };
 
 const verification = { status: 'verified' as const, verified: 0, unresolved: [] };
@@ -205,20 +203,8 @@ describe('uploadInstrumentationManifest', () => {
 			return success({ verification });
 		};
 		const manifest = {
-			schema_version: 3 as const,
-			functions: [
-				{
-					functionId: 'rf_pad',
-					metricsDeclaration: functionMetricsTraceDeclaration({ runtimeId: 'rf_pad' }),
-					source: { packageRelativePath: `src/${'x'.repeat(40_000)}.ts` },
-					name: 'pad',
-					startLine: 1,
-					startColumn: 0,
-					endLine: 1,
-					endColumn: 0,
-				},
-			],
-			callSites: [],
+			schema_version: 4 as const,
+			sources: [{ packageRelativePath: `src/${'x'.repeat(40_000)}.ts` }],
 		};
 		expect(
 			await uploadInstrumentationManifest({

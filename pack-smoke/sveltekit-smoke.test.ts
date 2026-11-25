@@ -7,7 +7,6 @@ import { $ } from 'bun';
 const sdkRoot = join(import.meta.dir, '..');
 const coreDir = join(sdkRoot, 'packages/core');
 const nodeDir = join(sdkRoot, 'packages/node');
-const browserDir = join(sdkRoot, 'packages/browser');
 const sveltekitDir = join(sdkRoot, 'packages/sveltekit');
 
 type NpmPackResult = {
@@ -17,7 +16,6 @@ type NpmPackResult = {
 
 const publicEntries = [
 	'@rasputin-ai/sveltekit',
-	'@rasputin-ai/sveltekit/client',
 	'@rasputin-ai/sveltekit/vite',
 	'@rasputin-ai/sveltekit/runtime/node',
 ] as const;
@@ -57,7 +55,6 @@ beforeAll(async () => {
 	jsOnlyDir = mkdtempSync(join(tmpdir(), 'rasputin-sveltekit-js-only-'));
 	const core = await packPackage(coreDir, packDir);
 	const node = await packPackage(nodeDir, packDir);
-	const browser = await packPackage(browserDir, packDir);
 	const sveltekit = await packPackage(sveltekitDir, packDir);
 	packedSveltekit = sveltekit.files;
 
@@ -68,12 +65,10 @@ beforeAll(async () => {
 	writeFileSync(
 		join(workDir, 'consumer.mjs'),
 		`import { rasputinServerHooks } from '@rasputin-ai/sveltekit';
-import { rasputinClientHooks } from '@rasputin-ai/sveltekit/client';
 import { rasputin } from '@rasputin-ai/sveltekit/vite';
 import { node } from '@rasputin-ai/sveltekit/runtime/node';
 
 if (typeof rasputinServerHooks !== 'function') throw new Error('missing server hooks');
-if (typeof rasputinClientHooks !== 'function') throw new Error('missing client hooks');
 if (typeof rasputin !== 'function') throw new Error('missing vite plugin');
 if (typeof node !== 'function') throw new Error('missing node runtime');
 `,
@@ -99,7 +94,7 @@ if (typeof node !== 'function') throw new Error('missing node runtime');
 			2,
 		),
 	);
-	await $`npm install --no-package-lock ${core.tarball} ${node.tarball} ${browser.tarball} ${sveltekit.tarball} @sveltejs/kit@2.49.4 @sveltejs/vite-plugin-svelte@5 svelte@5.55.2 vite@6.3.5 typescript@5.8.3 @types/node@22.13.10`.cwd(
+	await $`npm install --no-package-lock ${core.tarball} ${node.tarball} ${sveltekit.tarball} @sveltejs/kit@2.49.4 @sveltejs/vite-plugin-svelte@5 svelte@5.55.2 vite@6.3.5 typescript@5.8.3 @types/node@22.13.10`.cwd(
 		workDir,
 	);
 
@@ -113,7 +108,7 @@ if (typeof node !== 'function') throw new Error('missing node runtime');
 if (typeof rasputin !== 'function') throw new Error('missing vite plugin');
 `,
 	);
-	await $`npm install --no-package-lock ${core.tarball} ${node.tarball} ${browser.tarball} ${sveltekit.tarball}`.cwd(
+	await $`npm install --no-package-lock ${core.tarball} ${node.tarball} ${sveltekit.tarball}`.cwd(
 		jsOnlyDir,
 	);
 }, 240_000);
@@ -136,7 +131,7 @@ describe('packed @rasputin-ai/sveltekit', () => {
 		expect(JSON.stringify(installed)).not.toContain('workspace:');
 		expect(installed.devDependencies?.['@rasputin-ai/instrumentation']).toBeUndefined();
 		expect(installed.devDependencies?.['@rasputin-ai/recorder']).toBeUndefined();
-		expect(installed.dependencies?.['@rasputin-ai/browser']).toBeTruthy();
+		expect(installed.dependencies?.['@rasputin-ai/browser']).toBeUndefined();
 		expect(installed.dependencies?.['@rasputin-ai/core']).toBeTruthy();
 		expect(installed.dependencies?.['@rasputin-ai/node']).toBeTruthy();
 		expect(installed.peerDependencies?.['@sveltejs/kit']).toBeTruthy();
@@ -146,8 +141,6 @@ describe('packed @rasputin-ai/sveltekit', () => {
 		for (const file of [
 			'dist/index.js',
 			'dist/index.d.ts',
-			'dist/client/hooks.js',
-			'dist/client/hooks.d.ts',
 			'dist/vite/index.js',
 			'dist/vite/index.d.ts',
 			'dist/runtime/node.js',
@@ -155,6 +148,8 @@ describe('packed @rasputin-ai/sveltekit', () => {
 		]) {
 			expect(packedSveltekit).toContain(file);
 		}
+		expect(packedSveltekit).not.toContain('dist/client/hooks.js');
+		expect(packedSveltekit).not.toContain('dist/client/hooks.d.ts');
 	});
 
 	test('imports every public entry without workspace aliases', async () => {

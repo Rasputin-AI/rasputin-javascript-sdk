@@ -7,17 +7,16 @@ import { sha256Hex } from '../generic/sha256-hex';
 import type { InstrumentationManifestContent } from '../instrumentation-manifest/instrumentation-manifest-types';
 import { canonicalJson } from './canonical-json';
 
-type HashedSource = InstrumentationManifestContent['functions'][number]['source'];
+type HashedSource = InstrumentationManifestContent['sources'][number];
 
 const hashCache = new WeakMap<object, string>();
 
-const INSTRUMENTATION_MANIFEST_UPLOAD_FINGERPRINT_VERSION = 1;
+const INSTRUMENTATION_MANIFEST_UPLOAD_FINGERPRINT_VERSION = 2;
 
 export const instrumentationManifestUploadFingerprintFields = {
 	schema_version: true,
 	sourceRoots: true,
-	functions: true,
-	callSites: true,
+	sources: true,
 } satisfies Record<keyof Omit<InstrumentationManifestContent, 'verification'>, true>;
 
 const hashableSource = (source: HashedSource) => {
@@ -29,23 +28,19 @@ const compareCanonical = (left: unknown, right: unknown): number => {
 	return canonicalJson(left).localeCompare(canonicalJson(right));
 };
 
+const sourceSortKey = (source: HashedSource): string =>
+	`${source.packageName ?? ''}\0${source.packageRelativePath}`;
+
 export const fingerprintInstrumentationManifestUpload = (
 	manifest: InstrumentationManifestContent,
 ): string => {
 	const cached = hashCache.get(manifest);
 	if (cached) return cached;
 
-	const functions = manifest.functions
-		.map((fn) => ({ ...fn, source: hashableSource(fn.source) }))
-		.sort((left, right) => {
-			if (left.functionId !== right.functionId) {
-				return left.functionId < right.functionId ? -1 : 1;
-			}
-			return compareCanonical(left, right);
-		});
-
-	const callSites = [...manifest.callSites].sort((left, right) => {
-		if (left.id !== right.id) return left.id < right.id ? -1 : 1;
+	const sources = manifest.sources.map(hashableSource).sort((left, right) => {
+		const leftKey = sourceSortKey(left);
+		const rightKey = sourceSortKey(right);
+		if (leftKey !== rightKey) return leftKey < rightKey ? -1 : 1;
 		return compareCanonical(left, right);
 	});
 
@@ -54,8 +49,7 @@ export const fingerprintInstrumentationManifestUpload = (
 			v: INSTRUMENTATION_MANIFEST_UPLOAD_FINGERPRINT_VERSION,
 			schema_version: manifest.schema_version,
 			sourceRoots: manifest.sourceRoots ?? null,
-			functions,
-			callSites,
+			sources,
 		}),
 	);
 

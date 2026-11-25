@@ -13,7 +13,6 @@ import {
 } from '@rasputin-ai/recorder';
 import ts from 'typescript';
 import {
-	collectCallSite,
 	collectFunctionParams,
 	collectParamDestructure,
 	mappedLocation,
@@ -542,11 +541,6 @@ export const transformSource = (
 			rememberIdentity(node, collected);
 			ts.forEachChild(node, (child) => visit(child, collected, depth + 1));
 			return;
-		}
-
-		if (caller && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
-			const site = collectCallSite(node, caller, collectContext);
-			if (site) delta.callSites.push(site);
 		}
 
 		if (caller && ts.isVariableDeclaration(node)) {

@@ -2,7 +2,6 @@
 "@rasputin-ai/core": minor
 "@rasputin-ai/node": minor
 "@rasputin-ai/elysia": minor
-"@rasputin-ai/browser": minor
 "@rasputin-ai/sveltekit": minor
 ---
 

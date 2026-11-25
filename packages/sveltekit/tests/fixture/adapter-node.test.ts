@@ -51,11 +51,6 @@ const mock = createServer((req, res) => {
 			);
 			return;
 		}
-		if (path.includes('browserArtifacts')) {
-			res.writeHead(201, { 'content-type': 'application/json' });
-			res.end(JSON.stringify({ ok: true, duplicate: false }));
-			return;
-		}
 		res.writeHead(200, { 'content-type': 'application/json' });
 		res.end('{"ok":true}');
 	});
@@ -153,7 +148,6 @@ describe('adapter-node fixture', () => {
 		expect(clientHits).toEqual([]);
 		expect(existsSync(join(artifactsDir, 'artifacts.json'))).toBe(false);
 		expect(existsSync(join(artifactsDir, 'server', 'instrumentation-manifest.json'))).toBe(false);
-		const browserUploads = buildUploads.filter((item) => item.path.includes('browserArtifacts'));
 		const preflightUploads = buildUploads.filter((item) =>
 			item.path.includes('instrumentationManifest/preflight'),
 		);
@@ -162,35 +156,25 @@ describe('adapter-node fixture', () => {
 				item.path.includes('instrumentationManifest') &&
 				!item.path.includes('instrumentationManifest/preflight'),
 		);
-		expect(browserUploads).toHaveLength(1);
 		expect(preflightUploads).toHaveLength(1);
 		expect(manifestUploads).toHaveLength(1);
+		expect(buildUploads.some((item) => item.path.includes('browserArtifacts'))).toBe(false);
 		expect(buildUploads.some((item) => item.path.includes('/ingest'))).toBe(false);
 		expect(buildUploads.some((item) => item.path.includes('/deploy'))).toBe(false);
-		expect(JSON.stringify(browserUploads[0]?.body)).not.toContain(secretKey);
 		expect(JSON.stringify(manifestUploads[0]?.body)).not.toContain(secretKey);
-		expect(
-			JSON.stringify((browserUploads[0]?.body as { artifact?: unknown }).artifact),
-		).not.toContain('projectApiKey');
 		expect(forbiddenHits(serverFiles, [secretKey])).toEqual([]);
-		const clientArtifact = (browserUploads[0]?.body as { artifact?: { buildId?: string } })
-			.artifact;
-		expect(clientArtifact?.buildId).toMatch(/^b_/);
 		expect(
 			(manifestUploads[0]?.body as { manifest?: { schema_version?: number } }).manifest
 				?.schema_version,
-		).toBe(3);
-		const virtualIdentity = clientFiles.filter((file) =>
-			file.text.includes('__RASPUTIN_BUILD_ID__'),
-		);
-		expect(virtualIdentity.some((file) => file.text.includes('b_'))).toBe(true);
-		expect(forbiddenHits(virtualIdentity, forbidden)).toEqual([]);
+		).toBe(4);
+
+		expect(clientFiles.some((file) => file.path.endsWith('.map'))).toBe(false);
 
 		const clientText = clientFiles.map((file) => file.text).join('\n');
 		const serverText = serverFiles.map((file) => file.text).join('\n');
-		expect(clientText).toContain('rasputin.execution.runtime.v3');
-		expect(clientText).toContain('__RASPUTIN_BUILD_ID__');
-		expect(clientText).toContain('client-component-boom');
+		expect(clientText).not.toContain('rasputin.instrumented.v3');
+		expect(clientText).not.toContain('rasputin.execution.runtime.v3');
+		expect(clientText).not.toContain('__RASPUTIN_BUILD_ID__');
 		expect(clientText).not.toContain('@rasputin-ai/node');
 		expect(clientText).not.toContain('RASPUTIN_HANDLE_RUN_PREFIX');
 		expect(serverText).toContain('__rasputinPlans__');
@@ -212,10 +196,6 @@ describe('adapter-node fixture', () => {
 		const about = await get('/about');
 		expect(about.status).toBe(200);
 		expect(await about.text()).toContain('prerendered');
-
-		const clientErrorPage = await get('/client-error');
-		expect(clientErrorPage.status).toBe(200);
-		expect(await clientErrorPage.text()).toContain('explode');
 
 		const [left, right] = await Promise.all([get('/api/echo?id=left'), get('/api/echo?id=right')]);
 		expect(await left.json()).toEqual({ body: 'echo:left' });

@@ -9,11 +9,6 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
-		"./client": {
-			"types": "./dist/client/hooks.d.ts",
-			"import": "./dist/client/hooks.js",
-			"default": "./dist/client/hooks.js"
-		},
 		"./vite": {
 			"types": "./dist/vite/index.d.ts",
 			"import": "./dist/vite/index.js",
@@ -42,7 +37,6 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"@rasputin-ai/browser": "0.15.1",
 		"@rasputin-ai/core": "0.15.1",
 		"@rasputin-ai/node": "0.15.1",
 		"typescript": "5"
@@ -53,7 +47,6 @@
 		"vite": ">=5"
 	},
 	"devDependencies": {
-		"@rasputin-ai/browser": "workspace:*",
 		"@rasputin-ai/core": "workspace:*",
 		"@rasputin-ai/instrumentation": "workspace:*",
 		"@rasputin-ai/node": "workspace:*",

@@ -20,11 +20,7 @@ const external = [
 ];
 
 await $`bun ${join(scriptsDir, 'generate-sdk-meta.ts')} ${packageDir}`;
-if (
-	pkg.name === '@rasputin-ai/node' ||
-	pkg.name === '@rasputin-ai/browser' ||
-	pkg.name === '@rasputin-ai/sveltekit'
-) {
+if (pkg.name === '@rasputin-ai/node' || pkg.name === '@rasputin-ai/sveltekit') {
 	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'packages/core'));
 	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'packages/recorder'));
 	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(
@@ -33,7 +29,6 @@ if (
 }
 if (pkg.name === '@rasputin-ai/sveltekit') {
 	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'packages/node'));
-	await $`bun ${typescriptBin} -p tsconfig.build.json`.cwd(join(sdkRoot, 'packages/browser'));
 }
 rmSync(join(packageDir, 'dist'), { recursive: true, force: true });
 await $`bun ${typescriptBin} -p ${join(packageDir, 'tsconfig.build.json')}`;
@@ -80,39 +75,8 @@ const omitPrivateInstrumentationDeclarations = (distDir: string) => {
 	}
 };
 
-if (pkg.name === '@rasputin-ai/browser') {
+if (pkg.name === '@rasputin-ai/sveltekit') {
 	const runtimeEntry = entryPoints.index;
-	const viteEntry = entryPoints['vite/index'];
-	if (runtimeEntry) {
-		await esbuild.build({
-			entryPoints: { index: runtimeEntry },
-			outdir: join(packageDir, 'dist'),
-			bundle: true,
-			platform: 'browser',
-			format: 'esm',
-			target: 'es2022',
-			external: ['bun'],
-			alias: {
-				'@rasputin-ai/core': join(scriptsDir, 'browser-core-entry.ts'),
-			},
-			logLevel: 'silent',
-		});
-	}
-	if (viteEntry) {
-		await esbuild.build({
-			entryPoints: { 'vite/index': viteEntry },
-			outdir: join(packageDir, 'dist'),
-			bundle: true,
-			platform: 'node',
-			format: 'esm',
-			target: 'es2022',
-			external: [...external, 'bun', 'vite', 'typescript'],
-			logLevel: 'silent',
-		});
-	}
-} else if (pkg.name === '@rasputin-ai/sveltekit') {
-	const runtimeEntry = entryPoints.index;
-	const clientEntry = entryPoints['client/hooks'];
 	const viteEntry = entryPoints['vite/index'];
 	const nodeEntry = entryPoints['runtime/node'];
 	if (runtimeEntry) {
@@ -124,18 +88,6 @@ if (pkg.name === '@rasputin-ai/browser') {
 			format: 'esm',
 			target: 'es2022',
 			external: [...external, 'bun', '@sveltejs/kit', 'svelte', '$app/environment'],
-			logLevel: 'silent',
-		});
-	}
-	if (clientEntry) {
-		await esbuild.build({
-			entryPoints: { 'client/hooks': clientEntry },
-			outdir: join(packageDir, 'dist'),
-			bundle: true,
-			platform: 'browser',
-			format: 'esm',
-			target: 'es2022',
-			external: [...external, 'bun', '@sveltejs/kit', 'svelte'],
 			logLevel: 'silent',
 		});
 	}

@@ -1,8 +1,6 @@
 /**
- * Walks the TypeScript AST while a module is being transformed and records the static facts
- * Rasputin needs for replay: instrumented functions, call sites, and parameter destructuring
- * bindings. transform-source calls these collectors and passes the delta to the manifest
- * registry so the server can map runtime locations back to Git.
+ * Walks the TypeScript AST while a module is being transformed and records instrumented
+ * functions, browser call sites, and parameter destructuring bindings.
  */
 import type { InstrumentationArgIdentifier, InstrumentationParamBinding } from '@rasputin-ai/core';
 import ts from 'typescript';

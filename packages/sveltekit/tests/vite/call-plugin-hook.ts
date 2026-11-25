@@ -9,13 +9,10 @@ const hookFunction = (hook: unknown): UnknownHook | undefined => {
 	return undefined;
 };
 
-export const callPluginHook = <Args extends unknown[], Result>(
-	hook: unknown,
-	...args: Args
-): Result => {
+export const callPluginHook = (hook: unknown, ...args: unknown[]): unknown => {
 	const fn = hookFunction(hook);
 	if (!fn) throw new Error('missing plugin hook');
-	return fn(...args) as Result;
+	return fn(...args);
 };
 
 export const applyPluginHook = (hook: unknown, thisArg: object, args: unknown[]): unknown => {

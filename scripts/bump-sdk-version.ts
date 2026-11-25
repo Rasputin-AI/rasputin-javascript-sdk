@@ -47,7 +47,6 @@ const syncPackage = (name: SdkPackageName, version: string) => {
 	if (name === 'sveltekit') {
 		pkg.dependencies = {
 			...pkg.dependencies,
-			'@rasputin-ai/browser': version,
 			'@rasputin-ai/core': version,
 			'@rasputin-ai/node': version,
 		};

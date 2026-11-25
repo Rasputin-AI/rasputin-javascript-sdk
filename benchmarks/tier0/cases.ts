@@ -353,39 +353,31 @@ const syntheticFunction = (index: number) => ({
 	],
 });
 
-const syntheticCallSite = (index: number, functions: number) => ({
-	id: `cs_${index.toString(36).padStart(24, 'y')}`,
-	callerFunctionId: `rf_${(index % functions).toString(36).padStart(24, 'x')}`,
-	calleeName: `helper${index % 50}`,
-	calleeText: `helpers.helper${index % 50}`,
-	source: {
-		packageName: '@acme/api',
-		packageRelativePath: `src/modules/m${index % 400}/handler-${index % 37}.ts`,
-		line: index % 900,
-		column: 8,
-	},
-	line: index % 900,
-	column: 8,
-	endLine: index % 900,
-	endColumn: 40,
-	resultBinding: index % 3 === 0 ? `value${index}` : null,
-	argIdentifiers: [
-		{ index: 0, kind: 'identifier', name: 'input' },
-		{ index: 1, kind: 'identifier', name: 'ctx' },
-	],
-});
+const syntheticSource = (index: number) => {
+	const source = syntheticFunction(index).source;
+	return {
+		packageName: source.packageName,
+		packageRelativePath: source.packageRelativePath,
+	};
+};
 
-const syntheticManifest = (functions: number, extra: { functions?: unknown[] } = {}) => ({
-	schema_version: 3,
-	functions: [
-		...Array.from({ length: functions }, (_, index) => syntheticFunction(index)),
-		...(extra.functions ?? []),
-	],
-	callSites: Array.from({ length: functions * 5 }, (_, index) =>
-		syntheticCallSite(index, functions),
-	),
-	destructures: [],
-});
+const syntheticManifest = (
+	functions: number,
+	extra: { sources?: Array<{ packageName?: string; packageRelativePath: string }> } = {},
+) => {
+	const sources = new Map<string, { packageName?: string; packageRelativePath: string }>();
+	for (let index = 0; index < functions; index++) {
+		const source = syntheticSource(index);
+		sources.set(`${source.packageName ?? ''}\0${source.packageRelativePath}`, source);
+	}
+	for (const source of extra.sources ?? []) {
+		sources.set(`${source.packageName ?? ''}\0${source.packageRelativePath}`, source);
+	}
+	return {
+		schema_version: 4,
+		sources: [...sources.values()],
+	};
+};
 
 const arrayProperty = (value: unknown, name: string): unknown[] => {
 	const candidate = property(value, name);
@@ -414,24 +406,17 @@ const errorSnapshotCase = (
 		const module = evaluateModule(transformed.code);
 		const realFunctions = arrayProperty(transformed.delta, 'functions');
 		if (options.mode === 'prebuilt') {
-			const manifestFunctions = realFunctions.map((fn) => {
+			const extraSources = realFunctions.flatMap((fn) => {
 				const plan = property(fn, 'plan');
 				if (!Array.isArray(plan)) throw new CaseUnavailable('delta function has no encoded plan');
-				return {
-					functionId: property(fn, 'functionId'),
-					source: {
-						packageName: plan[2],
-						packageRelativePath: plan[3],
-						line: plan[4],
-						column: plan[5],
+				const packageRelativePath = plan[3];
+				if (typeof packageRelativePath !== 'string' || !packageRelativePath) return [];
+				return [
+					{
+						...(typeof plan[2] === 'string' && plan[2] ? { packageName: plan[2] } : {}),
+						packageRelativePath,
 					},
-					name: property(fn, 'name'),
-					startLine: property(fn, 'startLine'),
-					startColumn: property(fn, 'startColumn'),
-					endLine: property(fn, 'endLine'),
-					endColumn: property(fn, 'endColumn'),
-					params: property(fn, 'params'),
-				};
+				];
 			});
 			exported(
 				sdk,
@@ -439,7 +424,7 @@ const errorSnapshotCase = (
 				'recordPrebuiltInstrumentationManifest',
 			)(
 				syntheticManifest(options.manifestFunctions, {
-					functions: manifestFunctions,
+					sources: extraSources,
 				}),
 			);
 		} else {
