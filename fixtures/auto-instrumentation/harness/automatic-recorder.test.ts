@@ -58,11 +58,7 @@ type ManifestUpload = {
 	release?: string;
 	manifest?: {
 		schema_version?: number;
-		functions?: Array<{
-			functionId?: string;
-			name?: string;
-			source?: { packageName?: string; packageRelativePath?: string };
-		}>;
+		sources?: Array<{ packageName?: string; packageRelativePath?: string }>;
 	};
 };
 
@@ -154,6 +150,16 @@ const packPackage = async (packageDirectory: string) => {
 	const [result] = JSON.parse(stdout) as NpmPackResult[];
 	if (!result?.filename) throw new Error(`npm pack returned no tarball for ${packageDirectory}`);
 	return join(packDirectory, result.filename);
+};
+
+const compileAutoInstrumentationFixtures = async () => {
+	const tsc = join(sdkRoot, 'node_modules/typescript/bin/tsc');
+	const fixturesRoot = join(sdkRoot, 'fixtures');
+	await runCommand(['bun', tsc, '-p', 'auto-instrumentation/tsconfig.build.json'], fixturesRoot);
+	await runCommand(
+		['bun', tsc, '-p', 'auto-instrumentation/standard/tsconfig.build.json'],
+		fixturesRoot,
+	);
 };
 
 const preparePublishedFixtureWorkspace = async () => {
@@ -268,6 +274,7 @@ const prepareLinkedFixtureWorkspace = async () => {
 };
 
 beforeAll(async () => {
+	await compileAutoInstrumentationFixtures();
 	await preparePublishedFixtureWorkspace();
 	await prepareLinkedFixtureWorkspace();
 	server = Bun.serve({
@@ -467,15 +474,9 @@ const assertGeneric = (capture: Capture) => {
 };
 
 const assertGenericManifest = (capture: Capture) => {
-	const functions = capture.manifests.flatMap((upload) => upload.manifest?.functions ?? []);
-	expect(functions.length).toBeGreaterThan(0);
-	for (const name of ['checkout', 'loadUser', 'calculateTotal']) {
-		expect(
-			functions.some(
-				(fn) => fn.name === name && fn.source?.packageRelativePath === 'src/generic.ts',
-			),
-		).toBeTrue();
-	}
+	const sources = capture.manifests.flatMap((upload) => upload.manifest?.sources ?? []);
+	expect(sources.length).toBeGreaterThan(0);
+	expect(sources.some((source) => source.packageRelativePath === 'src/generic.ts')).toBeTrue();
 };
 
 const assertElysia = (capture: Capture) => {
