@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { gunzipSync } from 'node:zlib';
 import { node } from '../src/runtime/node';
 import type { ServerRuntime } from '../src/shared/server-runtime';
 
@@ -7,13 +8,34 @@ const LOCAL_API = 'http://127.0.0.1:1';
 type TestFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 type Captured = { url: string; body: unknown };
 
+const parseBody = (raw: RequestInit['body']) => {
+	if (raw === undefined || raw === null) return null;
+	if (typeof raw === 'string') return JSON.parse(raw);
+	if (raw instanceof Uint8Array) {
+		const encoded = Buffer.from(raw);
+		const json =
+			encoded[0] === 0x1f && encoded[1] === 0x8b
+				? gunzipSync(encoded).toString('utf8')
+				: encoded.toString('utf8');
+		return JSON.parse(json);
+	}
+	return { binary: true };
+};
+
 const recordingFetch = (): { fetch: TestFetch; received: Captured[] } => {
 	const received: Captured[] = [];
 	const fetch: TestFetch = async (input, init) => {
 		received.push({
 			url: String(input),
-			body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+			body: parseBody(init?.body),
 		});
+		if (String(input).endsWith('/sync')) {
+			return Response.json({
+				server_time: new Date().toISOString(),
+				activations: [],
+				sessions: [],
+			});
+		}
 		return Response.json({ ok: true });
 	};
 	return { fetch, received };
@@ -224,5 +246,44 @@ describe('node server runtime', () => {
 		expect(rasputinProcessListenerCount()).toBeGreaterThan(before);
 		await runtime.close();
 		expect(rasputinProcessListenerCount()).toBe(before);
+	});
+
+	test('omitted recorder options report adaptive mode', async () => {
+		const { fetch, received } = recordingFetch();
+		const runtime = start(true, fetch);
+		await runtime.flush(5_000);
+		const sync = received.find((item) => item.url.endsWith('/sync'));
+		expect(sync?.body).toMatchObject({
+			instance: { sdk_name: '@rasputin-ai/sveltekit', reported_mode: 'adaptive' },
+		});
+	});
+
+	test('alwaysCaptureValues true reports full mode', async () => {
+		const { fetch, received } = recordingFetch();
+		const runtime = node(
+			{
+				...validOptions,
+				executionRecorder: {
+					alwaysCaptureValues: true,
+					dynamicFullCaptureDurationMs: 60_000,
+				},
+			},
+			{
+				fetch,
+				announceDeploy: false,
+				installTransportSignalHandlers: false,
+				installGlobalHandlers: false,
+			},
+		);
+		runtime.start({ capture: true });
+		runtimes.push(runtime);
+		await runtime.flush(5_000);
+		const sync = received.find((item) => item.url.endsWith('/sync'));
+		expect(sync?.body).toMatchObject({
+			instance: {
+				reported_mode: 'full',
+				reported_settings: { fullCaptureDurationMs: 60_000 },
+			},
+		});
 	});
 });

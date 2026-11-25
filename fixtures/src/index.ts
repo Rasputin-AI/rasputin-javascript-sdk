@@ -10,6 +10,7 @@ const client = RasputinInit({
 	repoRoot: process.env.FIXTURE_REPO_ROOT,
 	moduleUrl: import.meta.url,
 	enabled: true,
+	executionRecorder: { alwaysCaptureValues: true },
 });
 
 const loadFixtureValue = client.execution.trace(

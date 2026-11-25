@@ -30,7 +30,11 @@ const api = new Function(`${transformed.code}; return { child, boom, parent, onc
 	parent: () => number[];
 	once: () => number;
 };
-const execution = createExecutionRecorder({ enabled: true, maxCapturedCallsPerFunction: 3 });
+const execution = createExecutionRecorder({
+	enabled: true,
+	alwaysCaptureValues: true,
+	maxCapturedCallsPerFunction: 3,
+});
 const uninstall = installAutomaticExecutionRuntime(execution);
 const originalStart = ExecutionJournal.prototype.startCall;
 let parentError: unknown;

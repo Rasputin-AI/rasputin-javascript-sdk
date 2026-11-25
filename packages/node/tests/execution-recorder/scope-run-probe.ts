@@ -1,7 +1,7 @@
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
 
 const scenario = process.argv[2] ?? '';
-const execution = createExecutionRecorder({ enabled: true });
+const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 const scope = execution.createScope({ kind: 'custom' });
 
 if (scenario === 'forget') {

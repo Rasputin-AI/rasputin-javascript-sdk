@@ -181,7 +181,7 @@ export const reportedRecorderSettings = (options: ExecutionRecorderOptions | und
 	maxActiveMemoryBytes: options?.maxActiveMemoryBytes,
 	maxExecutionHoldMs: options?.maxExecutionHoldMs,
 	maxRetainedErrorRecordings: options?.maxRetainedErrorRecordings,
-	fullCaptureDurationMs: options?.adaptive?.fullCaptureDurationMs,
+	fullCaptureDurationMs: options?.dynamicFullCaptureDurationMs,
 	recorder_enabled: options?.enabled !== false,
 	excludeSources: serializeSourceExclusions(options?.excludeSources),
 	redactKeys: options?.redactKeys,

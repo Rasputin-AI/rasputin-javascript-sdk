@@ -58,7 +58,7 @@ const spawnProbe = async (runtime: 'bun' | 'node', scenario: string) => {
 
 describe('scope.run Promise semantics', () => {
 	test('returns the same already-fulfilled Promise', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		const original = Promise.resolve(123);
 		expect(scope.run(() => original)).toBe(original);
@@ -67,7 +67,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('returns the same pending Promise', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		let resolvePending!: (value: number) => void;
 		const original = new Promise<number>((resolvePromise) => {
@@ -80,7 +80,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('returns the same rejected Promise without attaching observers', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		const error = new Error('rejected');
 		const original = Promise.reject(error);
@@ -90,7 +90,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('returns the async callback Promise identity', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		const callback = async () => 9;
 		const first = callback();
@@ -101,7 +101,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('Promise.race winner matches a plain callback', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		const other = Promise.resolve('other');
 		const scoped = scope.run(async () => 'scoped');
@@ -112,7 +112,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('then / queueMicrotask ordering matches a plain callback', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scopedOrder: string[] = [];
 		const plainOrder: string[] = [];
 		const scope = execution.createScope({ kind: 'custom' });
@@ -130,7 +130,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('does not invoke Promise subclass species', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		let species = 0;
 		class Tracked extends Promise<number> {
@@ -148,7 +148,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('returns tag-spoofed thenables unchanged', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		const fake = {
 			[Symbol.toStringTag]: 'Promise',
@@ -162,7 +162,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('does not read a throwing then getter', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		const lazy = {
 			// biome-ignore lint/suspicious/noThenProperty: throwing then getter probe
@@ -175,7 +175,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('callback executes exactly once', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		let calls = 0;
 		expect(
@@ -189,7 +189,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('preserves error identity', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom' });
 		const error = new Error('identity');
 		try {
@@ -205,7 +205,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('async context remains correct across await', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom', name: 'parent' });
 		const seen: string[] = [];
 		await scope.run(async () => {
@@ -218,7 +218,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('caller-owned await / observeError / finish keeps the error snapshot', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'job', name: 'owned' });
 		const error = new Error('owned');
 		try {
@@ -235,7 +235,7 @@ describe('scope.run Promise semantics', () => {
 	});
 
 	test('trace() does not attach .then to a returned Promise', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const original = Promise.resolve(3);
 		const traced = execution.trace('src/trace.ts:sync', (value: Promise<number>) => value);
 		const scope = execution.createScope({ kind: 'custom' });
@@ -266,7 +266,7 @@ function syncReturns(value) {
 			syncReturns: (value: Promise<number>) => Promise<number>;
 			TrackedPromise: typeof Promise & { constructed: number };
 		}>(source, 'promise-identity.js', '{ syncReturns, TrackedPromise }');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			loaded.TrackedPromise.constructed = 0;
@@ -294,7 +294,7 @@ function boom() {
 }
 `;
 		const boom = load<() => never>(source, 'promise-marker.js', 'boom');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const scope = execution.createScope({ kind: 'custom' });
 		let thrown: unknown;

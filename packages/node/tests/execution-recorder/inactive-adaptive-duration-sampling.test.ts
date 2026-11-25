@@ -24,7 +24,6 @@ import { expectCompleteCallTree } from './normalize-execution-state';
 
 const light = (): ExecutionRecorderOptions => ({
 	enabled: true,
-	adaptive: { enabled: true },
 });
 
 const sampling = (hooks: ExecutionRecorderHooks = {}): ExecutionRecorderHooks => ({
@@ -139,11 +138,9 @@ describe('inactive-adaptive duration sampling', () => {
 
 	test('invalid values skip sampling without throwing', () => {
 		for (const dynamicDurationSampling of [0, 1, 'true', { enabled: true }, Number.NaN, null]) {
-			const adaptive: { enabled: true } = { enabled: true };
-			Reflect.set(adaptive, 'dynamicDurationSampling', dynamicDurationSampling);
-			const { state } = captureThrown({ enabled: true, adaptive }, (runtime) =>
-				repeatedChild(runtime, 12)(),
-			);
+			const options: ExecutionRecorderOptions = { enabled: true };
+			Reflect.set(options, 'dynamicDurationSampling', dynamicDurationSampling);
+			const { state } = captureThrown(options, (runtime) => repeatedChild(runtime, 12)());
 			expect(state?.durationSampling).toBeUndefined();
 			expect(state?.captureProfile.timings).toBe('full');
 			expect(state?.version).toBe(4);
@@ -314,7 +311,7 @@ describe('inactive-adaptive duration sampling', () => {
 	test('a following matching execution enters full adaptive capture and times every call', () => {
 		const execution = sampledRecorder({
 			...sampled(),
-			adaptive: { enabled: true, fullCaptureDurationMs: 60_000 },
+			dynamicFullCaptureDurationMs: 60_000,
 		});
 		const boom = execution.trace('src/jobs.ts:boom@1:1', (id: string) => {
 			throw new Error(id);
@@ -420,7 +417,7 @@ describe('inactive-adaptive duration sampling', () => {
 	test('in-flight timing decisions stay put after a later full-capture execution exists', async () => {
 		const execution = sampledRecorder({
 			...sampled(),
-			adaptive: { enabled: true, fullCaptureDurationMs: 60_000 },
+			dynamicFullCaptureDurationMs: 60_000,
 		});
 		const child = execution.trace('src/async.ts:child@2:1', async (id: string) => {
 			await Promise.resolve();
@@ -571,7 +568,7 @@ describe('inactive-adaptive duration sampling', () => {
 
 	test('full capture records every duration while the sampler still runs', () => {
 		const { state } = captureThrown(
-			{ enabled: true },
+			{ enabled: true, alwaysCaptureValues: true },
 			(runtime) => repeatedChild(runtime, 12)(),
 			sampling(),
 		);
@@ -853,7 +850,7 @@ describe('duration-sample clock counts', () => {
 		const cold = countCallClocks(light(), sampling());
 		const warmupParents = Math.ceil(DYNAMIC_DURATION_SAMPLE_TAIL_AFTER / 32);
 		const warmed = countCallClocks(light(), sampling(), warmupParents);
-		const full = countCallClocks({ enabled: true });
+		const full = countCallClocks({ enabled: true, alwaysCaptureValues: true });
 		const session = countCallClocks(
 			light(),
 			sampling({

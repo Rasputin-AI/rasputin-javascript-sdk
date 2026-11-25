@@ -35,7 +35,7 @@ describe('runtime function params', () => {
 			destructures: [],
 		});
 
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const prepared = execution.prepareFunctionPlans([plan]);
 		expect(prepared[0]?.definition.params).toEqual([{ kind: 'identifier', name: 'id' }]);
 	});

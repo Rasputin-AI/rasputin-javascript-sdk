@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { gunzipSync } from 'node:zlib';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
 import type { SessionRecordingPayload } from '../../src/execution-recorder/execution-recorder-hooks';
+import type { ExecutionRecorderOptions } from '../../src/execution-recorder/execution-recorder-types';
 import { createExecutionRecordingCoordinator } from '../../src/execution-recorder/execution-recording-sync';
 
 type Captured = { url: string; body: unknown };
@@ -64,8 +65,7 @@ const hangUntilAborted = (signal: AbortSignal | null | undefined, onAbort: () =>
 
 const createCoordinator = (
 	fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
-	mode: 'full' | 'adaptive' = 'adaptive',
-	recorderOptions?: { maxDepth?: number; redactKeys?: string[]; excludeSources?: string[] },
+	recorderOptions?: ExecutionRecorderOptions,
 	nowMs?: () => number,
 ) => {
 	const coordinator = createExecutionRecordingCoordinator({
@@ -77,7 +77,6 @@ const createCoordinator = (
 		sdkName: '@rasputin-ai/node',
 		sdkVersion: '0.0.0',
 		release: 'abcdef0',
-		mode,
 		recorderOptions,
 		fetch: fetchImpl,
 		pollIntervalMs: 60_000,
@@ -118,7 +117,6 @@ describe('execution recording sync', () => {
 			sdkName: '@rasputin-ai/node',
 			sdkVersion: '0.0.0',
 			release: 'abcdef0123456789abcdef0123456789abcdef01',
-			mode: 'adaptive',
 			fetch: async (input, init) => {
 				if (String(input).endsWith('/recordings')) {
 					bodies.push(init?.body);
@@ -195,7 +193,7 @@ describe('execution recording sync', () => {
 			received.push({ url: String(input), body: parseBody(init) });
 			return Response.json({ activations: [], sessions: [] });
 		};
-		const coordinator = createCoordinator(fetchImpl, 'adaptive', {
+		const coordinator = createCoordinator(fetchImpl, {
 			maxDepth: 2,
 			redactKeys: ['email'],
 			excludeSources: ['src/logger/**'],
@@ -204,6 +202,7 @@ describe('execution recording sync', () => {
 		const sync = received.find((item) => item.url.endsWith('/sync'));
 		expect(sync?.body).toMatchObject({
 			instance: {
+				reported_mode: 'adaptive',
 				reported_settings: {
 					maxDepth: 2,
 					redactKeys: ['email'],
@@ -213,6 +212,62 @@ describe('execution recording sync', () => {
 			},
 		});
 		expect(sync?.body).not.toHaveProperty('types');
+	});
+
+	test('omitted capture options report adaptive mode', async () => {
+		const received: Captured[] = [];
+		const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+			received.push({ url: String(input), body: parseBody(init) });
+			return Response.json({ activations: [], sessions: [] });
+		};
+		await createCoordinator(fetchImpl).flush(1_000);
+		const sync = received.find((item) => item.url.endsWith('/sync'));
+		expect(sync?.body).toMatchObject({ instance: { reported_mode: 'adaptive' } });
+	});
+
+	test('alwaysCaptureValues false reports adaptive duration on the existing wire field', async () => {
+		const received: Captured[] = [];
+		const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+			received.push({ url: String(input), body: parseBody(init) });
+			return Response.json({ activations: [], sessions: [] });
+		};
+		await createCoordinator(fetchImpl, {
+			alwaysCaptureValues: false,
+			dynamicFullCaptureDurationMs: 60_000,
+		}).flush(1_000);
+		const sync = received.find((item) => item.url.endsWith('/sync'));
+		expect(sync?.body).toMatchObject({
+			instance: {
+				reported_mode: 'adaptive',
+				reported_settings: { fullCaptureDurationMs: 60_000 },
+			},
+		});
+	});
+
+	test('alwaysCaptureValues true reports full mode and does not notify activations', async () => {
+		const received: Captured[] = [];
+		const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+			received.push({ url: String(input), body: parseBody(init) });
+			if (String(input).endsWith('/activate')) return Response.json({ ok: true });
+			return Response.json({ activations: [], sessions: [] });
+		};
+		const coordinator = createCoordinator(fetchImpl, {
+			alwaysCaptureValues: true,
+			dynamicFullCaptureDurationMs: 60_000,
+		});
+		coordinator.activate(
+			{ kind: 'job', name: 'sync' },
+			{ activatedAtMs: Date.now(), expiresAtMs: Date.now() + 60_000 },
+		);
+		await coordinator.flush(1_000);
+		const sync = received.find((item) => item.url.endsWith('/sync'));
+		expect(sync?.body).toMatchObject({
+			instance: {
+				reported_mode: 'full',
+				reported_settings: { fullCaptureDurationMs: 60_000 },
+			},
+		});
+		expect(received.some((item) => item.url.endsWith('/activate'))).toBe(false);
 	});
 
 	test('session recordings post only to recordings and leave ingest unused', async () => {
@@ -348,7 +403,6 @@ describe('execution recording sync', () => {
 				sdkName: '@rasputin-ai/node',
 				sdkVersion: '0.0.0',
 				release: 'abcdef0',
-				mode: 'adaptive',
 				fetch: async () => {
 					syncs++;
 					return Response.json({ activations: [], sessions: [] });
@@ -508,7 +562,7 @@ describe('execution recording sync', () => {
 		await coordinator.flush(1_000);
 		const uploads: SessionRecordingPayload[] = [];
 		const runtime = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{
 				nowMs: () => Date.now(),
 				sessionCaptureSnapshot: coordinator.peekSessions,

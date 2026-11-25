@@ -20,7 +20,7 @@ const plans = [
 ] as const;
 
 const thrownState = (run: (execution: ReturnType<typeof createExecutionRecorder>) => void) => {
-	const execution = createExecutionRecorder({ enabled: true });
+	const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 	let thrown: unknown;
 	try {
 		runScoped(execution, { kind: 'custom', name: 'capture-profile' }, () => run(execution));

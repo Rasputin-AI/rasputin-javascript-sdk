@@ -74,6 +74,7 @@ async function parent() {
 		const parent = load<() => Promise<never>>(source, 'parentage-siblings.ts', 'parent');
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 8,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -115,6 +116,7 @@ async function parent() {
 		const parent = load<() => Promise<never>>(source, 'parentage-excluded.ts', 'parent');
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 8,
 			excludeSources: [/excludedAsync/],
 		});
@@ -155,6 +157,7 @@ async function parent() {
 		const parent = load<() => Promise<never>>(source, 'parentage-fanout.ts', 'parent');
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 8,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -231,6 +234,7 @@ async function parentFinally() {
 		}>(source, 'parentage-rejected-await.ts', '{ parentCatch, parentBareReject, parentFinally }');
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 8,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -274,6 +278,7 @@ async function walk(n) {
 		const walk = load<(n: number) => Promise<never>>(source, 'parentage-recursion.ts', 'walk');
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 8,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -319,6 +324,7 @@ async function parent() {
 		const parent = load<() => Promise<never>>(source, 'parentage-finally-await.ts', 'parent');
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 8,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -355,6 +361,7 @@ async function parent(read) {
 		);
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 8,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);

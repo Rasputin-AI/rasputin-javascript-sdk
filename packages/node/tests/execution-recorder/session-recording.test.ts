@@ -38,7 +38,7 @@ describe('manual session admission', () => {
 		const sessions = new Map<string, SessionCaptureView>([['job:sync', capture()]]);
 		let remaining = 1;
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => sessions,
@@ -64,7 +64,7 @@ describe('manual session admission', () => {
 		const sessions = new Map<string, SessionCaptureView>([['job:sync', capture()]]);
 		let remaining = 1;
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => sessions,
@@ -88,7 +88,7 @@ describe('manual session admission', () => {
 		let consumed = 0;
 		const sessions = new Map<string, SessionCaptureView>([['http:GET:/orders/:id', capture()]]);
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => sessions,
@@ -110,7 +110,7 @@ describe('manual session admission', () => {
 		const live = new Map<string, SessionCaptureView>();
 		let remaining = 1;
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => live,
@@ -131,7 +131,7 @@ describe('manual session admission', () => {
 		const lateLive = new Map<string, SessionCaptureView>([['http:GET:/orders/:id', capture()]]);
 		let lateRemaining = 1;
 		const late = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => lateLive,
@@ -153,7 +153,7 @@ describe('manual session admission', () => {
 		const uploads: SessionRecordingPayload[] = [];
 		const live = new Map<string, SessionCaptureView>();
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => live,
@@ -176,7 +176,7 @@ describe('manual session admission', () => {
 		]);
 		let remaining = 1;
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true }, maxStringLength: 500 },
+			{ enabled: true, maxStringLength: 500 },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => sessions,
@@ -217,7 +217,7 @@ describe('manual session admission', () => {
 		]);
 		let remaining = 1;
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true }, maxDepth: 3 },
+			{ enabled: true, maxDepth: 3 },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => sessions,
@@ -245,7 +245,7 @@ describe('manual session admission', () => {
 		]);
 		let remaining = 1;
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true }, maxCapturedCallsPerFunction: 3 },
+			{ enabled: true, maxCapturedCallsPerFunction: 3 },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => sessions,
@@ -282,7 +282,7 @@ describe('manual session admission', () => {
 		]);
 		let remaining = 1;
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{
 				nowMs: () => 1_000,
 				sessionCaptureSnapshot: () => sessions,

@@ -135,7 +135,7 @@ describe('unsupported constructor and sync generator coverage', () => {
 			filePath: fixture('unsupported-skip-runtime.ts'),
 		});
 		const run = new Function(`${transformed?.code}; return run;`)() as () => unknown;
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {

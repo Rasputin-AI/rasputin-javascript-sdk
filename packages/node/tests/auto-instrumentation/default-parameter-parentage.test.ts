@@ -61,7 +61,7 @@ const enters = (
 
 const captureThrow = (source: string, fileName: string, exports: string) => {
 	const run = load<() => never>(source, fileName, exports);
-	const execution = createExecutionRecorder({ enabled: true });
+	const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 	const uninstall = installAutomaticExecutionRuntime(execution);
 	let thrown: unknown;
 	try {
@@ -198,7 +198,7 @@ function run(){ return outer() }
 		const instrumented = load<() => never>(source, 'default-param-throw.ts', 'run');
 		expect(() => plain()).toThrow('default-throw');
 		expect(() => instrumented()).toThrow('default-throw');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {

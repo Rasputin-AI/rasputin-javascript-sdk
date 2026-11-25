@@ -63,7 +63,7 @@ describe('function metrics runtime', () => {
 	test('captured and suppressed async calls share one completion clock with metrics', async () => {
 		const collector = collectorFor();
 		const execution = createExecutionRecorder(
-			{ enabled: true, maxCapturedCallsPerFunction: 1 },
+			{ enabled: true, alwaysCaptureValues: true, maxCapturedCallsPerFunction: 1 },
 			{ functionMetrics: collector },
 		);
 		const plan = prepared(execution, resolve('src/billing/create-payment.ts'), 'getPaymentDetails');
@@ -110,7 +110,6 @@ describe('function metrics runtime', () => {
 			{
 				enabled: true,
 				maxCapturedCallsPerFunction: 100,
-				adaptive: { enabled: true },
 			},
 			{ functionMetrics: collector, durationSampler },
 		);
@@ -149,7 +148,10 @@ describe('function metrics runtime', () => {
 
 	test('a completion clock failure still releases the instrumented call', () => {
 		const collector = collectorFor();
-		const execution = createExecutionRecorder({ enabled: true }, { functionMetrics: collector });
+		const execution = createExecutionRecorder(
+			{ enabled: true, alwaysCaptureValues: true },
+			{ functionMetrics: collector },
+		);
 		const plan = prepared(execution, resolve('src/billing/create-payment.ts'), 'getPaymentDetails');
 		const scope = execution.createScope({ kind: 'job', name: 'billing' });
 		try {
@@ -184,6 +186,7 @@ describe('function metrics runtime', () => {
 		const execution = createExecutionRecorder(
 			{
 				enabled: true,
+				alwaysCaptureValues: true,
 				maxActiveMemoryBytes: 0,
 				maxCapturedCallsPerFunction: 1,
 				maxEventsPerExecution: 1,
@@ -256,7 +259,10 @@ describe('function metrics runtime', () => {
 
 	test('an execution type learned after entry does not rewrite the skipped call', () => {
 		const collector = collectorFor();
-		const execution = createExecutionRecorder({ enabled: true }, { functionMetrics: collector });
+		const execution = createExecutionRecorder(
+			{ enabled: true, alwaysCaptureValues: true },
+			{ functionMetrics: collector },
+		);
 		const plan = prepared(execution, resolve('src/billing/create-payment.ts'), 'getPaymentDetails');
 		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
 
@@ -276,7 +282,10 @@ describe('function metrics runtime', () => {
 
 	test('nested scopes keep the execution type captured at entry', () => {
 		const collector = collectorFor();
-		const execution = createExecutionRecorder({ enabled: true }, { functionMetrics: collector });
+		const execution = createExecutionRecorder(
+			{ enabled: true, alwaysCaptureValues: true },
+			{ functionMetrics: collector },
+		);
 		const plan = prepared(execution, resolve('src/billing/create-payment.ts'), 'getPaymentDetails');
 		const outer = execution.createScope({ kind: 'job', name: 'billing' });
 
@@ -299,7 +308,10 @@ describe('function metrics runtime', () => {
 
 	test('throws, thenables, recursion, and async handles settle once', async () => {
 		const collector = collectorFor();
-		const execution = createExecutionRecorder({ enabled: true }, { functionMetrics: collector });
+		const execution = createExecutionRecorder(
+			{ enabled: true, alwaysCaptureValues: true },
+			{ functionMetrics: collector },
+		);
 		const plan = prepared(execution, resolve('src/billing/create-payment.ts'), 'getPaymentDetails');
 		const scope = execution.createScope({ kind: 'job', name: 'billing' });
 
@@ -343,7 +355,7 @@ describe('function metrics runtime', () => {
 	test('an excluded function runs and is not counted', () => {
 		const collector = collectorFor();
 		const execution = createExecutionRecorder(
-			{ enabled: true, excludeSources: [/logger/] },
+			{ enabled: true, alwaysCaptureValues: true, excludeSources: [/logger/] },
 			{ functionMetrics: collector },
 		);
 		const plan = prepared(execution, resolve('src/excluded.ts'), 'logger');
@@ -372,7 +384,10 @@ describe('function metrics runtime', () => {
 		registerFunctionMetricDeclarations(transformed.declarations);
 
 		const collector = collectorFor();
-		const execution = createExecutionRecorder({ enabled: true }, { functionMetrics: collector });
+		const execution = createExecutionRecorder(
+			{ enabled: true, alwaysCaptureValues: true },
+			{ functionMetrics: collector },
+		);
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const loaded = new Function(
 			`${transformed.code}; return { getPaymentDetails, failPayment, loadPayment };`,
@@ -431,7 +446,10 @@ describe('function metrics runtime', () => {
 		expect(transformed.declarations).toBeUndefined();
 
 		const collector = collectorFor();
-		const execution = createExecutionRecorder({ enabled: true }, { functionMetrics: collector });
+		const execution = createExecutionRecorder(
+			{ enabled: true, alwaysCaptureValues: true },
+			{ functionMetrics: collector },
+		);
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const loaded = new Function(`${transformed.code}; return { getPaymentDetails };`)() as {
 			getPaymentDetails: () => number;
@@ -466,7 +484,10 @@ describe('function metrics runtime', () => {
 		if (!transformed?.declarations) throw new Error('missing declarations');
 		installFunctionMetricDeclarationSink();
 		const collector = collectorFor();
-		const execution = createExecutionRecorder({ enabled: true }, { functionMetrics: collector });
+		const execution = createExecutionRecorder(
+			{ enabled: true, alwaysCaptureValues: true },
+			{ functionMetrics: collector },
+		);
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const loaded: unknown = new Function(
 			`${withFunctionMetricDeclarationRegistration(transformed.code, transformed.declarations)}; return { getPaymentDetails };`,
@@ -486,7 +507,10 @@ describe('function metrics runtime', () => {
 
 	test('closing the runtime does not seal the collector', () => {
 		const collector = collectorFor();
-		const execution = createExecutionRecorder({ enabled: true }, { functionMetrics: collector });
+		const execution = createExecutionRecorder(
+			{ enabled: true, alwaysCaptureValues: true },
+			{ functionMetrics: collector },
+		);
 		const plan = prepared(execution, resolve('src/billing/create-payment.ts'), 'getPaymentDetails');
 		const scope = execution.createScope({ kind: 'job', name: 'billing' });
 		scope.run(() => execution.runPreparedFunction(plan, [], () => 1));

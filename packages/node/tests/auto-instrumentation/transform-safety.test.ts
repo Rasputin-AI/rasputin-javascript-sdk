@@ -225,7 +225,7 @@ function work() {
 			work: () => void;
 			getKeys: () => number;
 		};
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {

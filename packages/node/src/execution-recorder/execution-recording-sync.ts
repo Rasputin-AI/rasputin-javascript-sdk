@@ -7,6 +7,7 @@ import {
 	type SendBatchFailureKind,
 	type TransportFetch,
 } from '@rasputin-ai/core';
+import { resolveExecutionRecordingMode } from './adaptive-recording-options';
 import type { AdaptiveRecordingPolicy } from './adaptive-recording-policy';
 import { executionTypeKey } from './execution-identity';
 import type {
@@ -44,7 +45,6 @@ type ExecutionRecordingCoordinatorOptions = {
 	sdkVersion: string;
 	release: string;
 	recorderOptions?: ExecutionRecorderOptions;
-	mode: 'full' | 'adaptive';
 	fetch?: TransportFetch;
 	nowMs?: () => number;
 	pollIntervalMs?: number;
@@ -91,6 +91,7 @@ export const createExecutionRecordingCoordinator = (
 	options: ExecutionRecordingCoordinatorOptions,
 ): ExecutionRecordingCoordinator => {
 	const environment = options.environment;
+	const mode = resolveExecutionRecordingMode(options.recorderOptions);
 	const nowMs = () => options.nowMs?.() ?? Date.now();
 	const fetchFn = options.fetch ?? defaultIngestFetch();
 	const instanceId = crypto.randomUUID();
@@ -387,7 +388,7 @@ export const createExecutionRecordingCoordinator = (
 	};
 
 	const kickNotify = () => {
-		if (closed || closing || pending.size === 0 || options.mode !== 'adaptive') return;
+		if (closed || closing || pending.size === 0 || mode !== 'adaptive') return;
 		void drainNotifies(notifySignal());
 	};
 
@@ -469,7 +470,7 @@ export const createExecutionRecordingCoordinator = (
 						release: options.release,
 						pid: process.pid,
 						started_at: startedAt.toISOString(),
-						reported_mode: options.mode,
+						reported_mode: mode,
 						reported_settings: reportedRecorderSettings(options.recorderOptions),
 						capabilities,
 					},
@@ -610,7 +611,7 @@ export const createExecutionRecordingCoordinator = (
 	};
 
 	const activate = (metadata: ExecutionMetadata, window: AdaptiveActivationWindow) => {
-		if (closed || options.mode !== 'adaptive') return;
+		if (closed || mode !== 'adaptive') return;
 		const key = executionTypeKey(metadata);
 		if (!key) return;
 		const atMs = nowMs();

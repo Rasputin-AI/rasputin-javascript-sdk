@@ -68,7 +68,7 @@ describe('build-time compiled ESM instrumentation', () => {
 
 		const moduleUrl = pathToFileURL(join(distDir, 'orders.js')).href;
 		const loaded = (await import(moduleUrl)) as { fail: (id: string) => never };
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {

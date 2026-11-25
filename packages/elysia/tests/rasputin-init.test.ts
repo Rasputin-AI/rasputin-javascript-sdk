@@ -306,7 +306,7 @@ describe('RasputinInit (Elysia)', () => {
 				release: 'abcdef0',
 				apiUrl: LOCAL_API,
 				moduleUrl: import.meta.url,
-				executionRecorder: { enabled: true },
+				executionRecorder: { enabled: true, alwaysCaptureValues: true },
 			},
 			{
 				fetch,
@@ -365,7 +365,7 @@ describe('RasputinInit (Elysia)', () => {
 				release: 'abcdef0',
 				apiUrl: LOCAL_API,
 				moduleUrl: import.meta.url,
-				executionRecorder: { enabled: true },
+				executionRecorder: { enabled: true, alwaysCaptureValues: true },
 			},
 			{
 				fetch,

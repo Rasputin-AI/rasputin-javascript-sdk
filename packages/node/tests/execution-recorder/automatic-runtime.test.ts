@@ -36,7 +36,7 @@ describe('automatic execution runtime plans', () => {
 		const run = getAutomaticRuntimeRegistry().register(plans);
 		expect(run(0, [4, 5], () => 9)).toBe(9);
 
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -57,7 +57,7 @@ describe('automatic execution runtime plans', () => {
 	});
 
 	test('stops capturing after a runtime is unregistered and resumes for a later client', () => {
-		const first = createExecutionRecorder({ enabled: true });
+		const first = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstallFirst = installAutomaticExecutionRuntime(first);
 		const run = getAutomaticRuntimeRegistry().register(plans);
 
@@ -65,7 +65,7 @@ describe('automatic execution runtime plans', () => {
 		expect(run(0, [], () => 1)).toBe(1);
 		expect(first.getStats().measuredExecutions).toBe(0);
 
-		const second = createExecutionRecorder({ enabled: true });
+		const second = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstallSecond = installAutomaticExecutionRuntime(second);
 		let thrown: unknown;
 		try {
@@ -84,8 +84,8 @@ describe('automatic execution runtime plans', () => {
 	});
 
 	test('the most recently installed runtime receives captured calls', () => {
-		const first = createExecutionRecorder({ enabled: true });
-		const second = createExecutionRecorder({ enabled: true });
+		const first = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
+		const second = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstallFirst = installAutomaticExecutionRuntime(first);
 		const uninstallSecond = installAutomaticExecutionRuntime(second);
 		const run = getAutomaticRuntimeRegistry().register(plans);
@@ -108,8 +108,8 @@ describe('automatic execution runtime plans', () => {
 	});
 
 	test('closing the newest runtime restores the previous bound module dispatch', () => {
-		const first = createExecutionRecorder({ enabled: true });
-		const second = createExecutionRecorder({ enabled: true });
+		const first = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
+		const second = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstallFirst = installAutomaticExecutionRuntime(first);
 		const uninstallSecond = installAutomaticExecutionRuntime(second);
 		const run = getAutomaticRuntimeRegistry().register(plans);
@@ -133,7 +133,7 @@ describe('automatic execution runtime plans', () => {
 	});
 
 	test('closing every runtime makes generated wrappers call the original callback', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const run = getAutomaticRuntimeRegistry().register(plans);
 		uninstall();
@@ -149,7 +149,7 @@ describe('automatic execution runtime plans', () => {
 	});
 
 	test('prepares each module once per runtime bind and never calls runFunctionPlans', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		let prepareCalls = 0;
 		let encodedPlanCalls = 0;
 		let preparedCalls = 0;
@@ -185,8 +185,8 @@ describe('automatic execution runtime plans', () => {
 	});
 
 	test('rebinds prepared plans when the active runtime is replaced or uninstalled', () => {
-		const first = createExecutionRecorder({ enabled: true });
-		const second = createExecutionRecorder({ enabled: true });
+		const first = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
+		const second = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		let firstPrepares = 0;
 		let secondPrepares = 0;
 		const firstPrepare = first.prepareFunctionPlans.bind(first);
@@ -228,7 +228,7 @@ describe('automatic execution runtime plans', () => {
 	});
 
 	test('generated wrappers label captureProfile as automatic', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const run = getAutomaticRuntimeRegistry().register(plans);
 		let thrown: unknown;
@@ -282,7 +282,7 @@ describe('automatic execution runtime plans', () => {
 	});
 
 	test('selective omitValues still reaches the recorder through generated wrappers', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const run = getAutomaticRuntimeRegistry().register(plans);
 		let thrown: unknown;

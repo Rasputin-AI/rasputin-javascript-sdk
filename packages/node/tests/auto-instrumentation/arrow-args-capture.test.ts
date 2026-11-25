@@ -23,7 +23,7 @@ const transform = (source: string, fileName: string) => {
 };
 
 const recordThrow = (work: () => void) => {
-	const execution = createExecutionRecorder({ enabled: true });
+	const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 	const uninstall = installAutomaticExecutionRuntime(execution);
 	let thrown: unknown;
 	try {
@@ -90,7 +90,7 @@ const handler = async ({ session, res, contextId }) => {
 			res: { ok: boolean };
 			contextId: string;
 		}) => Promise<void>;
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {

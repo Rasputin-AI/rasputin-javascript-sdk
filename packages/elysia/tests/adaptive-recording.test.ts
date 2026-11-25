@@ -69,7 +69,7 @@ describe('Elysia adaptive recording', () => {
 				apiUrl: LOCAL_API,
 				moduleUrl: import.meta.url,
 				executionRecorder: {
-					adaptive: { enabled: true, fullCaptureDurationMs: 60_000 },
+					dynamicFullCaptureDurationMs: 60_000,
 				},
 			},
 			{

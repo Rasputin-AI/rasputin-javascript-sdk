@@ -24,19 +24,18 @@ export type ExecutionSourceExclusion = string | RegExp;
 export type ExecutionRecorderOptions = {
 	/** Turn runtime recording off. RasputinInit leaves this on unless you set `false`. */
 	enabled?: boolean;
-	adaptive?: {
-		/**
-		 * Record calls and timings without values until a qualifying error
-		 * activates full capture for matching executions. Default: false,
-		 * which captures arguments and returns from the start.
-		 */
-		enabled?: boolean;
-		/**
-		 * How long matching executions keep capturing values after the first
-		 * qualifying error. Default: 24 hours. Clamped to 1 second–7 days.
-		 */
-		fullCaptureDurationMs?: number;
-	};
+	/**
+	 * Record argument and return values for every execution. They are kept
+	 * only when that execution fails. Default false skips values until a
+	 * qualifying error activates capture for matching executions.
+	 */
+	alwaysCaptureValues?: boolean;
+	/**
+	 * How long matching executions keep capturing values after the first
+	 * qualifying error. Default: 1 hour. Clamped to 1 second–7 days.
+	 * Ignored when `alwaysCaptureValues` is true.
+	 */
+	dynamicFullCaptureDurationMs?: number;
 	/** How many call events one request or job may keep. Older events are dropped first. Default: 1500. */
 	maxEventsPerExecution?: number;
 	/**

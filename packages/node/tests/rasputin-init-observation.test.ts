@@ -36,7 +36,7 @@ describe('Node observation capture', () => {
 	});
 
 	const wired = (fetch: TestFetch) => {
-		const runtime = createExecutionRecorder({ enabled: true });
+		const runtime = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const client = createClient(
 			{
 				dsn: 'http://rdn_test@localhost/proj_test',

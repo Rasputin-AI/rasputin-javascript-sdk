@@ -117,7 +117,7 @@ function fail() {
 		const fail = new Function(
 			`${transform(source, 'matrix-finally-throw.js')}; return fail;`,
 		)() as () => never;
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -535,7 +535,7 @@ export function lateReturn(left: number, right: number) {
 		const plainThrown = invoke(() => plain('OUTER')('{'));
 		const instrumentedThrown = invoke(() => instrumented('OUTER')('{'));
 		expect(instrumentedThrown.kind).toBe(plainThrown.kind);
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {

@@ -129,15 +129,18 @@ describe('per-value capture', () => {
 	});
 
 	test('records special numbers, unicode, and undefined through the execution recorder', () => {
-		const { execution, state } = captureThrown({ enabled: true }, (execution) => {
-			const fail = execution.trace(
-				'src/values.ts:fail@1:1',
-				(_n: number, _s: string, _u: undefined, _z: number) => {
-					throw new Error('failed');
-				},
-			);
-			fail(Number.NaN, 'café😀', undefined, -0);
-		});
+		const { execution, state } = captureThrown(
+			{ enabled: true, alwaysCaptureValues: true },
+			(execution) => {
+				const fail = execution.trace(
+					'src/values.ts:fail@1:1',
+					(_n: number, _s: string, _u: undefined, _z: number) => {
+						throw new Error('failed');
+					},
+				);
+				fail(Number.NaN, 'café😀', undefined, -0);
+			},
+		);
 		expect(state?.events[0]).toMatchObject({
 			type: 'function_enter',
 			args: [
@@ -183,7 +186,7 @@ describe('per-value capture', () => {
 			throw new Error('leaf-conversion-failed');
 		};
 		try {
-			const execution = createExecutionRecorder({ enabled: true });
+			const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 			const scope = execution.createScope({ kind: 'job', name: 'throwing-leaf' });
 			const appError = new Error('application-error');
 			appError.stack = 'fixed-application-stack';
@@ -280,7 +283,7 @@ describe('memory-budget admission', () => {
 
 	test('omits args under recorder memory pressure without counting them as serialized values', () => {
 		const { execution, state } = captureThrown(
-			{ enabled: true, maxActiveMemoryBytes: 3_000 },
+			{ enabled: true, alwaysCaptureValues: true, maxActiveMemoryBytes: 3_000 },
 			(execution) => {
 				const fail = execution.trace('src/budget.ts:fail@1:1', (_value: string) => {
 					throw new Error('failed');
@@ -322,7 +325,7 @@ describe('memory-budget admission', () => {
 			}),
 		).toThrow('freeze-failed');
 
-		const { state } = captureThrown({ enabled: true }, (execution) => {
+		const { state } = captureThrown({ enabled: true, alwaysCaptureValues: true }, (execution) => {
 			const fail = execution.trace('src/isolate.ts:fail@1:1', () => {
 				throw new Error('app-error');
 			});

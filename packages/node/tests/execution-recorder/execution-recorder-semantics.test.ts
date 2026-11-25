@@ -18,7 +18,7 @@ const eventTypes = (state: CapturedState | undefined) => state?.events.map((even
 
 describe('execution recorder semantics', () => {
 	test('nested synchronous calls keep exact ids, parents, args, and returns', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const inner = execution.trace('src/sync.ts:inner@2:1', (value: number) => value + 1);
 		const outer = execution.trace('src/sync.ts:outer@1:1', (value: number) => {
 			inner(value);
@@ -63,7 +63,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('nested asynchronous calls across await keep parentage and values', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const inner = execution.trace('src/async.ts:inner@2:1', async (value: number) => {
 			await Promise.resolve();
 			return value + 1;
@@ -107,7 +107,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('concurrent asynchronous branches stay isolated', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const work = execution.trace('src/conc.ts:work@1:1', async (id: string) => {
 			await Promise.resolve();
 			throw new Error(`failed-${id}`);
@@ -130,7 +130,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('successful captured calls record enter, exit, arguments, and return values', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const add = execution.trace('src/ok.ts:add@1:1', (left: number, right: number) => left + right);
 		let thrown: unknown;
 		try {
@@ -161,7 +161,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('captured throws and rejected promises record thrown values', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const failSync = execution.trace('src/throw.ts:failSync@1:1', () => {
 			throw new Error('sync-fail');
 		});
@@ -197,7 +197,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('repeated-call suppression records exact counts and timestamps', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const child = execution.trace('src/rep.ts:child@2:1', (id: number) => id);
 		const handle = execution.trace('src/rep.ts:handle@1:1', () => {
 			for (let id = 1; id <= 8; id++) child(id);
@@ -225,7 +225,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('a suppressed call that subsequently throws is fully captured', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const child = execution.trace('src/later.ts:child@2:1', (id: number) => {
 			if (id === 5) throw new Error('late');
 			return id;
@@ -262,7 +262,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('the same function under different parents keeps separate groups when parents alternate', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const child = execution.trace('src/alt.ts:child@3:1', async (id: number) => {
 			await Promise.resolve();
 			return id;
@@ -308,6 +308,7 @@ describe('execution recorder semantics', () => {
 	test('source exclusions omit the excluded function and its subtree', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			excludeSources: ['packages/logger/**'],
 		});
 		const nested = execution.trace('packages/logger/format.ts:format@1:1', () => 'hidden');
@@ -336,7 +337,11 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('event-buffer capacity evicts complete pairs and reports dropped counts', () => {
-		const execution = createExecutionRecorder({ enabled: true, maxEventsPerExecution: 6 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxEventsPerExecution: 6,
+		});
 		const leaf = execution.trace('src/cap.ts:leaf@2:1', (id: number) => id);
 		const fail = execution.trace('src/cap.ts:fail@3:1', () => {
 			throw new Error('late');
@@ -364,6 +369,7 @@ describe('execution recorder semantics', () => {
 	test('memory-pressure degradation marks the snapshot partial', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxActiveMemoryBytes: 3_000,
 		});
 		const fail = execution.trace('src/mem.ts:fail@1:1', (payload: string) => {
@@ -389,6 +395,7 @@ describe('execution recorder semantics', () => {
 	test('sequential captures of a mutated object keep independent snapshots', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 2,
 		});
 		const inspect = execution.trace(
@@ -416,7 +423,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('getters are never invoked while capturing arguments', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const inspect = execution.trace('src/get.ts:inspect@1:1', (value: object) => value);
 		const input: { visible?: string } = {};
 		Object.defineProperty(input, 'visible', {
@@ -443,7 +450,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('circular objects are marked without walking forever', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const inspect = execution.trace('src/circ.ts:inspect@1:1', (value: object) => value);
 		const circular: { self?: unknown } = {};
 		circular.self = circular;
@@ -464,7 +471,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('getErrorState can be called multiple times and after execution completes', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const fail = execution.trace('src/multi.ts:fail@1:1', () => {
 			throw new Error('failed');
 		});
@@ -489,7 +496,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('handled errors stay attached while the execution continues', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const boom = execution.trace('src/handled.ts:boom@2:1', () => {
 			throw new Error('handled');
 		});
@@ -538,6 +545,7 @@ describe('execution recorder semantics', () => {
 	test('every truncation reason appears in captured values', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxDepth: 2,
 			maxArrayElements: 2,
 			maxObjectKeys: 2,
@@ -596,7 +604,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('getErrorState returns a fresh events array that cannot mutate later snapshots', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const fail = execution.trace('src/mutate.ts:fail@1:1', () => {
 			throw new Error('failed');
 		});
@@ -617,7 +625,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('a Promise returned from a traced function is not observed after the run finishes', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		let rejectLater!: (error: Error) => void;
 		const pending = execution.trace('src/late-async.ts:pending@1:1', () => {
 			return new Promise<never>((_, reject) => {
@@ -641,7 +649,11 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('a suppressed Promise that rejects after a successful run is not observed', async () => {
-		const execution = createExecutionRecorder({ enabled: true, maxCapturedCallsPerFunction: 1 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxCapturedCallsPerFunction: 1,
+		});
 		let rejectLater!: (error: Error) => void;
 		const work = execution.trace('src/late-suppressed.ts:work@1:1', (mode: string) => {
 			if (mode === 'later') {
@@ -670,6 +682,7 @@ describe('execution recorder semantics', () => {
 	test('excluded-only executions do not acquire a journal', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			excludeSources: ['src/excluded.ts'],
 		});
 		const hidden = execution.trace('src/excluded.ts:hidden@1:1', () => 'hidden');
@@ -691,6 +704,7 @@ describe('execution recorder semantics', () => {
 	test('non-finite maxEventsPerExecution does not prevent the application callback', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxEventsPerExecution: Number.POSITIVE_INFINITY,
 		});
 		const fail = execution.trace('src/infinite.ts:fail@1:1', () => {
@@ -710,7 +724,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('successful executions discard state from getErrorState', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const work = execution.trace('src/ok.ts:work@1:1', () => 'done');
 		runScoped(execution, { kind: 'job', name: 'success' }, work);
 		expect(errorState(execution, new Error('unrelated'))).toBeUndefined();
@@ -719,7 +733,7 @@ describe('execution recorder semantics', () => {
 	});
 
 	test('journal pooling and async isolation stay correct across many executions', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const work = execution.trace('src/pool.ts:work@1:1', async (id: number) => {
 			await Promise.resolve();
 			if (id % 7 === 0) throw new Error(`failed-${id}`);

@@ -51,7 +51,7 @@ const client = RasputinInit({
 	logSuccess: false,
 	installGlobalHandlers: false,
 	installTransportSignalHandlers: false,
-	executionRecorder: { enabled: true },
+	executionRecorder: { enabled: true, alwaysCaptureValues: true },
 });
 const scope = client.execution.createScope({ kind: 'job', name: 'billing' });
 if (scope.run(() => getPaymentDetails()) !== 3) throw new Error('unexpected result');

@@ -1,6 +1,6 @@
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
 
-const execution = createExecutionRecorder({ enabled: true });
+const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 
 const objectMethod = {
 	value: 1,

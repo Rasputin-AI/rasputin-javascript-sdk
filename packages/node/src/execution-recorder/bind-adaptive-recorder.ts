@@ -7,6 +7,7 @@ import {
 import type { ExecutionMetricsCollector } from '../execution-metrics/execution-metrics-collector';
 import type { FunctionMetricsCollector } from '../function-metrics/function-metrics-collector';
 import type { DurationSampler } from '../runtime-timing/dynamic-duration-sampling';
+import { resolveExecutionRecordingMode } from './adaptive-recording-options';
 import type { AdaptiveRecordingPolicy } from './adaptive-recording-policy';
 import { createExecutionRecorder } from './execution-recorder';
 import type { ExecutionRecorderHooks } from './execution-recorder-hooks';
@@ -30,7 +31,7 @@ export const bindAdaptiveRecorder = (input: {
 	durationSampler?: DurationSampler;
 }): { runtime: ExecutionRuntime; policy?: AdaptiveRecordingPolicy } => {
 	const options = input.executionRecorder;
-	const adaptiveEnabled = options?.adaptive?.enabled === true;
+	const adaptiveEnabled = resolveExecutionRecordingMode(options) === 'adaptive';
 
 	const activation = resolveClientActivation({
 		enabled: input.enabled,
@@ -53,7 +54,6 @@ export const bindAdaptiveRecorder = (input: {
 					sdkVersion: input.sdkVersion,
 					release: activation.release,
 					recorderOptions: options,
-					mode: adaptiveEnabled ? 'adaptive' : 'full',
 					fetch: input.fetch,
 				})
 			: undefined;

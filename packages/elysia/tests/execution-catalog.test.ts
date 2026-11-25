@@ -100,11 +100,33 @@ describe('Elysia execution recording sync', () => {
 		await client.flush(5_000);
 		const sync = received.find((item) => item.url.endsWith('/sync'));
 		expect(sync?.body).toMatchObject({
-			instance: { sdk_name: '@rasputin-ai/elysia', release: 'abcdef0' },
+			instance: {
+				sdk_name: '@rasputin-ai/elysia',
+				release: 'abcdef0',
+				reported_mode: 'adaptive',
+			},
 		});
 		expect(sync?.body).not.toHaveProperty('types');
 		expect(executionKeysOf(received)).toContain('http:GET:/orders/:id');
 		expect(received.some((item) => item.url.endsWith('/ingest'))).toBe(false);
+	});
+
+	test('alwaysCaptureValues true reports full mode on sync', async () => {
+		const { fetch, received } = recordingFetch();
+		const { client, plugin } = init(fetch, {
+			alwaysCaptureValues: true,
+			dynamicFullCaptureDurationMs: 60_000,
+		});
+		const app = new Elysia().use(plugin).get('/orders/:id', () => ({ ok: true }));
+		expect((await app.handle(new Request('http://localhost/orders/1'))).status).toBe(200);
+		await client.flush(5_000);
+		const sync = received.find((item) => item.url.endsWith('/sync'));
+		expect(sync?.body).toMatchObject({
+			instance: {
+				reported_mode: 'full',
+				reported_settings: { fullCaptureDurationMs: 60_000 },
+			},
+		});
 	});
 
 	test('sessions: false does not POST /sync and still exports execution metrics', async () => {

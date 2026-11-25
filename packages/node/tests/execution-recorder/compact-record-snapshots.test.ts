@@ -17,7 +17,10 @@ import { runScoped } from '../run-scoped';
 
 const captureThrown = (
 	run: (execution: ReturnType<typeof createExecutionRecorder>) => void,
-	options: Parameters<typeof createExecutionRecorder>[0] = { enabled: true },
+	options: Parameters<typeof createExecutionRecorder>[0] = {
+		enabled: true,
+		alwaysCaptureValues: true,
+	},
 ) => {
 	const execution = createExecutionRecorder(options);
 	let thrown: unknown;
@@ -248,7 +251,7 @@ describe('compact record snapshots', () => {
 		});
 		expect(execution.getStats().serializedValues).toBe(4);
 
-		const clean = createExecutionRecorder({ enabled: true });
+		const clean = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		runScoped(clean, { kind: 'job', name: 'discard' }, () => {
 			clean.trace('src/compact.ts:ok@1:1', (value: number) => value)(1);
 		});

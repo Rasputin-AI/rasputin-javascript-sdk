@@ -32,7 +32,7 @@ const transformed = transformSource(source, {
 if (!transformed) throw new Error('transform returned undefined');
 const plain = new Function(`${source}; return fireAndForget;`)() as () => string;
 const instrumented = new Function(`${transformed.code}; return fireAndForget;`)() as () => string;
-const execution = createExecutionRecorder({ enabled: true });
+const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 const uninstall = installAutomaticExecutionRuntime(execution);
 const plainCount = await count(() => plain());
 const instrumentedCount = await count(() =>

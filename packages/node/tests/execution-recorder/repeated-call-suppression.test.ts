@@ -32,7 +32,7 @@ const expectCompleteCallTree = (events: CapturedState['events']) => {
 
 describe('repeated-call suppression', () => {
 	test('records exact suppressed counts, timestamps, duration, and event order', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const child = execution.trace('src/items.ts:child@2:1', (id: number) => id);
 		const handle = execution.trace('src/items.ts:handle@1:1', () => {
 			for (let id = 1; id <= 8; id++) child(id);
@@ -103,7 +103,7 @@ describe('repeated-call suppression', () => {
 	});
 
 	test('keeps separate aggregates for the same function under different parents', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const child = execution.trace('src/tree.ts:child@3:1', (id: number) => id);
 		const parentA = execution.trace('src/tree.ts:parentA@1:1', () => {
 			for (let id = 1; id <= 5; id++) child(id);
@@ -150,7 +150,7 @@ describe('repeated-call suppression', () => {
 	});
 
 	test('aggregates async repeated calls without observing later Promise settlement', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const child = execution.trace('src/async.ts:child@2:1', async (id: number) => {
 			await Promise.resolve();
 			if (id === 6) throw new Error(`failed-${id}`);
@@ -187,6 +187,7 @@ describe('repeated-call suppression', () => {
 	test('reinserts a suppression summary after its placeholder is evicted', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxEventsPerExecution: 9,
 			maxCapturedCallsPerFunction: 3,
 		});
@@ -230,6 +231,7 @@ describe('repeated-call suppression', () => {
 	test('drops additional summaries once the bounded event buffer is full', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxEventsPerExecution: 8,
 			maxCapturedCallsPerFunction: 3,
 		});
@@ -255,7 +257,7 @@ describe('repeated-call suppression', () => {
 	});
 
 	test('captures a suppressed invocation that later throws with arguments and parent', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const child = execution.trace('src/throw.ts:child@2:1', (id: number) => {
 			if (id === 5) throw new Error(`failed-${id}`);
 			return id;
@@ -299,7 +301,7 @@ describe('repeated-call suppression', () => {
 	});
 
 	test('alternating parent IDs and nested parents remain separate suppression groups', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const child = execution.trace('src/parents.ts:child@4:1', (id: number) => id);
 		const nested = execution.trace('src/parents.ts:nested@3:1', () => {
 			for (let id = 1; id <= 5; id++) child(id);

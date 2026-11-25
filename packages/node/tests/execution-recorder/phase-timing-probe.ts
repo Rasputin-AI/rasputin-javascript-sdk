@@ -3,7 +3,7 @@ import { errorState } from '../error-state';
 import { runScoped } from '../run-scoped';
 
 // The parent sets the diagnostic flag before this process imports the recorder.
-const nested = createExecutionRecorder({ enabled: true });
+const nested = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 const getUser = nested.trace('src/users.ts:getUser', async (id: string) => {
 	await Promise.resolve();
 	return { id, currency: 'EUR' };
@@ -20,7 +20,7 @@ try {
 }
 const state = errorState(nested, thrown);
 
-const execution = createExecutionRecorder({ enabled: true });
+const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 const traced = execution.trace('src/stats.ts:work', async (delayMs: number) => {
 	if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
 	if (delayMs < 0) throw new Error('failed');
@@ -41,7 +41,7 @@ await Promise.all([
 ]);
 const afterConcurrent = execution.getStats();
 
-const outside = createExecutionRecorder({ enabled: true });
+const outside = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 const outsideResult = outside.runFunction('src/math.ts:add', [1, 2], () => 3);
 process.stdout.write(
 	JSON.stringify({

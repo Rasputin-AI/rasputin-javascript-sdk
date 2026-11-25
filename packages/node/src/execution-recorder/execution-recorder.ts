@@ -34,7 +34,10 @@ import {
 } from '../function-metrics/settle-function-metrics';
 import { planCallDuration } from '../runtime-timing/call-duration';
 import { planExecutionDuration } from '../runtime-timing/execution-duration';
-import { sanitizeFullCaptureDurationMs } from './adaptive-recording-options';
+import {
+	resolveExecutionRecordingMode,
+	sanitizeFullCaptureDurationMs,
+} from './adaptive-recording-options';
 import {
 	bindingForObservation,
 	inertErrorObservation,
@@ -370,10 +373,8 @@ export const createExecutionRecorder = (
 		);
 	};
 	warnIfMissingAsyncContextFrame();
-	const adaptiveEnabled = options.adaptive?.enabled === true;
-	const fullCaptureDurationMs = sanitizeFullCaptureDurationMs(
-		options.adaptive?.fullCaptureDurationMs,
-	);
+	const adaptiveEnabled = resolveExecutionRecordingMode(options) === 'adaptive';
+	const fullCaptureDurationMs = sanitizeFullCaptureDurationMs(options.dynamicFullCaptureDurationMs);
 	const trackCallers = durationSampler !== undefined;
 	const readCallClock = (): bigint => process.hrtime.bigint();
 	const tryCallClock = (): bigint | undefined => {

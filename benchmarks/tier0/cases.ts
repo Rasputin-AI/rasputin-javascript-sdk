@@ -252,7 +252,7 @@ const runScoped = (execution: unknown, metadata: unknown, callback: () => unknow
 const createRecorder = (sdk: SdkModules, options: Record<string, unknown> = {}): Recorder => {
 	const create = exported(sdk, 'executionRecorder', 'createExecutionRecorder');
 	const install = exported(sdk, 'automaticRuntime', 'installAutomaticExecutionRuntime');
-	const execution = create({ enabled: true, ...options });
+	const execution = create({ enabled: true, alwaysCaptureValues: true, ...options });
 	const uninstall = install(execution);
 	return {
 		execution,

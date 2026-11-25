@@ -3,6 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { buildNodeProbe } from '../../../../scripts/build-node-probe';
+import {
+	DEFAULT_FULL_CAPTURE_DURATION_MS,
+	sanitizeFullCaptureDurationMs,
+} from '../../src/execution-recorder/adaptive-recording-options';
 import { createExecutionRecorder } from '../../src/execution-recorder/execution-recorder';
 import type { AdaptivePolicySnapshot } from '../../src/execution-recorder/execution-recorder-hooks';
 import { errorState } from '../error-state';
@@ -17,8 +21,19 @@ const enterArgs = (state: ReturnType<typeof errorState>, name: string) => {
 };
 
 describe('adaptive execution recording', () => {
-	test('full mode still captures arguments and returns', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+	test('duration sanitization keeps the one-hour default and 1s–7d bounds', () => {
+		expect(sanitizeFullCaptureDurationMs(undefined)).toBe(DEFAULT_FULL_CAPTURE_DURATION_MS);
+		expect(sanitizeFullCaptureDurationMs(Number.NaN)).toBe(DEFAULT_FULL_CAPTURE_DURATION_MS);
+		expect(sanitizeFullCaptureDurationMs(500)).toBe(1_000);
+		expect(sanitizeFullCaptureDurationMs(8 * 24 * 60 * 60 * 1000)).toBe(7 * 24 * 60 * 60 * 1000);
+	});
+
+	test('alwaysCaptureValues true captures arguments and returns from the start', () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			dynamicFullCaptureDurationMs: 1_000,
+		});
 		const boom = execution.trace('src/jobs.ts:boom', (id: string) => {
 			if (id) throw new Error('full-boom');
 			return id;
@@ -32,10 +47,12 @@ describe('adaptive execution recording', () => {
 		const enter = enterArgs(errorState(execution, thrown), 'boom');
 		expect(enter?.args).toEqual(['usr_1']);
 		expect(enter?.argsOmitted).toBeUndefined();
+		expect(execution.getStats().adaptiveActivations).toBe(0);
+		expect(execution.getStats().adaptiveLightExecutions).toBe(0);
 	});
 
 	test('enabled false stays a no-op', () => {
-		const execution = createExecutionRecorder({ enabled: false, adaptive: { enabled: true } });
+		const execution = createExecutionRecorder({ enabled: false });
 		const boom = execution.trace('src/jobs.ts:boom', () => {
 			throw new Error('off');
 		});
@@ -44,7 +61,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('adaptive without a coordinator records calls and timings without values', () => {
-		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
+		const execution = createExecutionRecorder({ enabled: true });
 		const inner = execution.trace('src/jobs.ts:inner', (payload: { n: number }) => payload.n + 1);
 		const outer = execution.trace('src/jobs.ts:outer', (payload: { n: number }) => {
 			inner(payload);
@@ -78,10 +95,34 @@ describe('adaptive execution recording', () => {
 		expect(execution.getStats().adaptiveLightExecutions).toBe(1);
 	});
 
+	test('alwaysCaptureValues false records without values until a later matching execution', () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: false,
+			dynamicFullCaptureDurationMs: 60_000,
+		});
+		const boom = execution.trace('src/jobs.ts:boom', (id: string) => {
+			throw new Error(`boom:${id}`);
+		});
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => boom('first'));
+		} catch {
+			// First failure stays light.
+		}
+		let thrown: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => boom('second'));
+		} catch (error) {
+			thrown = error;
+		}
+		expect(enterArgs(errorState(execution, thrown), 'boom')?.args).toEqual(['second']);
+		expect(execution.getStats().adaptiveActivations).toBe(1);
+	});
+
 	test('a qualifying error activates later matching executions in this process', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
-			adaptive: { enabled: true, fullCaptureDurationMs: 60_000 },
+			dynamicFullCaptureDurationMs: 60_000,
 		});
 		const boom = execution.trace('src/jobs.ts:boom', (id: string) => {
 			throw new Error(`boom:${id}`);
@@ -104,7 +145,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('in-flight executions keep the policy frozen at createScope', () => {
-		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
+		const execution = createExecutionRecorder({ enabled: true });
 		const first = execution.createScope({ kind: 'job', name: 'sync' });
 		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
 			throw new Error(id);
@@ -131,7 +172,7 @@ describe('adaptive execution recording', () => {
 	test('an activation after createScope cannot flip an execution before its first call', () => {
 		const live = new Map<string, number>();
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{ policySnapshot: () => live, nowMs: () => 1_000 },
 		);
 		const scope = execution.createScope({ kind: 'job', name: 'sync' });
@@ -152,7 +193,7 @@ describe('adaptive execution recording', () => {
 	test('late route merge can select full only from the start-time snapshot', () => {
 		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{ policySnapshot: () => live, nowMs: () => 1_000 },
 		);
 		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
@@ -175,7 +216,7 @@ describe('adaptive execution recording', () => {
 		let now = 1_000;
 		const live = new Map<string, number>([['http:GET:/orders/:id', 1_500]]);
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{ policySnapshot: () => live, nowMs: () => now },
 		);
 		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
@@ -197,7 +238,7 @@ describe('adaptive execution recording', () => {
 	test('a call before the route is known still applies the start-time snapshot on merge', () => {
 		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{ policySnapshot: () => live, nowMs: () => 1_000 },
 		);
 		const mw = execution.trace('src/http.ts:mw', () => 'ok');
@@ -222,7 +263,7 @@ describe('adaptive execution recording', () => {
 	test('mixed omitted and captured values are labeled selective', () => {
 		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true } },
+			{ enabled: true },
 			{ policySnapshot: () => live, nowMs: () => 1_000 },
 		);
 		const mw = execution.trace('src/http.ts:mw', () => 'ok');
@@ -247,7 +288,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('caught instrumented throws do not activate', () => {
-		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
+		const execution = createExecutionRecorder({ enabled: true });
 		const inner = execution.trace('src/jobs.ts:inner', () => {
 			throw new Error('handled');
 		});
@@ -274,7 +315,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('HTTP 4xx does not activate', () => {
-		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
+		const execution = createExecutionRecorder({ enabled: true });
 		const scope = execution.createScope({
 			kind: 'http',
 			request: { method: 'POST', route: '/login' },
@@ -287,7 +328,7 @@ describe('adaptive execution recording', () => {
 	});
 
 	test('incomplete HTTP identity does not activate a method-only key', () => {
-		const execution = createExecutionRecorder({ enabled: true, adaptive: { enabled: true } });
+		const execution = createExecutionRecorder({ enabled: true });
 		const fail = execution.trace('src/http.ts:fail', () => {
 			throw new Error('no-route');
 		});
@@ -302,7 +343,7 @@ describe('adaptive execution recording', () => {
 	test('runFailed finish activates without observeError', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
-			adaptive: { enabled: true, fullCaptureDurationMs: 60_000 },
+			dynamicFullCaptureDurationMs: 60_000,
 		});
 		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
 			throw new Error(id);
@@ -329,7 +370,7 @@ describe('adaptive execution recording', () => {
 		const snapshot: AdaptivePolicySnapshot = new Map();
 		const live = snapshot as Map<string, number>;
 		const execution = createExecutionRecorder(
-			{ enabled: true, adaptive: { enabled: true, fullCaptureDurationMs: 1_000 } },
+			{ enabled: true, dynamicFullCaptureDurationMs: 1_000 },
 			{
 				nowMs: () => now,
 				policySnapshot: () => live,
@@ -362,6 +403,145 @@ describe('adaptive execution recording', () => {
 			after = error;
 		}
 		expect(enterArgs(errorState(execution, after), 'fail')?.argsOmitted).toBe(true);
+	});
+
+	test('an error during an active window does not extend it', () => {
+		let now = 1_000;
+		const live = new Map<string, number>();
+		const execution = createExecutionRecorder(
+			{ enabled: true, dynamicFullCaptureDurationMs: 1_000 },
+			{
+				nowMs: () => now,
+				policySnapshot: () => live,
+				onQualifyingFailure: (_metadata, window) => {
+					live.set('job:sync', window.expiresAtMs);
+				},
+			},
+		);
+		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('one'));
+		} catch {
+			// activate until 2_000
+		}
+		now = 1_500;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('two'));
+		} catch {
+			// still inside the original window
+		}
+		expect(execution.getStats().adaptiveActivations).toBe(1);
+		expect(live.get('job:sync')).toBe(2_000);
+		now = 2_001;
+		let after: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('three'));
+		} catch (error) {
+			after = error;
+		}
+		expect(enterArgs(errorState(execution, after), 'fail')?.argsOmitted).toBe(true);
+	});
+
+	test('activation is scoped to the matching execution type', () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			dynamicFullCaptureDurationMs: 60_000,
+		});
+		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('one'));
+		} catch {
+			// activate sync only
+		}
+		let other: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'other' }, () => fail('two'));
+		} catch (error) {
+			other = error;
+		}
+		expect(enterArgs(errorState(execution, other), 'fail')?.argsOmitted).toBe(true);
+		let matching: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('three'));
+		} catch (error) {
+			matching = error;
+		}
+		expect(enterArgs(errorState(execution, matching), 'fail')?.args).toEqual(['three']);
+	});
+
+	test('omitted duration uses a one-hour window', () => {
+		let now = 1_000;
+		const live = new Map<string, number>();
+		const execution = createExecutionRecorder(
+			{ enabled: true },
+			{
+				nowMs: () => now,
+				policySnapshot: () => live,
+				onQualifyingFailure: (_metadata, window) => {
+					live.set('job:sync', window.expiresAtMs);
+				},
+			},
+		);
+		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('one'));
+		} catch {
+			// activate
+		}
+		expect(live.get('job:sync')).toBe(1_000 + DEFAULT_FULL_CAPTURE_DURATION_MS);
+		now = 1_000 + DEFAULT_FULL_CAPTURE_DURATION_MS - 1;
+		let during: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('two'));
+		} catch (error) {
+			during = error;
+		}
+		expect(enterArgs(errorState(execution, during), 'fail')?.args).toEqual(['two']);
+		now = 1_000 + DEFAULT_FULL_CAPTURE_DURATION_MS;
+		let after: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('three'));
+		} catch (error) {
+			after = error;
+		}
+		expect(enterArgs(errorState(execution, after), 'fail')?.argsOmitted).toBe(true);
+	});
+
+	test('alwaysCaptureValues true ignores duration and does not activate', () => {
+		let now = 1_000;
+		const execution = createExecutionRecorder(
+			{
+				enabled: true,
+				alwaysCaptureValues: true,
+				dynamicFullCaptureDurationMs: 1_000,
+			},
+			{ nowMs: () => now },
+		);
+		const fail = execution.trace('src/jobs.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		let first: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('one'));
+		} catch (error) {
+			first = error;
+		}
+		expect(enterArgs(errorState(execution, first), 'fail')?.args).toEqual(['one']);
+		expect(execution.getStats().adaptiveActivations).toBe(0);
+		now = 10_000;
+		let later: unknown;
+		try {
+			runScoped(execution, { kind: 'job', name: 'sync' }, () => fail('two'));
+		} catch (error) {
+			later = error;
+		}
+		expect(enterArgs(errorState(execution, later), 'fail')?.args).toEqual(['two']);
 	});
 });
 

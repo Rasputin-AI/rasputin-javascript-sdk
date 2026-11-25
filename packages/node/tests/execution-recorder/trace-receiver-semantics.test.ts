@@ -52,7 +52,7 @@ const expected = {
 
 describe('execution.trace() receiver semantics', () => {
 	test('preserves method, call, apply, bind, and strict receivers', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const object = {
 			value: 1,
 			get() {
@@ -102,7 +102,7 @@ describe('execution.trace() receiver semantics', () => {
 	});
 
 	test('rejects construction instead of approximating new.target', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		function User(this: { name: string }, name: string) {
 			this.name = name;
 		}

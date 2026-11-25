@@ -78,7 +78,7 @@ describe('audit regressions', () => {
 	});
 
 	test('does not activate thenables from traced functions', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		let thenCalled = 0;
 		const thenable = {
 			// biome-ignore lint/suspicious/noThenProperty: hostile thenable probe
@@ -98,7 +98,7 @@ describe('audit regressions', () => {
 	});
 
 	test('does not let a throwing function name prevent the application callback', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const exploding = () => {};
 		Object.defineProperty(exploding, 'name', {
 			get() {
@@ -119,6 +119,7 @@ describe('audit regressions', () => {
 	test('captures suppressed throwing-call arguments at throw time', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 1,
 		});
 		const child = execution.trace('src/burst.ts:child', (value: { x: number }) => {
@@ -161,7 +162,7 @@ async function pending(late) {
 		const filePath = resolve('packages/node/tests/execution-recorder/fixtures/late.ts');
 		const transformed = transformSource(source, { filePath });
 		if (!transformed) throw new Error('transform failed');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const pending = new Function(`${transformed.code}; return pending;`)() as (
 			late: Promise<string>,
@@ -185,7 +186,7 @@ async function pending(late) {
 	});
 
 	test('keeps error snapshot bytes accounted after the execution finishes', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const error = new Error('retain-me');
 		const fail = execution.trace('src/err.ts:fail', () => {
 			throw error;
@@ -227,7 +228,7 @@ function work(obj) {
 		const transformed = transformSource(source, { filePath });
 		if (!transformed) throw new Error('transform failed');
 		recordInstrumentationManifestDelta(filePath, transformed.delta);
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const work = new Function(`${transformed.code}; return work;`)() as (obj: {
 			password: string;
@@ -244,7 +245,7 @@ function work(obj) {
 	});
 
 	test('journal startCall failures still run the application callback', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const original = ExecutionJournal.prototype.startCall;
 		ExecutionJournal.prototype.startCall = () => {
 			throw new Error('journal-start');
@@ -329,6 +330,7 @@ function work(obj) {
 	test('does not charge discarded snapshots for suppressed successful calls', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 1,
 		});
 		const child = execution.trace('src/repeat.ts:child', (value: { x: number }) => value.x);
@@ -362,7 +364,11 @@ function work(obj, key, map) {
 		const transformed = transformSource(source, { filePath });
 		if (!transformed) throw new Error('transform failed');
 		recordInstrumentationManifestDelta(filePath, transformed.delta);
-		const execution = createExecutionRecorder({ enabled: true, redactKeys: ['privateField'] });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			redactKeys: ['privateField'],
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const work = new Function(`${transformed.code}; return work;`)() as (
 			obj: Record<string, string>,
@@ -398,7 +404,7 @@ function work(obj, key, map) {
 	});
 
 	test('journal notePlan failures still run the application callback', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const original = ExecutionJournal.prototype.notePlan;
 		ExecutionJournal.prototype.notePlan = () => {
 			throw new Error('journal-note');
@@ -467,7 +473,7 @@ function work(obj, objectKey, map, mapKey) {
 		const transformed = transformSource(source, { filePath });
 		if (!transformed) throw new Error('transform failed');
 		recordInstrumentationManifestDelta(filePath, transformed.delta);
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const work = new Function(`${transformed.code}; return work;`)() as (
 			obj: Record<string, string>,

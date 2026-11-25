@@ -6,6 +6,7 @@ describe('observation lifecycle', () => {
 	test('a caught instrumented throw does not retain a successful execution', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxRetainedErrorRecordings: 32,
 		});
 		const boom = execution.trace('src/caught.ts:boom', () => {
@@ -34,6 +35,7 @@ describe('observation lifecycle', () => {
 	test('thousands of caught throws do not exhaust the retained-error budget', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxRetainedErrorRecordings: 32,
 		});
 		const boom = execution.trace('src/caught.ts:many', (index: number) => {
@@ -69,7 +71,7 @@ describe('observation lifecycle', () => {
 	});
 
 	test('late observation after a successful discard is exception-only and never B', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const work = execution.trace('src/late.ts:work', (token: string) => token);
 		const scopeA = execution.createScope({ kind: 'http', name: 'A' });
 		scopeA.run(() => work('A'));
@@ -87,7 +89,7 @@ describe('observation lifecycle', () => {
 	});
 
 	test('an uncaught instrumented throw still retains throw-time evidence', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const boom = execution.trace('src/uncaught.ts:boom', (token: string) => {
 			throw new Error(token);
 		});
@@ -104,7 +106,7 @@ describe('observation lifecycle', () => {
 	});
 
 	test('caught instrumented throws keep thrown identity, returns, and callback counts', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const inner = new Error('inner');
 		const boom = execution.trace('src/identity.ts:boom', () => {
 			throw inner;
@@ -136,7 +138,7 @@ describe('observation lifecycle', () => {
 	test('held successful scopes keep no journal or retained-error slots', () => {
 		const counts = [10, 100, 1_000, 10_000] as const;
 		for (const count of counts) {
-			const execution = createExecutionRecorder({ enabled: true });
+			const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 			const work = execution.trace('src/hold.ts:work', (token: string) => token);
 			const scopes = Array.from({ length: count }, (_, index) => {
 				const scope = execution.createScope({

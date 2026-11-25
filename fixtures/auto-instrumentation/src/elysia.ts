@@ -18,6 +18,7 @@ const { client, plugin } = RasputinInit({
 	repoRoot: process.env.FIXTURE_REPO_ROOT,
 	moduleUrl: import.meta.url,
 	enabled: true,
+	executionRecorder: { alwaysCaptureValues: true },
 });
 
 const app = new Elysia().use(plugin).get('/wallets/:id', ({ params }) => failWallet(params.id));

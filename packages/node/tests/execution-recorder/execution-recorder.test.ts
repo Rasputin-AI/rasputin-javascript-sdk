@@ -36,7 +36,7 @@ const expectCompleteCallTree = (
 
 describe('execution recorder', () => {
 	test('captures nested async calls on the error that escaped the execution', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const getUser = execution.trace('src/users.ts:getUser', async (id: string) => {
 			await Promise.resolve();
 			return { id, currency: 'EUR' };
@@ -69,7 +69,7 @@ describe('execution recorder', () => {
 	});
 
 	test('keeps concurrent executions isolated', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const fail = execution.trace('src/jobs.ts:fail', async (id: string) => {
 			await new Promise((resolve) => setTimeout(resolve, id === 'slow' ? 10 : 1));
 			throw new Error(`failed-${id}`);
@@ -92,7 +92,11 @@ describe('execution recorder', () => {
 	});
 
 	test('retains late failures as complete call pairs and reports truncation', () => {
-		const execution = createExecutionRecorder({ enabled: true, maxEventsPerExecution: 3 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxEventsPerExecution: 3,
+		});
 		const first = execution.trace('src/jobs.ts:first', () => 'ok');
 		const fail = execution.trace('src/jobs.ts:fail', () => {
 			throw new Error('failed late');
@@ -121,7 +125,11 @@ describe('execution recorder', () => {
 	});
 
 	test('keeps a complete bounded tree through 500 nested throwing calls', () => {
-		const execution = createExecutionRecorder({ enabled: true, maxEventsPerExecution: 50 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxEventsPerExecution: 50,
+		});
 		let invoke: () => never = () => {
 			throw new Error('deep failure');
 		};
@@ -156,7 +164,11 @@ describe('execution recorder', () => {
 	});
 
 	test('evicts old completed leaves instead of orphaning a late failing call', () => {
-		const execution = createExecutionRecorder({ enabled: true, maxEventsPerExecution: 10 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxEventsPerExecution: 10,
+		});
 		const completed = Array.from({ length: 20 }, (_, index) =>
 			execution.trace(`src/late.ts:completed${index}`, () => index),
 		);
@@ -185,7 +197,7 @@ describe('execution recorder', () => {
 	});
 
 	test('aggregates successful repeated calls into a source-addressable event', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const transformItem = execution.trace('src/wallets.ts:transformItem@20:10', (id: number) => ({
 			id,
 			balance: 2,
@@ -222,7 +234,7 @@ describe('execution recorder', () => {
 	});
 
 	test('counts a traced async throw after suppression as another successful Promise return', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const processItem = execution.trace('src/jobs.ts:processItem@8:1', async (id: number) => {
 			await Promise.resolve();
 			if (id === 5) throw new Error(`failed-${id}`);
@@ -256,6 +268,7 @@ describe('execution recorder', () => {
 	test('excludes configured sources and their nested call subtree without hiding later calls', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			excludeSources: ['packages/shared-logger/**'],
 		});
 		const stringify = execution.trace(
@@ -287,7 +300,7 @@ describe('execution recorder', () => {
 	});
 
 	test('runFunction preserves the callback result when no execution is active', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		expect(execution.runFunction('src/math.ts:add', [1, 2], () => 3)).toBe(3);
 		expect(execution.getStats()).toMatchObject({
 			errorSnapshots: 0,
@@ -298,7 +311,7 @@ describe('execution recorder', () => {
 	});
 
 	test('counts only successful executions as discarded', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 
 		runScoped(execution, { kind: 'job', name: 'success' }, () => 'done');
 		try {
@@ -318,6 +331,7 @@ describe('execution recorder', () => {
 	test('degrades to explicit partial state under the global active-memory budget', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxActiveMemoryBytes: 3_000,
 		});
 		const fail = execution.trace('src/budget.ts:fail@1:1', (payload: string) => {
@@ -352,6 +366,7 @@ describe('execution recorder', () => {
 	test('applies the active-memory budget across overlapping executions', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxActiveMemoryBytes: 1_500,
 		});
 		const first = execution.createScope({ kind: 'job', name: 'first' });
@@ -391,7 +406,7 @@ describe('execution recorder', () => {
 	});
 
 	test('does not count inline timing for runFunction outside an active execution', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		execution.runFunction('src/math.ts:add', [1, 2], () => 3);
 		expect(execution.getStats()).toMatchObject({
 			measuredExecutions: 0,
@@ -403,6 +418,7 @@ describe('execution recorder', () => {
 	test('reports recorder work factors without counting calls outside a scope', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxCapturedCallsPerFunction: 1,
 		});
 		const increment = execution.trace('src/stats.ts:increment', (value: number) => value + 1);

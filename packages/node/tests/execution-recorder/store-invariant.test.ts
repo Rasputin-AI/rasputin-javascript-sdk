@@ -6,7 +6,7 @@ import { runScoped } from '../run-scoped';
 
 describe('runtime store invariant', () => {
 	test('a missed resume drops the call tree and disables the plan', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const plans = execution.prepareFunctionPlans([
 			['rf_invariant', 'broken', null, null, 1, 1],
 		] satisfies EncodedFunctionPlan[]);

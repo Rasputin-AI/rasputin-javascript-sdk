@@ -54,7 +54,7 @@ function work(mode) {
 
 		const runBoth = (mode: string, patch: () => void) => {
 			patch();
-			const execution = createExecutionRecorder({ enabled: true });
+			const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 			const uninstall = installAutomaticExecutionRuntime(execution);
 			try {
 				const instrumented = invoke(() =>
@@ -98,7 +98,7 @@ function work(mode) {
 	});
 
 	test('trace and runFunction keep application results when the journal throws', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const add = execution.trace('src/fault.ts:add', (value: number) => value + 1);
 		const originalStart = ExecutionJournal.prototype.startCall;
 		const originalReserve = ExecutionJournal.prototype.canStartCall;
@@ -128,7 +128,7 @@ function work(mode) {
 	});
 
 	test('createScope survives hrtime failures', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const original = process.hrtime.bigint.bind(process.hrtime);
 		let calls = 0;
 		process.hrtime.bigint = () => {
@@ -154,7 +154,7 @@ function work(mode) {
 			throw new Error('getStore fault');
 		};
 		try {
-			const execution = createExecutionRecorder({ enabled: true });
+			const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 			expect(runScoped(execution, { kind: 'custom' }, () => 21)).toBe(21);
 			expect(() =>
 				runScoped(execution, { kind: 'custom' }, () => {
@@ -199,7 +199,7 @@ function counts() { return bodies; }
 			AsyncLocalStorage.prototype.enterWith = originalEnterWith;
 		};
 
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			const scope = execution.createScope({ kind: 'custom', name: 'hrun' });
@@ -259,7 +259,7 @@ function work(value) {
 `;
 		const work = loadWork(source, 'fault-recovery.js');
 		const original = ExecutionJournal.prototype.startCall;
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		ExecutionJournal.prototype.startCall = () => {
 			throw new Error('enter-fault');

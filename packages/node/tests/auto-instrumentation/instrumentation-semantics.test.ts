@@ -72,7 +72,7 @@ async function later(value) {
 }
 `;
 		const later = load<(value: number) => Promise<number>>(source, 'identity-async.ts', 'later');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			const returned = later(1);
@@ -91,7 +91,7 @@ async function later(value) {
 	});
 
 	test('a sync function that returns a Promise keeps that Promise identity', async () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			const original = Promise.resolve(7);
@@ -121,7 +121,7 @@ function syncReturnsPromise(value) {
 		const source = 'async function f(){ await 0; await 0; return 1; }';
 		const instrumented = load<() => Promise<number>>(source, 'ticks.ts', 'f');
 		const original = new Function(`${source}; return f;`)() as () => Promise<number>;
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			const instrumentedTicks = await ticksUntilSettled(() => instrumented());
@@ -153,7 +153,7 @@ function makeTracked() {
 			makeTracked: () => Promise<number>;
 			TrackedPromise: { constructed: number };
 		}>(source, 'species.ts', '{ makeTracked, TrackedPromise }');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			loaded.TrackedPromise.constructed = 0;
@@ -178,7 +178,7 @@ function boom() {
 }
 `;
 		const boom = load<() => never>(source, 'throw-identity.ts', 'boom');
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			let thrown: unknown;
@@ -282,7 +282,7 @@ async function parent() {
 		const loaded = new Function('store', `${code}; return { parent };`)(storage) as {
 			parent: () => Promise<{ parent: string } | undefined>;
 		};
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			const seen = await runScoped(execution, { kind: 'custom' }, () =>

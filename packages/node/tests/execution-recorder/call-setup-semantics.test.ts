@@ -52,7 +52,11 @@ function parent() {
 			'call-setup-capture.js',
 			'{ child, parent }',
 		);
-		const execution = createExecutionRecorder({ enabled: true, maxCapturedCallsPerFunction: 1 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxCapturedCallsPerFunction: 1,
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -95,7 +99,7 @@ function run() {
 			'call-setup-groups.js',
 			'{ child, parentA, parentB, rec, run }',
 		);
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -134,7 +138,7 @@ async function parent() {
 			'call-setup-overlap.js',
 			'{ child, parent }',
 		);
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const invoke = async (name: string) => {
 			try {
@@ -179,7 +183,11 @@ async function parent() {
 			'call-setup-fanout.js',
 			'{ child, parent }',
 		);
-		const execution = createExecutionRecorder({ enabled: true, maxCapturedCallsPerFunction: 3 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxCapturedCallsPerFunction: 3,
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -211,7 +219,7 @@ function work(payload, fire) {
 			'call-setup-timer.js',
 			'{ work }',
 		);
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let fired = 0;
 		const payload = 'x'.repeat(4096);
@@ -252,7 +260,7 @@ function work(value) { return value + 1; }
 			if (recorderStores(store)) stores.push(store);
 			return originalRun.apply(this, [store, ...rest] as never);
 		};
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		try {
 			expect(runScoped(execution, { kind: 'custom' }, () => api.work(3))).toBe(4);
@@ -279,8 +287,8 @@ function work(value) { throw new Error(value); }
 			'call-setup-clients.js',
 			'{ work }',
 		);
-		const first = createExecutionRecorder({ enabled: true });
-		const second = createExecutionRecorder({ enabled: true });
+		const first = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
+		const second = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstallFirst = installAutomaticExecutionRuntime(first);
 		const uninstallSecond = installAutomaticExecutionRuntime(second);
 		let thrown: unknown;
@@ -319,6 +327,7 @@ function fail() { throw new Error('late'); }
 		);
 		const excluded = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			excludeSources: ['**/call-setup-modes.js'],
 		});
 		const uninstallExcluded = installAutomaticExecutionRuntime(excluded);
@@ -333,7 +342,11 @@ function fail() { throw new Error('late'); }
 		}
 		uninstallExcluded();
 
-		const idle = createExecutionRecorder({ enabled: true, maxActiveMemoryBytes: 0 });
+		const idle = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxActiveMemoryBytes: 0,
+		});
 		const uninstallIdle = installAutomaticExecutionRuntime(idle);
 		const idleError = new Error('idle');
 		try {
@@ -346,7 +359,11 @@ function fail() { throw new Error('late'); }
 		}
 		uninstallIdle();
 
-		const capacity = createExecutionRecorder({ enabled: true, maxEventsPerExecution: 4 });
+		const capacity = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxEventsPerExecution: 4,
+		});
 		const uninstallCapacity = installAutomaticExecutionRuntime(capacity);
 		let capacityThrown: unknown;
 		try {
@@ -366,7 +383,11 @@ function fail() { throw new Error('late'); }
 			),
 		).toBeTrue();
 
-		const expired = createExecutionRecorder({ enabled: true, maxExecutionHoldMs: 5 });
+		const expired = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxExecutionHoldMs: 5,
+		});
 		const uninstallExpired = installAutomaticExecutionRuntime(expired);
 		const scope = expired.createScope({ kind: 'http' });
 		scope.run(() => api.visible(1));
@@ -399,7 +420,11 @@ function boom(label) { throw new Error(label); }
 			'call-setup-dropped.js',
 			'{ ok, boom }',
 		);
-		const capacity = createExecutionRecorder({ enabled: true, maxEventsPerExecution: 4 });
+		const capacity = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxEventsPerExecution: 4,
+		});
 		const uninstallCapacity = installAutomaticExecutionRuntime(capacity);
 		let capacityThrown: unknown;
 		try {
@@ -417,7 +442,7 @@ function boom(label) { throw new Error(label); }
 			),
 		).toBeTrue();
 
-		const startFail = createExecutionRecorder({ enabled: true });
+		const startFail = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstallStart = installAutomaticExecutionRuntime(startFail);
 		const original = ExecutionJournal.prototype.startCall;
 		ExecutionJournal.prototype.startCall = () => {
@@ -461,7 +486,7 @@ function work(value) { return value + 1; }
 			'call-setup-once.js',
 			'{ work }',
 		);
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const original = ExecutionJournal.prototype.startCall;
 		let bodies = 0;
@@ -492,7 +517,7 @@ function fail() {
 `;
 		const api = load<{ fail: () => never }>(source, 'call-setup-stable.js', '{ fail }');
 		const run = () => {
-			const execution = createExecutionRecorder({ enabled: true });
+			const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 			const uninstall = installAutomaticExecutionRuntime(execution);
 			let thrown: unknown;
 			try {
@@ -529,7 +554,11 @@ function fail() {
 	});
 
 	test('high interned plan ids do not share groups across overlapping recordings', async () => {
-		const execution = createExecutionRecorder({ enabled: true, maxCapturedCallsPerFunction: 3 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxCapturedCallsPerFunction: 3,
+		});
 		for (let index = 0; index < 200; index++) {
 			execution.trace(`src/pad.ts:pad${index}`, (value: number) => value);
 		}
@@ -580,7 +609,11 @@ function child(id) { return id; }
 			'call-setup-discard.js',
 			'{ child }',
 		);
-		const execution = createExecutionRecorder({ enabled: true, maxCapturedCallsPerFunction: 3 });
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxCapturedCallsPerFunction: 3,
+		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		runScoped(execution, { kind: 'job' }, () => {
 			for (let id = 1; id <= 8; id++) api.child(id);
@@ -625,7 +658,7 @@ async function pending(late) {
 			'call-setup-inflight.js',
 			'{ pending }',
 		);
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let resolveLate!: (value: string) => void;
 		const late = new Promise<string>((resolve) => {

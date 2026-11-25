@@ -59,6 +59,7 @@ const client = RasputinInit({
 	repoRoot: process.env.FIXTURE_REPO_ROOT,
 	moduleUrl: import.meta.url,
 	enabled: true,
+	executionRecorder: { alwaysCaptureValues: true },
 });
 
 const scope = client.execution.createScope({ kind: 'custom', name: 'decorator-compatibility' });

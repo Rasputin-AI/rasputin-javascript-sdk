@@ -5,8 +5,8 @@ import { observeState } from '../error-state';
 
 describe('error observation ownership', () => {
 	test('an observation from recorder A cannot resolve in recorder B', () => {
-		const first = createExecutionRecorder({ enabled: true });
-		const second = createExecutionRecorder({ enabled: true });
+		const first = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
+		const second = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const error = new Error('shared');
 		const scope = first.createScope({ kind: 'custom', name: 'A' });
 		const observation = scope.observeError(error);
@@ -16,7 +16,7 @@ describe('error observation ownership', () => {
 	});
 
 	test('a forged or inert observation never selects another execution', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({ kind: 'custom', name: 'live' });
 		scope.observeError(new Error('owned'));
 		scope.finish();
@@ -25,7 +25,7 @@ describe('error observation ownership', () => {
 	});
 
 	test('the same Error observed in A and B stays independent', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const error = new Error('reused');
 		const boom = execution.trace('src/reuse.ts:boom', () => {
 			throw error;
@@ -54,7 +54,7 @@ describe('error observation ownership', () => {
 	});
 
 	test('primitive throws need an explicit observation and never share globally', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const fail = execution.trace('src/primitive.ts:fail', () => {
 			throw 'failed';
 		});
@@ -79,7 +79,7 @@ describe('error observation ownership', () => {
 	});
 
 	test('delayed observation reporting never selects a later execution', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scopeA = execution.createScope({ kind: 'job', name: 'A' });
 		const observationA = scopeA.observeError(new Error('late'));
 		scopeA.finish();
@@ -92,6 +92,7 @@ describe('error observation ownership', () => {
 	test('an evicted observation does not resolve to a newer recording', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxRetainedErrorRecordings: 1,
 		});
 		const boom = execution.trace('src/evict.ts:boom', (name: string) => {
@@ -121,7 +122,7 @@ describe('error observation ownership', () => {
 	});
 
 	test('observing after a successful discard does not resurrect runtime evidence', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const work = execution.trace('src/success.ts:work', () => 'ok');
 		const scopeA = execution.createScope({ kind: 'custom', name: 'A' });
 		scopeA.run(work);
@@ -136,7 +137,7 @@ describe('error observation ownership', () => {
 	});
 
 	test('capture metadata does not relabel the underlying recording', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const scope = execution.createScope({
 			kind: 'http',
 			name: 'checkout',

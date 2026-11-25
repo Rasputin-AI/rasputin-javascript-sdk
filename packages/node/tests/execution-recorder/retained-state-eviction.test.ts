@@ -39,7 +39,7 @@ function mark(value) {
 
 describe('retained error state', () => {
 	test('evicted finished recordings are marked unavailable instead of full', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const boom = execution.trace('src/retain.ts:boom', (index: number) => {
 			throw new Error(`e${index}`);
 		});
@@ -64,6 +64,7 @@ describe('retained error state', () => {
 	test('maxRetainedErrorRecordings is configurable', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxRetainedErrorRecordings: 1,
 		});
 		const boom = execution.trace('src/retain.ts:cap', (index: number) => {
@@ -86,7 +87,7 @@ describe('retained error state', () => {
 	});
 
 	test('active recordings are not evicted under retention pressure', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const boom = execution.trace('src/retain.ts:active', (index: number) => {
 			throw new Error(`a${index}`);
 		});
@@ -110,6 +111,7 @@ describe('retained error state', () => {
 	test('finishing after expiry releases budget for a later recording', async () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxExecutionHoldMs: 15,
 			maxActiveMemoryBytes: 32 * 1024,
 		});
@@ -138,6 +140,7 @@ describe('retained error state', () => {
 	test('never-finishing executions release budget so later recordings recover', async () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxExecutionHoldMs: 5,
 			maxActiveMemoryBytes: 32 * 1024,
 		});
@@ -167,6 +170,7 @@ describe('retained error state', () => {
 	test('finished executions with hung in-flight calls expire without reporting full', async () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxExecutionHoldMs: 15,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -209,6 +213,7 @@ describe('retained error state', () => {
 	test('evicted hung recordings release budget without waiting to settle', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxRetainedErrorRecordings: 2,
 			maxActiveMemoryBytes: 64 * 1024,
 		});
@@ -250,6 +255,7 @@ describe('retained error state', () => {
 	test('an error thrown after expiry reports unavailable long-lived budget', async () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxExecutionHoldMs: 15,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -281,6 +287,7 @@ describe('retained error state', () => {
 	test('expiry then settlement recovers budget and reuses journals', async () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxExecutionHoldMs: 15,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -337,6 +344,7 @@ function mark(value) { return value; }
 	test('overlapping hung and healthy executions stay isolated', async () => {
 		const execution = createExecutionRecorder({
 			enabled: true,
+			alwaysCaptureValues: true,
 			maxExecutionHoldMs: 15,
 		});
 		const uninstall = installAutomaticExecutionRuntime(execution);
@@ -369,7 +377,7 @@ function mark(value) { return value; }
 	});
 
 	test('finished recordings with in-flight calls remain evictable', () => {
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		const { start } = loadHungModule();
 		const errors: unknown[] = [];

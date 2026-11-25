@@ -35,7 +35,7 @@ const service = { async fail(id) { await load(id); throw new Error('automatic fa
 		const service = new Function(`${transformed?.code}; return service;`)() as {
 			fail: (id: string) => Promise<void>;
 		};
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -95,7 +95,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 			context: { session: { organizationId: string }; contextId: string },
 			values: number[],
 		) => Promise<void>;
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -153,7 +153,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		const findMany = new Function(`${runnable}; return findMany;`)() as (
 			organizationId: string,
 		) => Promise<void>;
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -180,7 +180,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 			filePath: resolve('packages/core/src/sibling-workspace-fixture.ts'),
 		});
 		const fail = new Function(`${transformed?.code}; return fail;`)() as () => void;
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
@@ -206,7 +206,7 @@ const fail = async ({ session: { organizationId }, contextId }, [first, ...rest]
 		const transformWallets = new Function(`${transformed?.code}; return transformWallets;`)() as (
 			wallets: { id: number; balance_units: string }[],
 		) => { id: number; balance_units: number }[];
-		const execution = createExecutionRecorder({ enabled: true });
+		const execution = createExecutionRecorder({ enabled: true, alwaysCaptureValues: true });
 		const uninstall = installAutomaticExecutionRuntime(execution);
 		let thrown: unknown;
 		try {
