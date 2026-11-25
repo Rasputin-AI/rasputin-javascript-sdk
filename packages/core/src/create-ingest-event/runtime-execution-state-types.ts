@@ -250,6 +250,11 @@ export type RuntimeExecutionState = {
 	recorder?: RuntimeExecutionRecorderMetrics;
 	/** Kind of work, optional name, and HTTP details. */
 	execution: RuntimeExecutionMetadata;
+	/**
+	 * One input snapshot for this execution, independent of function
+	 * argument capture. Present only when captured and the execution is retained.
+	 */
+	input?: unknown;
 	/** Functions that appear in `events`, stored once each. */
 	functions: RuntimeFunctionDefinition[];
 	/** Call history in recorded order. Missing timestamps are not zeros and are not sorted. */

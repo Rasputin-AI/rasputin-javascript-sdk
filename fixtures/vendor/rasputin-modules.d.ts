@@ -5,6 +5,7 @@ declare module '@rasputin-ai/node' {
 		run: <T>(callback: () => T) => T;
 		observeError: (error: unknown) => object;
 		finish: (metadata?: { kind?: string; name?: string }) => void;
+		captureInput: (value: unknown) => void;
 	};
 
 	type RasputinExecution = {

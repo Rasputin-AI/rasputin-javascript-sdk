@@ -104,6 +104,7 @@ const publicExecution = (runtime: ExecutionRuntime): RasputinExecution => ({
 			run: scope.run,
 			observeError: scope.observeError,
 			finish: scope.finish,
+			captureInput: scope.captureInput,
 		};
 	},
 	trace: runtime.trace,
@@ -228,6 +229,17 @@ const mergeRequestMetadata = (
 	}
 };
 
+const CONTEXT_BODY = 'body';
+
+const captureParsedRequestBody = (scope: ExecutionRuntimeScope | undefined, parsed: unknown) => {
+	if (!scope || parsed === undefined) return;
+	try {
+		scope.captureInput(parsed);
+	} catch {
+		// Input capture cannot affect the host request.
+	}
+};
+
 const buildPlugin = (
 	client: RasputinNodeClient,
 	runtime: ExecutionRuntime,
@@ -271,12 +283,22 @@ const buildPlugin = (
 	if (wrapRequests) plugin.wrap(executionBoundary);
 
 	return plugin
-		.onBeforeHandle({ as: 'global' }, ({ request, route }) => {
-			mergeRequestMetadata(requestScopes.get(request), {
-				method: request.method,
-				route: route || undefined,
-			});
-		})
+		.onBeforeHandle(
+			{ as: 'global' },
+			(context: { request: Request; route: string } & Record<string, unknown>) => {
+				const request = context.request;
+				const route = context.route;
+				const scope = requestScopes.get(request);
+				mergeRequestMetadata(scope, {
+					method: request.method,
+					route: route || undefined,
+				});
+				// Read body through a computed key so Elysia sucrose does not infer
+				// a body on every POST, including routes that still call request.json().
+				const parsed = context[CONTEXT_BODY];
+				captureParsedRequestBody(scope, parsed);
+			},
+		)
 		.onError({ as: 'global' }, ({ error, request, set, route }) => {
 			const requestContext = {
 				method: request.method,

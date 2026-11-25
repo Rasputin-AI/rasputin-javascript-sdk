@@ -110,6 +110,7 @@ const publicExecution = (runtime: ExecutionRuntime): RasputinExecution => ({
 			run: scope.run,
 			observeError: scope.observeError,
 			finish: scope.finish,
+			captureInput: scope.captureInput,
 		};
 	},
 	trace: runtime.trace,

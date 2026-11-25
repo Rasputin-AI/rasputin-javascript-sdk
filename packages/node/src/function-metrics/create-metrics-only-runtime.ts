@@ -397,6 +397,7 @@ export const createMetricsOnlyRuntime = (input: {
 					bindExecutionHandle(collector, store);
 					bindExecutionMetricsIdentity(executionMetrics, store);
 				},
+				captureInput: () => {},
 			};
 		},
 		getErrorState: () => undefined,

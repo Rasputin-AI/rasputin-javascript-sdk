@@ -143,6 +143,8 @@ type ActiveExecution = {
 	sessionRecordingEnqueued?: boolean;
 	metricsExecutionHandle?: number;
 	executionMetrics?: ExecutionMetricsState;
+	/** Frozen snapshot from the first `captureInput` call. */
+	inputSnapshot?: { value: unknown };
 };
 
 type ExecutionStore = {
@@ -281,6 +283,7 @@ const noOpExecution: ExecutionRuntime = {
 		observeError: () => inertErrorObservation(),
 		finish: () => {},
 		mergeMetadata: () => {},
+		captureInput: () => {},
 	}),
 	getErrorState: () => undefined,
 	runFunction: (_functionId, _args, callback) => callback(),
@@ -907,6 +910,9 @@ export const createExecutionRecorder = (
 			...(fullyTimed || !durationSampler ? {} : { durationSampling: { policy: 'progressive' } }),
 			...(truncated ? { truncated: { ...truncated } } : {}),
 			...(capture ? { capture: { ...capture } } : {}),
+			...(recording.inputSnapshot
+				? { input: (recording.serializer ?? serializer).encode(recording.inputSnapshot.value) }
+				: {}),
 		};
 		if (phaseTimingEnabled)
 			addPhase('materializeNs', process.hrtime.bigint() - recorderStartedAtNs);
@@ -938,6 +944,7 @@ export const createExecutionRecorder = (
 		recording.cachedState = undefined;
 		recording.repeatedCalls = undefined;
 		recording.lateCapturedCallIds = undefined;
+		recording.inputSnapshot = undefined;
 		recording.capturedErrors = new WeakMap();
 		if (recording.journal) {
 			journalPool.release(recording.journal);
@@ -983,6 +990,7 @@ export const createExecutionRecorder = (
 			recording.journal = undefined;
 		}
 		recording.evicted = true;
+		recording.inputSnapshot = undefined;
 		detachLiveRecording(recording);
 		recording.cachedState = {
 			events: [],
@@ -1540,6 +1548,16 @@ export const createExecutionRecorder = (
 						bindExecutionMetricsIdentity(recording);
 					} catch {
 						// Label completion cannot affect the host request.
+					}
+				},
+				captureInput: (value) => {
+					try {
+						if (recording.inputSnapshot || recording.evidenceDiscarded || recording.evicted) {
+							return;
+						}
+						recording.inputSnapshot = { value: captureValue(recording, value) };
+					} catch {
+						// Input capture cannot affect the host request or job.
 					}
 				},
 			};

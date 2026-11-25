@@ -200,6 +200,12 @@ export type ExecutionScope = {
 	observeError: (error: unknown) => ErrorObservation;
 	/** Mark the recording finished. The caller owns async completion. */
 	finish: (metadata?: Partial<ExecutionMetadata>) => void;
+	/**
+	 * Snapshot this execution's input now. The first call wins. Kept when the
+	 * execution is retained, including light adaptive mode where function
+	 * arguments and returns are omitted.
+	 */
+	captureInput: (value: unknown) => void;
 };
 
 export type ExecutionRuntimeScope = ExecutionScope & {
