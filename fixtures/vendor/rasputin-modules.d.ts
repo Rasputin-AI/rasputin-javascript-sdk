@@ -21,7 +21,9 @@ declare module '@rasputin-ai/node' {
 	};
 
 	export function RasputinInit(
-		options: RasputinOptions,
+		options: RasputinOptions & {
+			executionRecorder?: { alwaysCaptureValues?: boolean };
+		},
 	): RasputinClient & { execution: RasputinExecution };
 }
 
