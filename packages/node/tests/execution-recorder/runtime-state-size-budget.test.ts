@@ -65,10 +65,13 @@ describe('runtime-state aggregate size budget', () => {
 	});
 
 	test('replaces captured values with unavailable markers before dropping call history', () => {
-		const state = stateWith({
-			argument: 'a'.repeat(300 * 1024),
-			returnValue: 'r'.repeat(8 * 1024),
-		});
+		const state = {
+			...stateWith({
+				argument: 'a'.repeat(300 * 1024),
+				returnValue: 'r'.repeat(8 * 1024),
+			}),
+			input: { sku: 'sku_1' },
+		};
 		const bounded = enforceRuntimeStateSizeBudget(state);
 
 		expect(runtimeStateEncodedBytes(bounded)).toBeLessThanOrEqual(MAX_RUNTIME_STATE_BYTES);
@@ -77,6 +80,7 @@ describe('runtime-state aggregate size budget', () => {
 		expect(bounded.captureProfile.functionBoundaries).toBe('full');
 		expect(bounded.captureProfile.timings).toBe('full');
 		expect(bounded.captureProfile.functionValues).toBe('selective');
+		expect(bounded.input).toEqual({ sku: 'sku_1' });
 		const enter = bounded.events[0];
 		const exit = bounded.events[1];
 		expect(enter?.type).toBe('function_enter');
@@ -89,6 +93,46 @@ describe('runtime-state aggregate size budget', () => {
 		}
 		expect(bounded.truncated?.size?.eventValuesDropped).toBe(2);
 		expect(bounded.truncated?.size?.finalBytes).toBe(runtimeStateEncodedBytes(bounded));
+	});
+
+	test('omits execution input before dropping a call tree that fits without it', () => {
+		const enter = (callId: number) => ({
+			type: 'function_enter' as const,
+			functionId: definition.functionId,
+			callId,
+			timestampMs: callId,
+		});
+		const skeleton = { ...stateWith(), events: [] as RuntimeExecutionState['events'] };
+		const room = MAX_RUNTIME_STATE_BYTES - 2_048;
+		const emptyBytes = runtimeStateEncodedBytes(skeleton);
+		const sample = Array.from({ length: 32 }, (_, index) => enter(index + 1));
+		const bytesPerEvent =
+			(runtimeStateEncodedBytes({ ...skeleton, events: sample }) - emptyBytes) / sample.length;
+		const events = Array.from(
+			{ length: Math.max(1, Math.floor((room - emptyBytes) / bytesPerEvent)) },
+			(_, index) => enter(index + 1),
+		);
+		while (runtimeStateEncodedBytes({ ...skeleton, events }) > room) events.pop();
+		while (
+			runtimeStateEncodedBytes({
+				...skeleton,
+				events: [...events, enter(events.length + 1)],
+			}) <= room
+		) {
+			events.push(enter(events.length + 1));
+		}
+		const withoutInput = { ...skeleton, events };
+		expect(runtimeStateEncodedBytes(withoutInput)).toBeLessThanOrEqual(MAX_RUNTIME_STATE_BYTES);
+
+		const withInput = { ...withoutInput, input: 'x'.repeat(10_000) };
+		expect(runtimeStateEncodedBytes(withInput)).toBeGreaterThan(MAX_RUNTIME_STATE_BYTES);
+
+		const bounded = enforceRuntimeStateSizeBudget(withInput);
+		expect(runtimeStateEncodedBytes(bounded)).toBeLessThanOrEqual(MAX_RUNTIME_STATE_BYTES);
+		expect(bounded.events).toHaveLength(events.length);
+		expect(bounded.captureProfile.functionBoundaries).toBe('full');
+		expect(bounded.input).toEqual(unavailableMarker);
+		expect(bounded.truncated?.size?.eventValuesDropped).toBe(1);
 	});
 
 	test('has a final bounded metadata-only fallback for pathological metadata', () => {

@@ -179,7 +179,7 @@ export type RuntimeStateSizeTruncation = {
 	finalBytes: number;
 	/** Size cap applied when this snapshot was truncated. */
 	maximumBytes: number;
-	/** Argument and return values cleared from events. */
+	/** Captured values cleared from the snapshot, including execution input. */
 	eventValuesDropped: number;
 	/** Whole call events removed. */
 	eventsDropped: number;

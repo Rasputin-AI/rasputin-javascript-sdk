@@ -210,6 +210,38 @@ describe('retained error state', () => {
 		expect((recovered?.events.length ?? 0) > 0).toBe(true);
 	});
 
+	test('expiry drops captured input with the rest of the snapshot', async () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+			maxExecutionHoldMs: 15,
+		});
+		const uninstall = installAutomaticExecutionRuntime(execution);
+		const { start, mark } = loadHungModule();
+		const payload = { body: 'x'.repeat(9_900) };
+		const late = new Error('late-input');
+		const scope = execution.createScope({ kind: 'http', name: 'sse-input' });
+		scope.captureInput(payload);
+		scope.run(() => {
+			mark(1);
+			start();
+		});
+		const lateObservation = scope.observeError(late);
+		const held = execution.getErrorState(lateObservation);
+		expect(held && 'input' in held).toBe(true);
+		scope.finish();
+		await Bun.sleep(40);
+		execution.createScope({ kind: 'job', name: 'sweeper' }).finish();
+		const expired = execution.getErrorState(lateObservation);
+		expect(expired?.capture?.reason).toBe('long_lived_execution_budget');
+		expect(expired && 'input' in expired).toBe(false);
+		expect(execution.getStats().activeEstimatedBytes).toBe(0);
+		scope.captureInput({ after: 'expiry' });
+		const afterRecapture = execution.getErrorState(lateObservation);
+		expect(afterRecapture && 'input' in afterRecapture).toBe(false);
+		uninstall();
+	});
+
 	test('evicted hung recordings release budget without waiting to settle', () => {
 		const execution = createExecutionRecorder({
 			enabled: true,

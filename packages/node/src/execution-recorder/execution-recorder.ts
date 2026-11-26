@@ -1049,6 +1049,7 @@ export const createExecutionRecorder = (
 			journalPool.release(recording.journal);
 			recording.journal = undefined;
 		}
+		recording.inputSnapshot = undefined;
 		recording.cachedState = {
 			events: [],
 			functions: [],
@@ -1552,7 +1553,12 @@ export const createExecutionRecorder = (
 				},
 				captureInput: (value) => {
 					try {
-						if (recording.inputSnapshot || recording.evidenceDiscarded || recording.evicted) {
+						if (
+							recording.inputSnapshot ||
+							recording.evidenceDiscarded ||
+							recording.evicted ||
+							recording.budgetExpired
+						) {
 							return;
 						}
 						recording.inputSnapshot = { value: captureValue(recording, value) };

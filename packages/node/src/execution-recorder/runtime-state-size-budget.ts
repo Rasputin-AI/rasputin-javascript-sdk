@@ -140,9 +140,9 @@ const minimalState = (
 };
 
 /**
- * Bound the complete compact-JSON runtime state after materialization. Captured function values
- * are omitted above 256 KiB; call boundaries and timings remain until a final
- * pathological-metadata fallback is required.
+ * Bound the complete compact-JSON runtime state after materialization. Captured function
+ * values and execution input are omitted above 256 KiB before call history; call
+ * boundaries and timings remain until a final pathological-metadata fallback is required.
  */
 export const enforceRuntimeStateSizeBudget = (
 	input: RuntimeExecutionState,
@@ -169,6 +169,14 @@ export const enforceRuntimeStateSizeBudget = (
 	);
 
 	if (encodedBytes(state) <= MAX_RUNTIME_STATE_BYTES) return state;
+
+	if ('input' in state) {
+		size.eventValuesDropped += 1;
+		state = settleFinalBytes(
+			withSizeMetadata({ ...state, input: rasputinUnavailable(VALUE_OMITTED_REASON) }, size),
+		);
+		if (encodedBytes(state) <= MAX_RUNTIME_STATE_BYTES) return state;
+	}
 
 	size.eventsDropped += state.events.length;
 	size.functionDefinitionsDropped += state.functions.length;

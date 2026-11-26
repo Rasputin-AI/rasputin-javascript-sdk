@@ -283,22 +283,20 @@ const buildPlugin = (
 	if (wrapRequests) plugin.wrap(executionBoundary);
 
 	return plugin
-		.onBeforeHandle(
-			{ as: 'global' },
-			(context: { request: Request; route: string } & Record<string, unknown>) => {
-				const request = context.request;
-				const route = context.route;
-				const scope = requestScopes.get(request);
-				mergeRequestMetadata(scope, {
-					method: request.method,
-					route: route || undefined,
-				});
-				// Read body through a computed key so Elysia sucrose does not infer
-				// a body on every POST, including routes that still call request.json().
-				const parsed = context[CONTEXT_BODY];
-				captureParsedRequestBody(scope, parsed);
-			},
-		)
+		.onTransform({ as: 'global' }, (context: { request: Request } & Record<string, unknown>) => {
+			const request = context.request;
+			const scope = requestScopes.get(request);
+			// After parse and before validation, so a 422 still has the parsed body.
+			// Computed key so sucrose does not infer a body on routes that call request.json().
+			const parsed = context[CONTEXT_BODY];
+			captureParsedRequestBody(scope, parsed);
+		})
+		.onBeforeHandle({ as: 'global' }, ({ request, route }) => {
+			mergeRequestMetadata(requestScopes.get(request), {
+				method: request.method,
+				route: route || undefined,
+			});
+		})
 		.onError({ as: 'global' }, ({ error, request, set, route }) => {
 			const requestContext = {
 				method: request.method,
