@@ -38,7 +38,13 @@ const syncPackage = (name: SdkPackageName, version: string) => {
 		pkg.dependencies = { ...pkg.dependencies, '@rasputin-ai/core': version };
 	}
 
-	if (name === 'elysia' || name === 'express' || name === 'hono' || name === 'sveltekit') {
+	if (
+		name === 'elysia' ||
+		name === 'express' ||
+		name === 'fastify' ||
+		name === 'hono' ||
+		name === 'sveltekit'
+	) {
 		pkg.dependencies = {
 			...pkg.dependencies,
 			'@rasputin-ai/core': version,

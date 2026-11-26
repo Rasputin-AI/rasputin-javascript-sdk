@@ -6,12 +6,12 @@ import {
 	collectPublishedPackageMetadataErrors,
 	readPackedPackageJson,
 } from './sanitize-published-package-json';
-import { SDK_ROOT } from './sdk-packages';
+import { PUBLISHABLE_PACKAGES, packageDir, SDK_ROOT } from './sdk-packages';
 
 await $`bun ${join(SDK_ROOT, 'scripts/check-lockstep-versions.ts')}`;
 
-for (const name of ['core', 'node', 'elysia', 'express', 'hono', 'sveltekit']) {
-	const dir = join(SDK_ROOT, 'packages', name);
+for (const name of PUBLISHABLE_PACKAGES) {
+	const dir = packageDir(name);
 	console.log(`\n— @rasputin-ai/${name} —`);
 	await $`npm run build`.cwd(dir);
 	await $`npm pack --dry-run`.cwd(dir);

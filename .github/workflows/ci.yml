@@ -33,6 +33,7 @@ jobs:
               - 'packages/node/**'
               - 'packages/elysia/**'
               - 'packages/express/**'
+              - 'packages/fastify/**'
               - 'packages/hono/**'
               - 'packages/sveltekit/**'
             pack_smoke:
@@ -42,6 +43,7 @@ jobs:
               - 'packages/node/**'
               - 'packages/elysia/**'
               - 'packages/express/**'
+              - 'packages/fastify/**'
               - 'packages/hono/**'
               - 'packages/sveltekit/**'
               - 'pack-smoke/**'

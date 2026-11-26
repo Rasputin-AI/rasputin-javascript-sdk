@@ -1,0 +1,21 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"rootDir": "./src",
+		"outDir": "./dist",
+		"declaration": true,
+		"declarationMap": true,
+		"emitDeclarationOnly": true,
+		"noEmit": false,
+		"paths": {
+			"@rasputin-ai/core": ["../core/dist/index.d.ts"],
+			"@rasputin-ai/node": ["../node/dist/index.d.ts"],
+			"@rasputin-ai/node/internal": ["../node/dist/internal.d.ts"],
+			"@rasputin-ai/node/instrument/bun": ["../node/dist/instrument/bun.d.ts"],
+			"@rasputin-ai/node/instrument/node": ["../node/dist/instrument/node.d.ts"]
+		},
+		"stripInternal": true,
+		"types": ["node"]
+	},
+	"include": ["./src/index.ts", "./src/instrument/**/*.ts"]
+}

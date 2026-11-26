@@ -10,6 +10,7 @@ export const PUBLISHABLE_PACKAGES = [
 	'node',
 	'elysia',
 	'express',
+	'fastify',
 	'hono',
 	'sveltekit',
 ] as const;

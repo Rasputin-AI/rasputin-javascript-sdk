@@ -18,6 +18,10 @@ describe('collectPackExportErrors', () => {
 		expect(collectPackExportErrors('express')).toEqual([]);
 	});
 
+	test('fastify exports only reference published dist files', () => {
+		expect(collectPackExportErrors('fastify')).toEqual([]);
+	});
+
 	test('hono exports only reference published dist files', () => {
 		expect(collectPackExportErrors('hono')).toEqual([]);
 	});

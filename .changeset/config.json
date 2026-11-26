@@ -8,6 +8,7 @@
 			"@rasputin-ai/node",
 			"@rasputin-ai/elysia",
 			"@rasputin-ai/express",
+			"@rasputin-ai/fastify",
 			"@rasputin-ai/hono",
 			"@rasputin-ai/sveltekit"
 		]
