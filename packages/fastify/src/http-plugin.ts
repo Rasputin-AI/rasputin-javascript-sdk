@@ -124,17 +124,17 @@ export const createFastifyPlugin = (
 					request: { method: request.method },
 				});
 
-                requestScopes.set(request, scope);
+				requestScopes.set(request, scope);
 
-                mergeRequestMetadata(scope, {
+				mergeRequestMetadata(scope, {
 					method: request.method,
 					route: requestRoutePattern(request),
 				});
 
-                const complete = () => completeScope(client, request, reply);
+				const complete = () => completeScope(client, request, reply);
 				requestCompleters.set(request, complete);
 
-                reply.raw.once('finish', complete);
+				reply.raw.once('finish', complete);
 				reply.raw.once('close', complete);
 			} catch {
 				hookDone();
