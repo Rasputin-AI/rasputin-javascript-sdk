@@ -18,22 +18,60 @@ export type EncodedExecutionMetricsUpload = {
 	expiresAtMs: number;
 };
 
-type CoverageLoss = Pick<FunctionMetricsCoverage, 'dropped_unexportable' | 'dropped_queue_budget'>;
+type CoverageLoss = Pick<
+	FunctionMetricsCoverage,
+	'dropped_unexportable' | 'dropped_queue_budget' | 'dropped_late_completion'
+>;
 
 const minuteMarks = (minute: ExecutionMetricsMinute): number => {
 	const next = minute.started_executions + minute.completed_executions;
 	return Number.isSafeInteger(next) ? next : Number.MAX_SAFE_INTEGER;
 };
 
+const bucketExpiresAtMs = (bucketStart: string): number | undefined => {
+	const bucket = parseFunctionMetricsBucketStart(bucketStart);
+	if (bucket === undefined) return undefined;
+	return bucket + FUNCTION_METRICS_MINUTE_MS + FUNCTION_METRICS_BUCKET_LATENESS_MS;
+};
+
 const expiresAtMsFor = (batch: ExecutionMetricsBatch, nowMs: number): number => {
-	let oldest: number | undefined;
+	let earliest: number | undefined;
 	for (const start of batch.coverage.covered_bucket_starts) {
-		const bucket = parseFunctionMetricsBucketStart(start);
-		if (bucket === undefined) continue;
-		if (oldest === undefined || bucket < oldest) oldest = bucket;
+		const expires = bucketExpiresAtMs(start);
+		if (expires === undefined) continue;
+		if (earliest === undefined || expires < earliest) earliest = expires;
 	}
-	if (oldest === undefined) return nowMs + FUNCTION_METRICS_BUCKET_LATENESS_MS;
-	return oldest + FUNCTION_METRICS_MINUTE_MS + FUNCTION_METRICS_BUCKET_LATENESS_MS;
+
+	if (earliest === undefined) return nowMs + FUNCTION_METRICS_BUCKET_LATENESS_MS;
+	return earliest;
+};
+
+const minuteAlreadyExpired = (minute: ExecutionMetricsMinute, nowMs: number): boolean => {
+	const expires = bucketExpiresAtMs(minute.bucket_start);
+	return expires !== undefined && expires <= nowMs;
+};
+
+const hasCoverageLoss = (coverage: FunctionMetricsCoverage): boolean =>
+	Object.entries(coverage).some(
+		([key, value]) => key !== 'covered_bucket_starts' && typeof value === 'number' && value > 0,
+	);
+
+const liveMinutesOf = (
+	batch: ExecutionMetricsBatch,
+	nowMs: number,
+): { live: ExecutionMetricsMinute[]; droppedLate: number } => {
+	const live: ExecutionMetricsMinute[] = [];
+
+	let droppedLate = 0;
+	for (const minute of batch.minutes) {
+		if (minuteAlreadyExpired(minute, nowMs)) {
+			droppedLate += minuteMarks(minute);
+			continue;
+		}
+		live.push(minute);
+	}
+
+	return { live, droppedLate };
 };
 
 const zeroLossCoverage = (coverage: FunctionMetricsCoverage): FunctionMetricsCoverage => ({
@@ -85,6 +123,7 @@ const withLoss = (batch: ExecutionMetricsBatch, loss: CoverageLoss): ExecutionMe
 		...batch.coverage,
 		dropped_unexportable: batch.coverage.dropped_unexportable + loss.dropped_unexportable,
 		dropped_queue_budget: batch.coverage.dropped_queue_budget + loss.dropped_queue_budget,
+		dropped_late_completion: batch.coverage.dropped_late_completion + loss.dropped_late_completion,
 	},
 });
 
@@ -148,11 +187,41 @@ export const encodeExecutionMetricsUploads = async (
 	let extra: CoverageLoss = {
 		dropped_unexportable: 0,
 		dropped_queue_budget: input.queueDrops ?? 0,
+		dropped_late_completion: 0,
 	};
 
 	for (const batch of batches) {
-		const fitted = await encodeFitting(withLoss(batch, extra), input.nowMs, input.signal);
-		extra = { dropped_unexportable: fitted.droppedUnexportable, dropped_queue_budget: 0 };
+		const { live, droppedLate } = liveMinutesOf(batch, input.nowMs);
+
+		const loss: CoverageLoss = {
+			dropped_unexportable: extra.dropped_unexportable,
+			dropped_queue_budget: extra.dropped_queue_budget,
+			dropped_late_completion: extra.dropped_late_completion + droppedLate,
+		};
+
+		const lost = withLoss(batch, loss);
+
+		const prepared =
+			live.length === batch.minutes.length
+				? lost
+				: projectMinutes(batch, live, lost.coverage, batch.batch_id);
+
+		extra = {
+			dropped_unexportable: 0,
+			dropped_queue_budget: 0,
+			dropped_late_completion: 0,
+		};
+
+		if (prepared.minutes.length === 0 && !hasCoverageLoss(prepared.coverage)) continue;
+
+		const fitted = await encodeFitting(prepared, input.nowMs, input.signal);
+
+		extra = {
+			dropped_unexportable: fitted.droppedUnexportable,
+			dropped_queue_budget: 0,
+			dropped_late_completion: 0,
+		};
+
 		uploads.push(...fitted.uploads);
 	}
 

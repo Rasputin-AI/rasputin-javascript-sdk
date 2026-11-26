@@ -1,4 +1,6 @@
 export { scheduleInstrumentationManifestUpload } from './auto-instrumentation/schedule-instrumentation-manifest-upload';
+export type { RasputinRuntimeConfig, RasputinRuntimeHandle } from './create-rasputin-runtime';
+export { createRasputinRuntime } from './create-rasputin-runtime';
 export type { ExecutionMetricsBindings } from './execution-metrics/bind-execution-metrics';
 export {
 	bindExecutionMetrics,

@@ -8,7 +8,11 @@ type IngestBody = {
 	events: Array<{
 		message?: string;
 		runtime_state?: {
-			execution?: { kind?: string; request?: { route?: string; method?: string } };
+			execution?: {
+				kind?: string;
+				request?: { route?: string; method?: string; status?: number };
+			};
+			input?: unknown;
 			functions?: Array<{
 				functionId: string;
 				name: string;
@@ -25,6 +29,7 @@ const sdkRoot = join(import.meta.dir, '..');
 const coreDir = join(sdkRoot, 'packages/core');
 const nodeDir = join(sdkRoot, 'packages/node');
 const elysiaDir = join(sdkRoot, 'packages/elysia');
+const expressDir = join(sdkRoot, 'packages/express');
 const nodeVersion = JSON.parse(readFileSync(join(nodeDir, 'package.json'), 'utf8')) as {
 	version: string;
 };
@@ -34,6 +39,7 @@ let workDir = '';
 let packDir = '';
 const packedFiles: Record<string, string[]> = {};
 let elysiaTarball = '';
+let expressTarball = '';
 const nodeBinary = process.env.RASPUTIN_NODE_BINARY ?? 'node';
 
 type NpmPackResult = {
@@ -106,7 +112,7 @@ const assertNoSdkFunctions = (
 ) => {
 	expect(
 		functions.filter((definition) =>
-			/^@rasputin-ai\/(?:core|node|elysia)$/.test(definition.source?.packageName ?? ''),
+			/^@rasputin-ai\/(?:core|node|elysia|express)$/.test(definition.source?.packageName ?? ''),
 		),
 		'Packed instrumentation must never record SDK internals',
 	).toEqual([]);
@@ -143,6 +149,7 @@ beforeAll(async () => {
 	const coreTarball = await packPackage(coreDir);
 	const nodeTarball = await packPackage(nodeDir);
 	elysiaTarball = await packPackage(elysiaDir);
+	expressTarball = await packPackage(expressDir);
 
 	workDir = mkdtempSync(join(tmpdir(), 'rasputin-pack-smoke-'));
 	writeFileSync(
@@ -233,6 +240,75 @@ await client.flush(5_000);
 `,
 	);
 	writeFileSync(
+		join(workDir, 'express-instrumented.mjs'),
+		`import { createServer } from 'node:http';
+import express from 'express';
+import { RasputinInit } from '@rasputin-ai/express';
+
+const { client, requestMiddleware, errorMiddleware } = RasputinInit({
+  dsn: 'http://rdn_test@localhost/proj_test',
+  projectApiKey: 'rp_test',
+  environment: 'local',
+  release: 'fffffff',
+  apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},
+  moduleUrl: import.meta.url,
+  enabled: true,
+});
+
+const loadWallet = (id) => ({ id, balance: 42 });
+const handleWallet = async (id) => {
+  const wallet = loadWallet(id);
+  throw new Error(\`EXPRESS_INSTRUMENTATION_PROBE:\${wallet.id}\`);
+};
+const priceSku = (sku) => ({ sku, cents: 500 });
+const handleCharge = async (body) => {
+  const charge = priceSku(body.sku);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  throw new Error(\`EXPRESS_JSON_PROBE:\${charge.sku}\`);
+};
+
+const app = express();
+
+app.use(requestMiddleware);
+app.use(express.json());
+app.get('/wallets/:id', async (req) => {
+  await handleWallet(req.params.id);
+});
+app.post('/charges', async (req) => {
+  await handleCharge(req.body);
+});
+app.use(errorMiddleware);
+app.use((_error, _req, res, _next) => {
+  res.status(500).json({ message: 'handled-by-app' });
+});
+
+const httpServer = createServer(app);
+await new Promise((resolve, reject) => {
+  httpServer.listen(0, '127.0.0.1', () => resolve());
+  httpServer.once('error', reject);
+});
+const address = httpServer.address();
+if (!address || typeof address === 'string') throw new Error('no listening port');
+const response = await fetch(\`http://127.0.0.1:\${address.port}/wallets/wallet-1\`);
+if (response.status !== 500) throw new Error(\`unexpected status: \${response.status}\`);
+const body = await response.json();
+if (body.message !== 'handled-by-app') throw new Error(\`unexpected body: \${JSON.stringify(body)}\`);
+const chargeResponse = await fetch(\`http://127.0.0.1:\${address.port}/charges\`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ sku: 'sku_1' }),
+});
+if (chargeResponse.status !== 500) {
+  throw new Error(\`unexpected charge status: \${chargeResponse.status}\`);
+}
+await client.flush(5_000);
+await client.close();
+await new Promise((resolve, reject) => {
+  httpServer.close((error) => (error ? reject(error) : resolve()));
+});
+`,
+	);
+	writeFileSync(
 		join(workDir, 'instrumented.cjs'),
 		`const loadInvoice = (id) => ({ id, total: 42 });
 
@@ -264,7 +340,7 @@ await client.flush(5_000);
 `,
 	);
 
-	await $`npm install --no-package-lock ${coreTarball} ${nodeTarball} ${elysiaTarball} elysia@1.4.28`.cwd(
+	await $`npm install --no-package-lock ${coreTarball} ${nodeTarball} ${elysiaTarball} ${expressTarball} elysia@1.4.28 express@5.1.0`.cwd(
 		workDir,
 	);
 }, 120_000);
@@ -393,6 +469,64 @@ describe('packed @rasputin-ai/node', () => {
 		expect(bunFunctions).toEqual(nodeFunctions);
 	}, 60_000);
 
+	const runExpressCapture = async (runtime: 'node' | 'bun') => {
+		const receivedBefore = received.length;
+		const binary = runtime === 'node' ? nodeBinary : 'bun';
+		const preloadFlag = runtime === 'node' ? '--import' : '--preload';
+		const adapter = `@rasputin-ai/express/instrument/${runtime}`;
+		const { stdout, stderr } = await runConsumer([
+			binary,
+			preloadFlag,
+			adapter,
+			'express-instrumented.mjs',
+		]);
+
+		const event = eventForProbe(receivedBefore, 'EXPRESS_INSTRUMENTATION_PROBE:wallet-1');
+		const state = event?.runtime_state;
+		if (!state) {
+			throw new Error(
+				`${runtime}/express: missing packed runtime state (stdout: ${stdout.slice(0, 500)}, stderr: ${stderr.slice(0, 500)})`,
+			);
+		}
+		expect(state.execution).toMatchObject({
+			kind: 'http',
+			request: { method: 'GET', route: '/wallets/:id', status: 500 },
+		});
+		assertNoSdkFunctions(state.functions ?? []);
+		expect(state.functions?.some((definition) => definition.name === 'handleWallet')).toBe(true);
+		expect(state.functions?.some((definition) => definition.name === 'loadWallet')).toBe(true);
+		expect(event && received.find((item) => item.events.includes(event))?.sdk_name).toBe(
+			'@rasputin-ai/express',
+		);
+
+		const jsonEvent = eventForProbe(receivedBefore, 'EXPRESS_JSON_PROBE:sku_1');
+		const jsonState = jsonEvent?.runtime_state;
+		if (!jsonState) {
+			throw new Error(
+				`${runtime}/express: missing packed JSON POST runtime state (stdout: ${stdout.slice(0, 500)}, stderr: ${stderr.slice(0, 500)})`,
+			);
+		}
+		expect(jsonState.execution).toMatchObject({
+			kind: 'http',
+			request: { method: 'POST', route: '/charges', status: 500 },
+		});
+		expect(jsonState.input).toEqual({ sku: 'sku_1' });
+		assertNoSdkFunctions(jsonState.functions ?? []);
+		expect(jsonState.functions?.some((definition) => definition.name === 'handleCharge')).toBe(
+			true,
+		);
+		expect(jsonState.functions?.some((definition) => definition.name === 'priceSku')).toBe(true);
+		return state;
+	};
+
+	test('gives Express the same automatic HTTP execution tree on Node and Bun', async () => {
+		const nodeState = await runExpressCapture('node');
+		const bunState = await runExpressCapture('bun');
+		const nodeFunctions = nodeState?.events?.map(({ functionId }) => functionId).filter(Boolean);
+		const bunFunctions = bunState?.events?.map(({ functionId }) => functionId).filter(Boolean);
+		expect(bunFunctions).toEqual(nodeFunctions);
+	}, 60_000);
+
 	test('installs from tarball and resolves under bun', async () => {
 		const event = await runCapture('bun');
 
@@ -408,6 +542,8 @@ describe('packed @rasputin-ai/node', () => {
 		expect(existsSync(join(nodeDir, 'dist/instrument/node.js'))).toBe(true);
 		expect(existsSync(join(elysiaDir, 'dist/instrument/bun.js'))).toBe(true);
 		expect(existsSync(join(elysiaDir, 'dist/instrument/node.js'))).toBe(true);
+		expect(existsSync(join(expressDir, 'dist/instrument/bun.js'))).toBe(true);
+		expect(existsSync(join(expressDir, 'dist/instrument/node.js'))).toBe(true);
 
 		for (const files of Object.values(packedFiles)) {
 			expect(
@@ -428,5 +564,10 @@ describe('packed @rasputin-ai/node', () => {
 		expect(elysiaTarball.endsWith('.tgz')).toBe(true);
 		expect(elysiaFiles).toContain('dist/instrument/bun.js');
 		expect(elysiaFiles).toContain('dist/instrument/node.js');
+
+		const expressFiles = packedFiles[expressDir] ?? [];
+		expect(expressTarball.endsWith('.tgz')).toBe(true);
+		expect(expressFiles).toContain('dist/instrument/bun.js');
+		expect(expressFiles).toContain('dist/instrument/node.js');
 	});
 });

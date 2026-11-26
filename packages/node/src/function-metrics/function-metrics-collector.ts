@@ -333,11 +333,29 @@ export const createFunctionMetricsCollector = (
 		}
 	};
 
+	const markedSeries = (table: FunctionMetricsMinuteTable): FunctionMetricsMinuteTable => {
+		const marked: FunctionMetricsMinuteTable = new Map();
+
+		for (const [functionHandle, byExecution] of table) {
+			const copied = new Map<number, FunctionMetricsSeries>();
+			for (const [executionHandle, series] of byExecution) {
+				if (seriesHasMarks(series)) copied.set(executionHandle, series);
+			}
+			if (copied.size > 0) marked.set(functionHandle, copied);
+		}
+
+		return marked;
+	};
+
 	const closeMinute = (minute: number, table: FunctionMetricsMinuteTable) => {
 		active.delete(minute);
 		activeSeries -= countSeries(table);
 		if (minute > lastClosedMinute) lastClosedMinute = minute;
-		appendQueue({ minute, series: table, bytes: tableBytes(table) });
+		const marked = markedSeries(table);
+		const markedBytes = tableBytes(marked);
+		stateBytes -= tableBytes(table) - markedBytes;
+		if (stateBytes < 0) stateBytes = 0;
+		appendQueue({ minute, series: marked, bytes: markedBytes });
 	};
 
 	const rotate = (currentMinute: number) => {

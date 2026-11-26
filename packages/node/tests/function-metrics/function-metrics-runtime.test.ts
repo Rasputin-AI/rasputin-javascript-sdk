@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { functionMetricsTraceDeclaration, validateFunctionMetricsBatch } from '@rasputin-ai/core';
+import {
+	FUNCTION_METRICS_MINUTE_MS,
+	functionMetricsTraceDeclaration,
+	validateFunctionMetricsBatch,
+} from '@rasputin-ai/core';
 import {
 	transformSource,
 	withFunctionMetricDeclarationRegistration,
 } from '@rasputin-ai/instrumentation';
 import { encodeFunctionPlan } from '@rasputin-ai/recorder';
+import { createExecutionMetricsCollector } from '../../src/execution-metrics/execution-metrics-collector';
 import {
 	installAutomaticExecutionRuntime,
 	resetAutomaticExecutionRuntime,
@@ -218,6 +223,39 @@ describe('function metrics runtime', () => {
 		expect(execution.getStats().successfulExecutionsDiscarded).toBeGreaterThan(0);
 	});
 
+	test('a skipped route without function calls does not occupy a function-metrics slot', () => {
+		for (const enabled of [false, true]) {
+			const collector = createFunctionMetricsCollector({
+				environment: 'local',
+				release: 'abcdef1',
+				producerId: PRODUCER_ID,
+				batchId: () => '00000000-0000-4000-8000-000000000002',
+				limits: { maxExecutionTypes: 1 },
+			});
+			const execution = createExecutionRecorder({ enabled }, { functionMetrics: collector });
+			const skipped = execution.createScope({
+				kind: 'http',
+				request: { method: 'GET', route: '/skip/fixed' },
+			});
+			skipped.mergeMetadata({ request: { route: '/orders/:id' } });
+			skipped.finish();
+
+			const health = execution.createScope({
+				kind: 'http',
+				request: { method: 'GET', route: '/health' },
+			});
+			health.run(() => execution.runFunction('checkHealth', [], () => 'ok'));
+			health.finish();
+
+			const batch = collector.drain({ flushAll: true })[0];
+			expect(batch?.execution_types).toEqual([{ execution_key: 'http:GET:/health' }]);
+			expect(batch?.minutes[0]).toMatchObject({
+				started_calls: 1,
+				completed_calls: 1,
+			});
+		}
+	});
+
 	test('a disabled recorder still counts metrics when a collector is attached', () => {
 		const collector = collectorFor();
 		const execution = createExecutionRecorder({ enabled: false }, { functionMetrics: collector });
@@ -234,6 +272,140 @@ describe('function metrics runtime', () => {
 			duration_sample_count: 1,
 		});
 		expect(execution.getStats().functionCallsObserved).toBe(0);
+	});
+
+	test('a named job records execution start in the original minute', () => {
+		for (const enabled of [false, true]) {
+			const startMs = Date.parse('2026-11-01T00:00:00.000Z');
+			let wall = startMs;
+			const executionMetrics = createExecutionMetricsCollector({
+				environment: 'local',
+				release: 'abcdef1',
+				producerId: PRODUCER_ID,
+				clock: {
+					monotonicNs: () => BigInt(wall - startMs) * 1_000_000n,
+					wallTimeMs: () => wall,
+				},
+				batchId: () => '00000000-0000-4000-8000-000000000003',
+			});
+			const execution = createExecutionRecorder({ enabled }, { executionMetrics });
+			const scope = execution.createScope({ kind: 'job', name: 'billing' });
+			const live = executionMetrics.drain({ flushAll: true })[0];
+			expect(live?.execution_types).toEqual([{ execution_key: 'job:billing' }]);
+			expect(live?.minutes[0]).toMatchObject({
+				bucket_start: '2026-11-01T00:00:00.000Z',
+				started_executions: 1,
+				completed_executions: 0,
+			});
+
+			wall += FUNCTION_METRICS_MINUTE_MS;
+			scope.finish();
+			const finished = executionMetrics.drain({ flushAll: true })[0];
+			expect(finished?.execution_types).toEqual([{ execution_key: 'job:billing' }]);
+			expect(finished?.minutes[0]).toMatchObject({
+				bucket_start: '2026-11-01T00:01:00.000Z',
+				started_executions: 0,
+				completed_executions: 1,
+			});
+		}
+	});
+
+	test('HTTP credits execution start to the original minute under the final route', () => {
+		for (const enabled of [false, true]) {
+			const startMs = Date.parse('2026-11-01T00:00:00.000Z');
+			let wall = startMs;
+			const executionMetrics = createExecutionMetricsCollector({
+				environment: 'local',
+				release: 'abcdef1',
+				producerId: PRODUCER_ID,
+				clock: {
+					monotonicNs: () => BigInt(wall - startMs) * 1_000_000n,
+					wallTimeMs: () => wall,
+				},
+				batchId: () => '00000000-0000-4000-8000-000000000003',
+			});
+			const execution = createExecutionRecorder({ enabled }, { executionMetrics });
+			const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+			scope.mergeMetadata({ request: { route: '/skip/fixed' } });
+			scope.mergeMetadata({ request: { route: '/skip/:id' } });
+			expect(executionMetrics.drain({ flushAll: true })).toEqual([]);
+			wall += FUNCTION_METRICS_MINUTE_MS;
+			scope.finish();
+			const rows = executionMetrics.drain({ flushAll: true }).flatMap((batch) => {
+				const index = batch.execution_types.findIndex(
+					(entry) => entry.execution_key === 'http:GET:/skip/:id',
+				);
+				return batch.minutes.filter((minute) => minute.execution_type_index === index);
+			});
+			expect(rows).toHaveLength(2);
+			expect(rows[0]).toMatchObject({
+				bucket_start: '2026-11-01T00:00:00.000Z',
+				started_executions: 1,
+				completed_executions: 0,
+			});
+			expect(rows[1]).toMatchObject({
+				bucket_start: '2026-11-01T00:01:00.000Z',
+				started_executions: 0,
+				completed_executions: 1,
+			});
+		}
+	});
+
+	test('a disabled recorder commits execution metrics at finish under the final route', () => {
+		const executionMetrics = createExecutionMetricsCollector({
+			environment: 'local',
+			release: 'abcdef1',
+			producerId: PRODUCER_ID,
+			batchId: () => '00000000-0000-4000-8000-000000000003',
+		});
+		const execution = createExecutionRecorder({ enabled: false }, { executionMetrics });
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		scope.mergeMetadata({ request: { route: '/skip/fixed' } });
+		expect(executionMetrics.drain({ flushAll: true })).toEqual([]);
+		scope.mergeMetadata({ request: { route: '/skip/:id' } });
+		expect(executionMetrics.drain({ flushAll: true })).toEqual([]);
+		scope.finish();
+		const batch = executionMetrics.drain({ flushAll: true })[0];
+		expect(batch?.execution_types).toEqual([{ execution_key: 'http:GET:/skip/:id' }]);
+		expect(batch?.minutes[0]).toMatchObject({
+			started_executions: 1,
+			completed_executions: 1,
+			failed_executions: 0,
+		});
+	});
+
+	test('an unsupported final key does not count the skipped route when the recorder is off', () => {
+		const executionMetrics = createExecutionMetricsCollector({
+			environment: 'local',
+			release: 'abcdef1',
+			producerId: PRODUCER_ID,
+			batchId: () => '00000000-0000-4000-8000-000000000003',
+		});
+		const execution = createExecutionRecorder({ enabled: false }, { executionMetrics });
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		scope.mergeMetadata({ request: { route: '/skip/fixed' } });
+		scope.mergeMetadata({ request: { route: '/skip/fixed?x=1' } });
+		scope.finish();
+		const offBatch = executionMetrics.drain({ flushAll: true })[0];
+		expect(offBatch?.execution_types).toEqual([]);
+		expect(offBatch?.coverage.skipped_unresolved_execution_type).toBe(1);
+	});
+
+	test('an unsupported final key does not count the skipped route when the recorder is on', () => {
+		const executionMetrics = createExecutionMetricsCollector({
+			environment: 'local',
+			release: 'abcdef1',
+			producerId: PRODUCER_ID,
+			batchId: () => '00000000-0000-4000-8000-000000000003',
+		});
+		const execution = createExecutionRecorder({ enabled: true }, { executionMetrics });
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		scope.mergeMetadata({ request: { route: '/skip/fixed' } });
+		scope.mergeMetadata({ request: { route: '/skip/fixed?x=1' } });
+		scope.finish();
+		const onBatch = executionMetrics.drain({ flushAll: true })[0];
+		expect(onBatch?.execution_types).toEqual([]);
+		expect(onBatch?.coverage.skipped_unresolved_execution_type).toBe(1);
 	});
 
 	test('a disabled recorder still samples metrics durations', () => {

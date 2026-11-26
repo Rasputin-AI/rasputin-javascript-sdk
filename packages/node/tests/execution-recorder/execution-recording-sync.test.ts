@@ -164,6 +164,89 @@ describe('execution recording sync', () => {
 		expect(b.consumeSession('job:sync')?.sessionId).toBe('s1');
 	});
 
+	test('consume still admits a session that expired after the request started', async () => {
+		let now = 1_000;
+		const coordinator = createCoordinator(
+			async () =>
+				Response.json({
+					activations: [],
+					sessions: [
+						{
+							id: 's1',
+							execution_key: 'job:sync',
+							expires_at: new Date(1_500).toISOString(),
+							requested_count: 1,
+							overrides: null,
+							status: 'active',
+						},
+					],
+				}),
+			undefined,
+			() => now,
+		);
+		await coordinator.flush(1_000);
+		expect(coordinator.peekSessions().get('job:sync')).toBeDefined();
+		now = 1_600;
+		expect(coordinator.peekSessions().size).toBe(0);
+		expect(coordinator.consumeSession('job:sync')?.sessionId).toBe('s1');
+		expect(coordinator.consumeSession('job:sync')).toBeUndefined();
+	});
+
+	test('a refresh that omits an expired session still admits an in-flight request', async () => {
+		let now = 1_000;
+		let listSession = true;
+		const coordinator = createCoordinator(
+			async (input) => {
+				if (String(input).endsWith('/recordings')) {
+					return Response.json({ ok: true, received: 1, rejected: 0 });
+				}
+				return Response.json({
+					activations: [],
+					sessions: listSession
+						? [
+								{
+									id: 's1',
+									execution_key: 'http:GET:/orders/:id',
+									expires_at: new Date(1_500).toISOString(),
+									requested_count: 1,
+									overrides: null,
+									status: 'active',
+								},
+							]
+						: [],
+				});
+			},
+			undefined,
+			() => now,
+		);
+		await coordinator.flush(1_000);
+		const uploads: SessionRecordingPayload[] = [];
+		const runtime = createExecutionRecorder(
+			{ enabled: true },
+			{
+				nowMs: () => now,
+				sessionCaptureSnapshot: coordinator.peekSessions,
+				consumeSession: coordinator.consumeSession,
+				onSessionRecording: (payload) => uploads.push(payload),
+			},
+		);
+		const scope = runtime.createScope({ kind: 'http', request: { method: 'GET' } });
+		now = 1_600;
+		listSession = false;
+		await coordinator.flush(1_000);
+		expect(coordinator.peekSessions().size).toBe(0);
+		scope.mergeMetadata({ request: { route: '/orders/:id' } });
+		scope.run(() => 'ok');
+		scope.finish();
+		expect(uploads).toHaveLength(1);
+
+		const late = runtime.createScope({ kind: 'http', request: { method: 'GET' } });
+		late.mergeMetadata({ request: { route: '/orders/:id' } });
+		late.run(() => 'ok');
+		late.finish();
+		expect(uploads).toHaveLength(1);
+	});
+
 	test('cancel drops unused sessions and still uploads already captured recordings', async () => {
 		const received: Captured[] = [];
 		let cancelled = false;

@@ -4,39 +4,11 @@
  * intentionally limited to lifecycle wiring; recording, serialization, and safety policy stay in
  * the framework-neutral Node recorder.
  */
+import type { RasputinExecution, RasputinNodeClient, RasputinNodeOptions } from '@rasputin-ai/node';
 import {
-	type CaptureContext,
-	copyRedactKeys,
-	createClient,
-	isClientEnabled,
-	parseDsn,
-	type RasputinClient,
-	type RasputinOptions,
-	resolveClientActivation,
-	resolveEndpointUrls,
-	scheduleAnnounceDeploy,
-} from '@rasputin-ai/core';
-import type {
-	ExecutionRecorderOptions,
-	RasputinExecution,
-	RasputinNodeClient,
-} from '@rasputin-ai/node';
-import {
-	type AdaptiveRecordingPolicy,
-	bindAdaptiveRecorder,
-	bindExecutionMetrics,
-	bindFunctionMetrics,
-	createDynamicDurationSampleBuckets,
-	createExecutionRecorder,
-	type ExecutionMetricsBindings,
+	createRasputinRuntime,
 	type ExecutionRuntime,
 	type ExecutionRuntimeScope,
-	type FunctionMetricsBindings,
-	installAutomaticExecutionRuntime,
-	installGlobalHandlers,
-	releaseExecutionMetricsBindings,
-	releaseFunctionMetricsBindings,
-	scheduleInstrumentationManifestUpload,
 } from '@rasputin-ai/node/internal';
 import { Elysia } from 'elysia';
 import type { HigherOrderFunction } from 'elysia/types';
@@ -52,39 +24,7 @@ export type RasputinElysia = {
 	plugin: RasputinElysiaPlugin;
 };
 
-export type RasputinElysiaOptions = RasputinOptions & {
-	/**
-	 * Limits and redaction for the runtime recorder. Recording is on unless you
-	 * set `enabled: false`. Successful requests and jobs are not kept.
-	 */
-	executionRecorder?: ExecutionRecorderOptions;
-	/**
-	 * Observe `uncaughtException` / nonfatal `unhandledRejection`. Default true.
-	 * Rasputin does not become the host crash/recovery owner: it exits only when
-	 * it is the sole `uncaughtException` listener. Set false when the host owns
-	 * process diagnostics.
-	 */
-	installGlobalHandlers?: boolean;
-	/**
-	 * Install SIGINT / SIGTERM / beforeExit flush hooks. Default true.
-	 * Set false when the host owns process shutdown.
-	 */
-	installTransportSignalHandlers?: boolean;
-	/**
-	 * Measure durations on a progressive schedule shared by function metrics,
-	 * execution metrics, and lightweight execution recording. Default false
-	 * times every eligible call and execution. True counts every call,
-	 * execution, and failure, and times a subset. Function durations are
-	 * keyed by function, direct caller, and execution type. Execution
-	 * durations use a separate counter per execution type so they cannot
-	 * move function sampling. Counters reset hourly. After 5,000 samples
-	 * the tail rate still samples. Selected sessions, activations, and full
-	 * capture still record every duration; metric duration statistics follow
-	 * this schedule so incident traffic does not bias aggregates. Invalid
-	 * values are treated as false.
-	 */
-	dynamicDurationSampling?: boolean;
-};
+export type RasputinElysiaOptions = RasputinNodeOptions;
 
 /** @internal Test seams for exercising the integration without mutating process globals. */
 type RasputinElysiaHooks = {
@@ -97,87 +37,9 @@ type RasputinElysiaHooks = {
 
 type ElysiaRequestHandler = (request: Request) => Response | Promise<Response>;
 
-const publicExecution = (runtime: ExecutionRuntime): RasputinExecution => ({
-	createScope: (metadata) => {
-		const scope = runtime.createScope(metadata);
-		return {
-			run: scope.run,
-			observeError: scope.observeError,
-			finish: scope.finish,
-			captureInput: scope.captureInput,
-		};
-	},
-	trace: runtime.trace,
-	getStats: runtime.getStats,
-});
+const CONTEXT_BODY = 'body';
 
-const withExecution = (
-	client: RasputinClient,
-	runtime: ExecutionRuntime,
-	installRuntime: boolean,
-	manifest: {
-		projectApiKey: string;
-		release: string;
-		apiUrl?: string;
-		fetch?: RasputinElysiaHooks['fetch'];
-		enabled: boolean;
-		sourceRoot?: string;
-		sourceRoots?: Record<string, string>;
-		logSuccess?: boolean;
-	},
-	uninstallHandlers: () => void = () => {},
-	policy?: AdaptiveRecordingPolicy,
-	metrics?: FunctionMetricsBindings,
-	executionMetrics?: ExecutionMetricsBindings,
-): { client: RasputinNodeClient; startManifestUpload: () => void } => {
-	const uninstallRuntime = installRuntime ? installAutomaticExecutionRuntime(runtime) : () => {};
-	const manifestUpload = scheduleInstrumentationManifestUpload({
-		...manifest,
-		deferStart: true,
-	});
-	const execution = publicExecution(runtime);
-	return {
-		client: {
-			...client,
-			execution,
-			getStats: () => ({ ...client.getStats(), recorder: execution.getStats() }),
-			verifyConfiguration: manifestUpload.verify,
-			captureException: (error: unknown, context?: CaptureContext) => {
-				const result = client.captureException(error, context);
-				manifestUpload.flushSoon();
-				return result;
-			},
-			flush: async (timeoutMs?: number) => {
-				const startedAt = Date.now();
-				await client.flush(timeoutMs);
-				if (timeoutMs === undefined) {
-					await policy?.flush();
-					await metrics?.exporter.flush();
-					await executionMetrics?.exporter.flush();
-					await manifestUpload.wait();
-					return;
-				}
-				await policy?.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
-				await metrics?.exporter.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
-				await executionMetrics?.exporter.flush(Math.max(0, timeoutMs - (Date.now() - startedAt)));
-				await manifestUpload.wait(Math.max(0, timeoutMs - (Date.now() - startedAt)));
-			},
-			close: async () => {
-				uninstallHandlers();
-				uninstallRuntime();
-				runtime.close();
-				manifestUpload.disconnect();
-				const startedAt = Date.now();
-				await policy?.close();
-				await releaseFunctionMetricsBindings(metrics);
-				await releaseExecutionMetricsBindings(executionMetrics);
-				await client.close();
-				await manifestUpload.wait(Math.max(0, 2_000 - (Date.now() - startedAt)));
-			},
-		},
-		startManifestUpload: manifestUpload.start,
-	};
-};
+const requestScopes = new WeakMap<Request, ExecutionRuntimeScope>();
 
 const toStatus = (status: number | string | undefined): number | undefined => {
 	if (typeof status === 'number' && Number.isFinite(status)) return status;
@@ -207,8 +69,6 @@ const finishExecution = (
 	}
 };
 
-const requestScopes = new WeakMap<Request, ExecutionRuntimeScope>();
-
 const observeExecutionError = (scope: ExecutionRuntimeScope, error: unknown) => {
 	try {
 		return scope.observeError(error);
@@ -228,8 +88,6 @@ const mergeRequestMetadata = (
 		// Label completion cannot affect the host request.
 	}
 };
-
-const CONTEXT_BODY = 'body';
 
 const captureParsedRequestBody = (scope: ExecutionRuntimeScope | undefined, parsed: unknown) => {
 	if (!scope || parsed === undefined) return;
@@ -251,12 +109,14 @@ const buildPlugin = (
 				kind: 'http',
 				request: { method: request.method || initialRequest.method },
 			});
+
 			try {
 				requestScopes.set(request, scope);
 				requestScopes.set(initialRequest, scope);
 			} catch {
 				// Scope lookup is best-effort; capture without it stays exception-only.
 			}
+
 			return scope.run(() => {
 				const response = handler(request);
 				if (isNativeResponsePromise(response)) {
@@ -348,139 +208,27 @@ export function RasputinInit(
 	options: RasputinElysiaOptions,
 	hooks: RasputinElysiaHooks = {},
 ): RasputinElysia {
-	try {
-		const {
-			installGlobalHandlers: installProcessHandlers = options.installGlobalHandlers !== false,
-			fetch,
-			announceDeploy,
-			installTransportSignalHandlers = options.installTransportSignalHandlers,
-		} = hooks;
+	const {
+		installGlobalHandlers: installProcessHandlers = options.installGlobalHandlers,
+		fetch,
+		announceDeploy,
+		installTransportSignalHandlers = options.installTransportSignalHandlers,
+	} = hooks;
 
-		const enabled = isClientEnabled(options);
-		const activation = resolveClientActivation({
-			enabled: options.enabled,
-			dsn: options.dsn,
-			projectApiKey: options.projectApiKey,
-			apiUrl: options.apiUrl,
-			release: options.release,
-			environment: options.environment,
-		});
-		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
-		const durationSampling = options.dynamicDurationSampling === true;
-		const metrics = activation.enabled
-			? bindFunctionMetrics({
-					clientEnabled: true,
-					environment: activation.environment,
-					release: activation.release,
-					ingestToken: activation.ingestToken,
-					apiUrl: activation.apiUrl,
-					fetch,
-					sampledMeasurementFormat: durationSampling,
-				})
-			: undefined;
-		const executionMetrics = activation.enabled
-			? bindExecutionMetrics({
-					clientEnabled: true,
-					environment: activation.environment,
-					release: activation.release,
-					ingestToken: activation.ingestToken,
-					apiUrl: activation.apiUrl,
-					fetch,
-					sampledMeasurementFormat: durationSampling,
-				})
-			: undefined;
-		const observeExecutions = recorderEnabled || Boolean(metrics) || Boolean(executionMetrics);
-		const durationSampler =
-			durationSampling && observeExecutions
-				? createDynamicDurationSampleBuckets({ nowMs: () => Date.now() })
-				: undefined;
-		const { runtime, policy } = bindAdaptiveRecorder({
-			executionRecorder: options.executionRecorder,
-			recorderEnabled,
-			dsn: options.dsn,
-			projectApiKey: options.projectApiKey,
-			apiUrl: options.apiUrl,
-			release: options.release,
-			environment: options.environment,
-			fetch,
-			enabled: options.enabled,
-			sdkName: SDK_NAME,
-			sdkVersion: SDK_VERSION,
-			functionMetrics: metrics?.collector,
-			executionMetrics: executionMetrics?.collector,
-			durationSampler,
-		});
+	const { client, runtime, observeExecutions, startStartupWork } = createRasputinRuntime(options, {
+		sdkName: SDK_NAME,
+		sdkVersion: SDK_VERSION,
+		fetch,
+		installGlobalHandlers: installProcessHandlers,
+		installTransportSignalHandlers,
+		announceDeploy,
+		deferStartupWork: true,
+	});
 
-		const client = createClient(options, {
-			fetch,
-			announceDeploy: false,
-			installTransportSignalHandlers,
-			sdkVersion: SDK_VERSION,
-			sdkName: SDK_NAME,
-			redactKeys: copyRedactKeys(options.executionRecorder?.redactKeys),
-			resolveObservation: (observation) => runtime.getErrorState(observation),
-		});
+	// Announce and manifest upload wait for listen so a self-hosted API can reach its own /deploy.
+	const plugin = buildPlugin(client, runtime, observeExecutions).onStart(() => {
+		startStartupWork();
+	});
 
-		let uninstallHandlers = () => {};
-		const { client: wrappedClient, startManifestUpload } = withExecution(
-			client,
-			runtime,
-			observeExecutions,
-			{
-				projectApiKey: options.projectApiKey,
-				release: options.release,
-				apiUrl: options.apiUrl,
-				fetch,
-				enabled,
-				sourceRoot: options.sourceRoot,
-				sourceRoots: options.sourceRoots,
-				logSuccess: options.logSuccess,
-			},
-			() => uninstallHandlers(),
-			policy,
-			metrics,
-			executionMetrics,
-		);
-
-		if (enabled && installProcessHandlers) {
-			uninstallHandlers = installGlobalHandlers(wrappedClient);
-		}
-
-		// Announce after listen so a self-hosted API can reach its own /deploy.
-		const plugin = buildPlugin(wrappedClient, runtime, observeExecutions).onStart(() => {
-			startManifestUpload();
-			if (!enabled || announceDeploy === false) return;
-			const parsed = parseDsn(options.dsn);
-			const apiUrl =
-				typeof options.apiUrl === 'string' && options.apiUrl.trim()
-					? options.apiUrl.trim()
-					: parsed?.apiUrl;
-			if (!apiUrl) return;
-			scheduleAnnounceDeploy({
-				deployUrl: resolveEndpointUrls(apiUrl).deployUrl,
-				projectApiKey: options.projectApiKey,
-				environment: options.environment,
-				release: options.release,
-				fetch,
-			});
-		});
-
-		return {
-			client: wrappedClient,
-			plugin,
-		};
-	} catch {
-		const client = createClient({ ...options, enabled: false });
-		const runtime = createExecutionRecorder({ enabled: false });
-		const { client: wrappedClient } = withExecution(client, runtime, false, {
-			projectApiKey: options.projectApiKey,
-			release: options.release,
-			apiUrl: options.apiUrl,
-			enabled: false,
-			sourceRoot: options.sourceRoot,
-			sourceRoots: options.sourceRoots,
-			logSuccess: options.logSuccess,
-		});
-		return { client: wrappedClient, plugin: buildPlugin(wrappedClient, runtime, false) };
-	}
+	return { client, plugin };
 }

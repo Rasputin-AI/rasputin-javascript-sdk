@@ -28,6 +28,8 @@ const DEFAULT_POLL_INTERVAL_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 5_000;
 const MAX_RETRIES = 5;
 const MAX_POLL_JITTER_MS = 2_000;
+const UPLOAD_GRACE_MS = 60_000;
+const MAX_RETAINED_SESSIONS = 256;
 
 type ExecutionRecordingCoordinator = AdaptiveRecordingPolicy & {
 	peekSessions: () => ReadonlyMap<string, SessionCaptureView>;
@@ -101,6 +103,7 @@ export const createExecutionRecordingCoordinator = (
 	const cache = new Map<string, number>();
 	const pending = new Map<string, PendingNotify>();
 	const sessionsById = new Map<string, LocalSession>();
+	const retainedById = new Map<string, LocalSession>();
 	const completedSessionIds = new Set<string>();
 	const recordings: SessionRecordingPayload[] = [];
 	const capabilities = ['manual_sessions', 'settings_overrides'];
@@ -157,6 +160,33 @@ export const createExecutionRecordingCoordinator = (
 
 	const sessionHasRoom = (session: LocalSession, atMs: number) =>
 		session.admitted < session.requestedCount && session.expiresAtMs > atMs;
+
+	const withinUploadGrace = (session: LocalSession, atMs: number) =>
+		atMs <= session.expiresAtMs + UPLOAD_GRACE_MS;
+
+	const pruneRetained = (atMs: number) => {
+		for (const [id, session] of retainedById) {
+			if (
+				completedSessionIds.has(id) ||
+				session.admitted >= session.requestedCount ||
+				!withinUploadGrace(session, atMs)
+			) {
+				retainedById.delete(id);
+			}
+		}
+		while (retainedById.size > MAX_RETAINED_SESSIONS) {
+			let oldestId: string | undefined;
+			let oldestExpires = Number.POSITIVE_INFINITY;
+			for (const [id, session] of retainedById) {
+				if (session.expiresAtMs < oldestExpires) {
+					oldestExpires = session.expiresAtMs;
+					oldestId = id;
+				}
+			}
+			if (oldestId === undefined) break;
+			retainedById.delete(oldestId);
+		}
+	};
 
 	const rebuildSessionSnapshot = () => {
 		const atMs = nowMs();
@@ -399,6 +429,7 @@ export const createExecutionRecordingCoordinator = (
 			if (!sessionId) continue;
 			completedSessionIds.add(sessionId);
 			sessionsById.delete(sessionId);
+			retainedById.delete(sessionId);
 		}
 		markSessionsDirty();
 	};
@@ -420,7 +451,7 @@ export const createExecutionRecordingCoordinator = (
 			if (!sessionId || !executionKeyValue || status !== 'active') continue;
 			if (completedSessionIds.has(sessionId)) continue;
 			if (!Number.isFinite(expiresAtMs) || expiresAtMs <= atMs || requestedCount < 1) continue;
-			const existing = sessionsById.get(sessionId);
+			const existing = sessionsById.get(sessionId) ?? retainedById.get(sessionId);
 			const overrides = parseSessionSettings(entry.overrides);
 			next.set(sessionId, {
 				sessionId,
@@ -435,8 +466,19 @@ export const createExecutionRecordingCoordinator = (
 				maxExecutionHoldMs: overrides?.maxExecutionHoldMs,
 			});
 		}
+		for (const [id, existing] of sessionsById) {
+			if (next.has(id) || completedSessionIds.has(id)) continue;
+			if (existing.expiresAtMs > atMs) continue;
+			if (existing.admitted >= existing.requestedCount) continue;
+			if (!withinUploadGrace(existing, atMs)) continue;
+			retainedById.set(id, existing);
+		}
+		for (const id of [...retainedById.keys()]) {
+			if (next.has(id) || completedSessionIds.has(id)) retainedById.delete(id);
+		}
 		sessionsById.clear();
 		for (const [id, session] of next) sessionsById.set(id, session);
+		pruneRetained(atMs);
 		markSessionsDirty();
 	};
 
@@ -651,11 +693,15 @@ export const createExecutionRecordingCoordinator = (
 		sessionId?: string,
 	): SessionCaptureView | undefined => {
 		const atMs = nowMs();
-		for (const session of sessionsById.values()) {
+		pruneRetained(atMs);
+		const candidates = [...sessionsById.values(), ...retainedById.values()];
+		for (const session of candidates) {
 			if (session.executionKey !== executionKeyValue) continue;
 			if (sessionId !== undefined && session.sessionId !== sessionId) continue;
-			if (!sessionHasRoom(session, atMs)) continue;
+			if (session.admitted >= session.requestedCount) continue;
+			if (!withinUploadGrace(session, atMs)) continue;
 			session.admitted += 1;
+			if (session.admitted >= session.requestedCount) retainedById.delete(session.sessionId);
 			markSessionsDirty();
 			return sessionView(session);
 		}
@@ -740,6 +786,7 @@ export const createExecutionRecordingCoordinator = (
 				closed = true;
 				interruptWork();
 				pending.clear();
+				retainedById.clear();
 			}
 		},
 	};

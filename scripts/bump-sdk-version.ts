@@ -37,14 +37,8 @@ const syncPackage = (name: SdkPackageName, version: string) => {
 	if (name === 'node') {
 		pkg.dependencies = { ...pkg.dependencies, '@rasputin-ai/core': version };
 	}
-	if (name === 'elysia') {
-		pkg.dependencies = {
-			...pkg.dependencies,
-			'@rasputin-ai/core': version,
-			'@rasputin-ai/node': version,
-		};
-	}
-	if (name === 'sveltekit') {
+
+	if (name === 'elysia' || name === 'express' || name === 'sveltekit') {
 		pkg.dependencies = {
 			...pkg.dependencies,
 			'@rasputin-ai/core': version,

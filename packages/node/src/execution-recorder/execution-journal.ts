@@ -14,6 +14,68 @@ const KIND_SUPPRESSED = 4;
 /** Journal payload meaning arguments or a return value were not captured. */
 export const ARGS_OMITTED = Symbol('rasputin.argsOmitted');
 
+const SESSION_CAPTURE_ID = '__rasputin_session_capture';
+const ORDINARY_VALUE = '__rasputin_ordinary_value';
+
+export type JournalRuntimeEvent = RuntimeExecutionEvent & {
+	sessionCaptureId?: string;
+	ordinaryCapture?: boolean;
+	sessionArgs?: unknown[];
+	sessionReturnValue?: unknown;
+};
+
+export const tagSessionCapture = (sessionId: string, value: unknown) => ({
+	[SESSION_CAPTURE_ID]: sessionId,
+	value,
+});
+
+export const tagOrdinaryAndSessionCapture = (
+	sessionId: string,
+	sessionValue: unknown,
+	ordinaryValue: unknown,
+) => ({
+	[SESSION_CAPTURE_ID]: sessionId,
+	[ORDINARY_VALUE]: ordinaryValue,
+	value: sessionValue,
+});
+
+const sessionCaptureOf = (payload: unknown): { sessionId: string; value: unknown } | undefined => {
+	if (typeof payload !== 'object' || payload === null) return undefined;
+	if (!Object.hasOwn(payload, SESSION_CAPTURE_ID)) return undefined;
+	const sessionId = Object.getOwnPropertyDescriptor(payload, SESSION_CAPTURE_ID)?.value;
+	if (typeof sessionId !== 'string') return undefined;
+	return {
+		sessionId,
+		value: Object.getOwnPropertyDescriptor(payload, 'value')?.value,
+	};
+};
+
+const unpackCapture = (
+	payload: unknown,
+): {
+	ordinaryPresent: boolean;
+	ordinary: unknown;
+	sessionId?: string;
+	sessionValue?: unknown;
+} => {
+	const tagged = sessionCaptureOf(payload);
+	if (!tagged) return { ordinaryPresent: true, ordinary: payload };
+	if (typeof payload !== 'object' || payload === null || !Object.hasOwn(payload, ORDINARY_VALUE)) {
+		return {
+			ordinaryPresent: false,
+			ordinary: ARGS_OMITTED,
+			sessionId: tagged.sessionId,
+			sessionValue: tagged.value,
+		};
+	}
+	return {
+		ordinaryPresent: true,
+		ordinary: Object.getOwnPropertyDescriptor(payload, ORDINARY_VALUE)?.value,
+		sessionId: tagged.sessionId,
+		sessionValue: tagged.value,
+	};
+};
+
 const NO_PARENT = 0xffffffff;
 const NO_SUPPRESSION = 0xffffffff;
 export const TIMING_UNAVAILABLE = -1n;
@@ -45,7 +107,7 @@ export type CompactSuppression = {
 };
 
 type MaterializedJournal = {
-	events: RuntimeExecutionEvent[];
+	events: JournalRuntimeEvent[];
 	functions: RuntimeFunctionDefinition[];
 };
 
@@ -301,27 +363,36 @@ export class ExecutionJournal {
 		index: number,
 		plansByRuntimeId: Array<PreparedFunctionPlan | undefined>,
 		executionStartedAtNs: bigint,
-	): RuntimeExecutionEvent | undefined {
+	): JournalRuntimeEvent | undefined {
 		const kind = this.kind[index];
 		if (kind === KIND_ENTER) {
 			const functionId = plansByRuntimeId[this.planId[index] ?? 0]?.functionId;
 			if (!functionId) return undefined;
 			const parentCallId = this.parentCallId[index] ?? NO_PARENT;
-			const payload = this.payloads[index];
+			const unpacked = unpackCapture(this.payloads[index]);
+			const inner = unpacked.ordinaryPresent ? unpacked.ordinary : ARGS_OMITTED;
 			const timestampMs = measuredRelativeMs(this.timestampNs[index] ?? TIMING_UNAVAILABLE);
 			return {
 				type: 'function_enter',
 				callId: this.callId[index] ?? 0,
 				functionId,
 				...(timestampMs === undefined ? {} : { timestampMs }),
-				...(payload === ARGS_OMITTED
+				...(inner === ARGS_OMITTED
 					? { argsOmitted: true as const }
-					: { args: Array.isArray(payload) ? payload : [] }),
+					: { args: Array.isArray(inner) ? inner : [] }),
 				...(parentCallId === NO_PARENT ? {} : { parentCallId }),
+				...(unpacked.ordinaryPresent && unpacked.sessionId
+					? { ordinaryCapture: true as const }
+					: {}),
+				...(unpacked.sessionId ? { sessionCaptureId: unpacked.sessionId } : {}),
+				...(unpacked.sessionId && unpacked.sessionValue !== ARGS_OMITTED
+					? { sessionArgs: Array.isArray(unpacked.sessionValue) ? unpacked.sessionValue : [] }
+					: {}),
 			};
 		}
 		if (kind === KIND_EXIT) {
-			const payload = this.payloads[index];
+			const unpacked = unpackCapture(this.payloads[index]);
+			const inner = unpacked.ordinaryPresent ? unpacked.ordinary : ARGS_OMITTED;
 			const timestampMs = measuredRelativeMs(this.timestampNs[index] ?? TIMING_UNAVAILABLE);
 			const durationMs = measuredRelativeMs(this.durationNs[index] ?? TIMING_UNAVAILABLE);
 			return {
@@ -329,7 +400,14 @@ export class ExecutionJournal {
 				callId: this.callId[index] ?? 0,
 				...(timestampMs === undefined ? {} : { timestampMs }),
 				...(durationMs === undefined ? {} : { durationMs }),
-				...(payload === ARGS_OMITTED ? {} : { returnValue: payload }),
+				...(inner === ARGS_OMITTED ? {} : { returnValue: inner }),
+				...(unpacked.ordinaryPresent && unpacked.sessionId
+					? { ordinaryCapture: true as const }
+					: {}),
+				...(unpacked.sessionId ? { sessionCaptureId: unpacked.sessionId } : {}),
+				...(unpacked.sessionId && unpacked.sessionValue !== ARGS_OMITTED
+					? { sessionReturnValue: unpacked.sessionValue }
+					: {}),
 			};
 		}
 		if (kind === KIND_THROW) {

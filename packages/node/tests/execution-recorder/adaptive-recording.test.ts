@@ -190,6 +190,72 @@ describe('adaptive execution recording', () => {
 		expect(enterArgs(state, 'fail')?.argsOmitted).toBe(true);
 	});
 
+	test('an active skipped route does not capture in an inactive final handler', () => {
+		const live = new Map<string, number>([['http:GET:/skip/fixed', 2_000]]);
+		const execution = createExecutionRecorder(
+			{ enabled: true },
+			{ policySnapshot: () => live, nowMs: () => 1_000 },
+		);
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		scope.mergeMetadata({ request: { route: '/skip/fixed' } });
+		scope.mergeMetadata({ request: { route: '/skip/:id' } });
+		const fail = execution.trace('src/http.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		let state: ReturnType<typeof errorState>;
+		try {
+			scope.run(() => fail('fixed'));
+		} catch (error) {
+			state = execution.getErrorState(scope.observeError(error));
+		}
+		scope.finish();
+		expect(enterArgs(state, 'fail')?.argsOmitted).toBe(true);
+		expect(enterArgs(state, 'fail')?.args).toBeUndefined();
+	});
+
+	test('always-full capture stays on after a route handoff', () => {
+		const execution = createExecutionRecorder({
+			enabled: true,
+			alwaysCaptureValues: true,
+		});
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		scope.mergeMetadata({ request: { route: '/skip/fixed' } });
+		scope.mergeMetadata({ request: { route: '/skip/:id' } });
+		const fail = execution.trace('src/http.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		let state: ReturnType<typeof errorState>;
+		try {
+			scope.run(() => fail('fixed'));
+		} catch (error) {
+			state = execution.getErrorState(scope.observeError(error));
+		}
+		scope.finish();
+		expect(enterArgs(state, 'fail')?.args).toEqual(['fixed']);
+	});
+
+	test('a later route merge can select full from the start-time snapshot', () => {
+		const live = new Map<string, number>([['http:GET:/skip/:id', 2_000]]);
+		const execution = createExecutionRecorder(
+			{ enabled: true },
+			{ policySnapshot: () => live, nowMs: () => 1_000 },
+		);
+		const scope = execution.createScope({ kind: 'http', request: { method: 'GET' } });
+		scope.mergeMetadata({ request: { route: '/skip/fixed' } });
+		scope.mergeMetadata({ request: { route: '/skip/:id' } });
+		const fail = execution.trace('src/http.ts:fail', (id: string) => {
+			throw new Error(id);
+		});
+		let state: ReturnType<typeof errorState>;
+		try {
+			scope.run(() => fail('fixed'));
+		} catch (error) {
+			state = execution.getErrorState(scope.observeError(error));
+		}
+		scope.finish();
+		expect(enterArgs(state, 'fail')?.args).toEqual(['fixed']);
+	});
+
 	test('late route merge can select full only from the start-time snapshot', () => {
 		const live = new Map<string, number>([['http:GET:/orders/:id', 2_000]]);
 		const execution = createExecutionRecorder(

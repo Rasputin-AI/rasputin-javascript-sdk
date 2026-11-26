@@ -75,7 +75,7 @@ const isInApp = (
 ) => {
 	if (isSchemePath(file)) return false;
 	if (/(^|\/)node_modules\//.test(absolute ?? file)) return false;
-	if (/^@rasputin-ai\/(?:core|node|elysia)$/.test(source?.packageName ?? '')) return false;
+	if (/^@rasputin-ai\/(?:core|node|elysia|express)$/.test(source?.packageName ?? '')) return false;
 	return underRoot || source !== undefined;
 };
 

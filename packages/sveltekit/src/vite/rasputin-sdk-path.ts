@@ -8,6 +8,7 @@ const RASPUTIN_PACKAGES = [
 	'recorder',
 	'instrumentation',
 	'elysia',
+	'express',
 	'sveltekit',
 ] as const;
 

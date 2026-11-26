@@ -29,6 +29,7 @@ describe('isRasputinSdkPath', () => {
 
 	test('matches node_modules, pnpm, bun, yarn, and packed layouts', () => {
 		expect(isRasputinSdkPath('/app/node_modules/@rasputin-ai/node/dist/internal.js')).toBe(true);
+		expect(isRasputinSdkPath('/app/node_modules/@rasputin-ai/express/dist/index.js')).toBe(true);
 		expect(isRasputinSdkPath('@rasputin-ai/node/dist/internal.js')).toBe(true);
 		expect(
 			isRasputinSdkPath(

@@ -46,10 +46,9 @@ export type ExecutionMetricsCollectorOptions = {
 };
 
 export type ExecutionMetricsState = {
-	handle: number | undefined;
-	started: boolean;
 	finished: boolean;
-	dropped: boolean;
+	started: boolean;
+	startedMinute: number;
 };
 
 const SERIES_BYTES = 256;
@@ -144,6 +143,7 @@ export type ExecutionMetricsCollector = {
 	finishExecution: (
 		state: ExecutionMetricsState,
 		input: {
+			key: string | undefined;
 			failed: boolean;
 			measure: boolean;
 			startedNs?: bigint;
@@ -201,6 +201,19 @@ export const createExecutionMetricsCollector = (
 		return handle;
 	};
 
+	const newSeries = (): ExecutionMetricsSeries => ({
+		started: 0,
+		completed: 0,
+		failed: 0,
+		sampleCount: 0,
+		sampleSumUs: 0,
+		sampleMinUs: null,
+		sampleMaxUs: null,
+		invalidTiming: 0,
+		histogram: new Uint32Array(FUNCTION_METRICS_HISTOGRAM_BUCKET_COUNT),
+		bytes: SERIES_BYTES + HISTOGRAM_BYTES,
+	});
+
 	const ensureSeries = (
 		minute: number,
 		executionHandle: number,
@@ -219,18 +232,7 @@ export const createExecutionMetricsCollector = (
 		}
 		if (!reserve(SERIES_BYTES + HISTOGRAM_BYTES)) return undefined;
 
-		const series: ExecutionMetricsSeries = {
-			started: 0,
-			completed: 0,
-			failed: 0,
-			sampleCount: 0,
-			sampleSumUs: 0,
-			sampleMinUs: null,
-			sampleMaxUs: null,
-			invalidTiming: 0,
-			histogram: new Uint32Array(FUNCTION_METRICS_HISTOGRAM_BUCKET_COUNT),
-			bytes: SERIES_BYTES + HISTOGRAM_BYTES,
-		};
+		const series = newSeries();
 		byExecution.set(executionHandle, series);
 		activeSeries += 1;
 		return series;
@@ -254,11 +256,23 @@ export const createExecutionMetricsCollector = (
 		}
 	};
 
+	const markedSeries = (table: ExecutionMetricsMinuteTable): ExecutionMetricsMinuteTable => {
+		const marked: ExecutionMetricsMinuteTable = new Map();
+		for (const [executionHandle, series] of table) {
+			if (seriesHasMarks(series)) marked.set(executionHandle, series);
+		}
+		return marked;
+	};
+
 	const closeMinute = (minute: number, table: ExecutionMetricsMinuteTable) => {
 		active.delete(minute);
 		activeSeries -= countSeries(table);
 		if (minute > lastClosedMinute) lastClosedMinute = minute;
-		appendQueue({ minute, series: table, bytes: tableBytes(table) });
+		const marked = markedSeries(table);
+		const markedBytes = tableBytes(marked);
+		stateBytes -= tableBytes(table) - markedBytes;
+		if (stateBytes < 0) stateBytes = 0;
+		appendQueue({ minute, series: marked, bytes: markedBytes });
 	};
 
 	const rotate = (currentMinute: number) => {
@@ -304,6 +318,72 @@ export const createExecutionMetricsCollector = (
 		return minute;
 	};
 
+	const bumpStarted = (series: ExecutionMetricsSeries): boolean => {
+		const started = series.started + 1;
+		if (!Number.isSafeInteger(started)) {
+			note(coverage, 'dropped_unexportable');
+			return false;
+		}
+		series.started = started;
+		return true;
+	};
+
+	const incrementStarted = (minute: number, handle: number): boolean => {
+		if (sealed) {
+			note(coverage, 'dropped_unexportable');
+			return false;
+		}
+		const current = Math.floor(clock.wallTimeMs() / FUNCTION_METRICS_MINUTE_MS);
+		rotateIfNeeded(current);
+		if (minute > current) {
+			note(coverage, 'dropped_late_completion');
+			return false;
+		}
+
+		if (minute === current || active.has(minute)) {
+			const series = ensureSeries(minute, handle);
+			if (!series) return false;
+			return bumpStarted(series);
+		}
+
+		for (const entry of queue) {
+			if (entry.minute !== minute) continue;
+			let series = entry.series.get(handle);
+			if (!series) {
+				if (!reserve(SERIES_BYTES + HISTOGRAM_BYTES)) return false;
+				series = newSeries();
+				entry.series.set(handle, series);
+				entry.bytes += series.bytes;
+			}
+			return bumpStarted(series);
+		}
+
+		if (!reserve(SERIES_BYTES + HISTOGRAM_BYTES)) return false;
+
+		const series = newSeries();
+		if (!bumpStarted(series)) {
+			stateBytes -= series.bytes;
+			if (stateBytes < 0) stateBytes = 0;
+			return false;
+		}
+
+		appendQueue({ minute, series: new Map([[handle, series]]), bytes: series.bytes });
+		return true;
+	};
+
+	const rememberStart = (state: ExecutionMetricsState, key: string | undefined) => {
+		if (state.started) return;
+		if (!key || !isCanonicalFunctionMetricsExecutionKey(key)) return;
+		const handle = internExecutionKey(key);
+		if (handle === undefined) return;
+		if (incrementStarted(state.startedMinute, handle)) state.started = true;
+	};
+
+	const bindIdentity: ExecutionMetricsCollector['bindIdentity'] = (state, key) => {
+		if (state.finished || state.started) return;
+		rememberStart(state, key);
+	};
+
 	const rememberSample = (
 		series: ExecutionMetricsSeries,
 		durationUs: number,
@@ -329,51 +409,21 @@ export const createExecutionMetricsCollector = (
 		return true;
 	};
 
-	const rememberStart = (handle: number): boolean => {
-		const minute = currentMinute(false);
-		if (minute === undefined) return false;
-		const series = ensureSeries(minute, handle);
-		if (!series) return false;
-		const started = series.started + 1;
-		if (!Number.isSafeInteger(started)) {
-			note(coverage, 'dropped_unexportable');
-			return false;
-		}
-		series.started = started;
-		return true;
-	};
-
-	const bindIdentity: ExecutionMetricsCollector['bindIdentity'] = (state, key) => {
-		if (state.finished || state.dropped || state.handle !== undefined) return;
-		if (!key) return;
-		const handle = internExecutionKey(key);
-		if (handle === undefined) {
-			state.dropped = true;
-			return;
-		}
-		state.handle = handle;
-		if (state.started) return;
-		if (rememberStart(handle)) state.started = true;
-	};
-
 	const finishExecution: ExecutionMetricsCollector['finishExecution'] = (state, input) => {
 		if (state.finished) return;
 		state.finished = true;
-		if (state.dropped) return;
 
-		if (state.handle === undefined) {
+		if (!input.key || !isCanonicalFunctionMetricsExecutionKey(input.key)) {
 			note(coverage, 'skipped_unresolved_execution_type');
 			return;
 		}
+		const handle = internExecutionKey(input.key);
+		if (handle === undefined) return;
+		rememberStart(state, input.key);
 
-		if (!state.started) {
-			if (!rememberStart(state.handle)) return;
-			state.started = true;
-		}
-
-		const minute = currentMinute(true);
+		const minute = currentMinute(false);
 		if (minute === undefined) return;
-		const series = ensureSeries(minute, state.handle);
+		const series = ensureSeries(minute, handle);
 		if (!series) return;
 
 		const completed = series.completed + 1;
@@ -448,10 +498,9 @@ export const createExecutionMetricsCollector = (
 
 	return {
 		createState: () => ({
-			handle: undefined,
-			started: false,
 			finished: false,
-			dropped: false,
+			started: false,
+			startedMinute: Math.floor(clock.wallTimeMs() / FUNCTION_METRICS_MINUTE_MS),
 		}),
 		bindIdentity,
 		finishExecution,

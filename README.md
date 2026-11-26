@@ -1,10 +1,10 @@
 # Rasputin SDK
 
-Published packages: `@rasputin-ai/core`, `@rasputin-ai/node`, `@rasputin-ai/elysia`.
+Published packages: `@rasputin-ai/core`, `@rasputin-ai/node`, `@rasputin-ai/elysia`, `@rasputin-ai/express`, `@rasputin-ai/sveltekit`.
 
-Most apps install **`@rasputin-ai/node`** (or **`@rasputin-ai/elysia`**). Start at **`0.x`** — the API is not frozen until `1.0.0`.
+Most apps install **`@rasputin-ai/node`**, **`@rasputin-ai/elysia`**, **`@rasputin-ai/express`**, or **`@rasputin-ai/sveltekit`**. Start at **`0.x`** — the API is not frozen until `1.0.0`.
 
-**Lockstep versioning:** `@rasputin-ai/core`, `@rasputin-ai/node`, and `@rasputin-ai/elysia` always share the **same version** (e.g. all `0.1.0`). `node` and `elysia` pin exact matching versions of their SDK dependencies — never `^` ranges. One release number across the board.
+**Lockstep versioning:** published SDK packages always share the **same version** (e.g. all `0.1.0`). Framework packages pin exact matching versions of their SDK dependencies — never `^` ranges. One release number across the board.
 
 **Changelog:** `CHANGELOG.md` (copied from `@rasputin-ai/core` on each release).
 
@@ -44,7 +44,7 @@ When changesets accumulate, GitHub Actions opens a **Version packages** PR. Merg
 
 ### 3. SDK publish (automatic)
 
-If the version PR includes SDK changes, CI tags `sdk-vX.Y.Z` and runs **SDK Publish**: tests, `pack-smoke`, `pack-check`, then npm publish (**core → node → elysia**).
+If the version PR includes SDK changes, CI tags `sdk-vX.Y.Z` and runs **SDK Publish**: tests, `pack-smoke`, `pack-check`, then npm publish (**core → node → elysia → express → sveltekit**).
 
 Set the `NPM_TOKEN` repository secret (npm access token with publish rights for `@rasputin-ai/*`).
 

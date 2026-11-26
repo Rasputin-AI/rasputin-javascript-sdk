@@ -7,12 +7,11 @@ import type {
 import type { EXECUTION_METRICS_SCHEMA_VERSION } from './execution-metrics-schema-version';
 
 /**
- * One execution scope is one execution. run() may be called many times;
- * finish() records completion once.
- *
- * started_executions uses the minute when the execution type first becomes
- * known. completed_executions, failed_executions, and duration use the minute
- * when finish() first runs. Those minutes can differ for long-running work.
+ * One execution scope is one execution. run() may be called many times.
+ * Start is recorded in the original minute once a final key is known: named
+ * identities at entry, HTTP after the final route. finish() records
+ * completion, outcome, and duration samples in the finish minute. Elapsed
+ * time uses the original start timestamp.
  *
  * A failed execution observed an error, threw from run(), or finished with
  * HTTP status >= 500. Child-function failures are not summed.

@@ -82,6 +82,7 @@ const emptyStats = (): ExecutionRecorderStats => ({
 type MetricsStore = {
 	execution: ExecutionMetadata;
 	executionHandle: number | undefined;
+	executionKey?: string;
 	currentFunctionId?: string;
 	startedAtNs: bigint;
 	hasError: boolean;
@@ -113,20 +114,16 @@ const definitionOf = (input: RuntimeFunctionDefinition | string): RuntimeFunctio
 	return input;
 };
 
-const bindExecutionHandle = (
+const ensureExecutionHandle = (
 	collector: FunctionMetricsCollector | undefined,
-	store: MetricsStore,
+	store: MetricsStore | undefined,
 ) => {
-	if (!collector) return;
-	store.executionHandle = collector.internExecutionKey(executionTypeKey(store.execution));
-};
-
-const bindExecutionMetricsIdentity = (
-	collector: ExecutionMetricsCollector | undefined,
-	store: MetricsStore,
-) => {
-	if (!collector || !store.executionMetrics) return;
-	collector.bindIdentity(store.executionMetrics, executionTypeKey(store.execution));
+	if (!collector || !store) return undefined;
+	const key = executionTypeKey(store.execution);
+	if (store.executionKey === key) return store.executionHandle;
+	store.executionKey = key;
+	store.executionHandle = collector.internExecutionKey(key);
+	return store.executionHandle;
 };
 
 const settleStarted = (
@@ -163,7 +160,9 @@ const runWithMetrics = <T>(
 	});
 	const startedNs = duration.measure ? tryCallClock() : undefined;
 	const functionHandle = internPreparedMetrics(collector, plan);
-	const started = startMetricsCall(collector, functionHandle, store?.executionHandle, {
+	const executionHandle =
+		functionHandle !== undefined ? ensureExecutionHandle(collector, store) : undefined;
+	const started = startMetricsCall(collector, functionHandle, executionHandle, {
 		measure: duration.selected,
 		...(duration.selected ? { startedNs } : {}),
 	});
@@ -173,7 +172,7 @@ const runWithMetrics = <T>(
 			settleStarted(
 				collector,
 				functionHandle,
-				store?.executionHandle,
+				executionHandle,
 				started,
 				result,
 				false,
@@ -184,7 +183,7 @@ const runWithMetrics = <T>(
 			settleStarted(
 				collector,
 				functionHandle,
-				store?.executionHandle,
+				executionHandle,
 				started,
 				error,
 				true,
@@ -212,15 +211,15 @@ const metricsHandle = (
 	});
 	const startedNs = duration.measure ? tryCallClock() : undefined;
 	const functionHandle = internPreparedMetrics(collector, plan);
-	const started = startMetricsCall(collector, functionHandle, store?.executionHandle, {
+	const executionHandle =
+		functionHandle !== undefined ? ensureExecutionHandle(collector, store) : undefined;
+	const started = startMetricsCall(collector, functionHandle, executionHandle, {
 		measure: duration.selected,
 		...(duration.selected ? { startedNs } : {}),
 	});
-	if (!started || functionHandle === undefined || store?.executionHandle === undefined) {
+	if (!started || functionHandle === undefined || executionHandle === undefined || !store) {
 		return passthroughHandle();
 	}
-
-	const executionHandle = store.executionHandle;
 	let failed = false;
 	let settled = false;
 	let previousFunctionId = store.currentFunctionId;
@@ -336,18 +335,22 @@ export const createMetricsOnlyRuntime = (input: {
 		};
 	}
 
+	const bindNamedExecutionMetrics = (store: MetricsStore) => {
+		if (!executionMetrics || !store.executionMetrics) return;
+		if (store.execution.kind === 'http') return;
+		executionMetrics.bindIdentity(store.executionMetrics, executionTypeKey(store.execution));
+	};
+
 	const finishScope = (store: MetricsStore, next?: Partial<ExecutionMetadata>) => {
 		if (next) {
 			mergeMetadata(store, next);
-			bindExecutionHandle(collector, store);
-			bindExecutionMetricsIdentity(executionMetrics, store);
 		}
 		if (!executionMetrics || !store.executionMetrics) return;
 		if (store.executionMetrics.finished) return;
 		const endedNs = tryCallClock();
 		const executionKey = executionTypeKey(store.execution);
-		bindExecutionMetricsIdentity(executionMetrics, store);
 		executionMetrics.finishExecution(store.executionMetrics, {
+			key: executionKey,
 			failed: executionOutcomeFailed({
 				hasError: store.hasError,
 				runFailed: store.runFailed,
@@ -371,10 +374,9 @@ export const createMetricsOnlyRuntime = (input: {
 				hasError: false,
 				runFailed: false,
 			};
-			bindExecutionHandle(collector, store);
 			if (executionMetrics) {
 				store.executionMetrics = executionMetrics.createState();
-				bindExecutionMetricsIdentity(executionMetrics, store);
+				bindNamedExecutionMetrics(store);
 			}
 			return {
 				run: (callback) =>
@@ -394,8 +396,7 @@ export const createMetricsOnlyRuntime = (input: {
 				finish: (next) => finishScope(store, next),
 				mergeMetadata: (next) => {
 					mergeMetadata(store, next);
-					bindExecutionHandle(collector, store);
-					bindExecutionMetricsIdentity(executionMetrics, store);
+					bindNamedExecutionMetrics(store);
 				},
 				captureInput: () => {},
 			};

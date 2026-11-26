@@ -446,6 +446,25 @@ describe('function metrics collector', () => {
 		expect(first[0]?.batch_id).not.toBe(second[0]?.batch_id);
 	});
 
+	test('minute rollover does not resend a flushed execution key with zero counts', () => {
+		const time = useClock();
+		const collector = collectorFor(time.clock);
+		runCall(collector, 'rf_payment', 'job:billing');
+		expect(collector.drain({ flushAll: true })[0]?.execution_types).toEqual([
+			{ execution_key: 'job:billing' },
+		]);
+
+		runCall(collector, 'rf_payment', 'job:refund');
+		time.advance(60_000);
+		const rotated = collector.drain();
+		expect(rotated[0]?.execution_types).toEqual([{ execution_key: 'job:refund' }]);
+		expect(rowsOf(rotated)[0]).toMatchObject({
+			started_calls: 1,
+			completed_calls: 1,
+			failed_calls: 0,
+		});
+	});
+
 	test('drain without flushAll keeps the current minute open', () => {
 		const time = useClock();
 		const collector = collectorFor(time.clock);

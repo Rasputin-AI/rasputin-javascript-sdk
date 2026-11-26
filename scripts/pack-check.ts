@@ -10,7 +10,7 @@ import { SDK_ROOT } from './sdk-packages';
 
 await $`bun ${join(SDK_ROOT, 'scripts/check-lockstep-versions.ts')}`;
 
-for (const name of ['core', 'node', 'elysia', 'sveltekit']) {
+for (const name of ['core', 'node', 'elysia', 'express', 'sveltekit']) {
 	const dir = join(SDK_ROOT, 'packages', name);
 	console.log(`\n— @rasputin-ai/${name} —`);
 	await $`npm run build`.cwd(dir);
