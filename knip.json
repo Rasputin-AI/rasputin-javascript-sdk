@@ -67,6 +67,16 @@
 			],
 			"project": ["src/**/*.ts", "tests/**/*.ts"]
 		},
+		"packages/hono": {
+			"ignoreDependencies": ["@rasputin-ai/core", "@rasputin-ai/node"],
+			"entry": [
+				"src/index.ts!",
+				"src/instrument/bun.ts!",
+				"src/instrument/node.ts!",
+				"tests/**/*.test.ts"
+			],
+			"project": ["src/**/*.ts", "tests/**/*.ts"]
+		},
 		"packages/sveltekit": {
 			"ignoreDependencies": ["@rasputin-ai/core", "@rasputin-ai/node"],
 			"entry": ["src/index.ts!", "src/vite/index.ts!", "src/runtime/node.ts!", "tests/**/*.ts"],

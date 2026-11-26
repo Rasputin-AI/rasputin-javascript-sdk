@@ -18,6 +18,10 @@ describe('collectPackExportErrors', () => {
 		expect(collectPackExportErrors('express')).toEqual([]);
 	});
 
+	test('hono exports only reference published dist files', () => {
+		expect(collectPackExportErrors('hono')).toEqual([]);
+	});
+
 	test('sveltekit exports only reference published dist files', () => {
 		expect(collectPackExportErrors('sveltekit')).toEqual([]);
 	});

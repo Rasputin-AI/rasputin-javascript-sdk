@@ -5,7 +5,14 @@ export const SDK_ROOT = join(import.meta.dir, '..');
 
 const SDK_MANIFEST = join(SDK_ROOT, 'package.json');
 
-export const PUBLISHABLE_PACKAGES = ['core', 'node', 'elysia', 'express', 'sveltekit'] as const;
+export const PUBLISHABLE_PACKAGES = [
+	'core',
+	'node',
+	'elysia',
+	'express',
+	'hono',
+	'sveltekit',
+] as const;
 
 export type SdkPackageName = (typeof PUBLISHABLE_PACKAGES)[number];
 

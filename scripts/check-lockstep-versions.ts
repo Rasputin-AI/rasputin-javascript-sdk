@@ -11,6 +11,7 @@ const expectedDeps: Record<SdkPackageName, Partial<Record<string, string>>> = {
 	node: { '@rasputin-ai/core': 'version' },
 	elysia: { '@rasputin-ai/core': 'version', '@rasputin-ai/node': 'version' },
 	express: { '@rasputin-ai/core': 'version', '@rasputin-ai/node': 'version' },
+	hono: { '@rasputin-ai/core': 'version', '@rasputin-ai/node': 'version' },
 	sveltekit: {
 		'@rasputin-ai/core': 'version',
 		'@rasputin-ai/node': 'version',
@@ -27,6 +28,7 @@ const readLockstepManifests = (): SdkLockstepManifests => ({
 	node: readPackageJson('node'),
 	elysia: readPackageJson('elysia'),
 	express: readPackageJson('express'),
+	hono: readPackageJson('hono'),
 	sveltekit: readPackageJson('sveltekit'),
 });
 

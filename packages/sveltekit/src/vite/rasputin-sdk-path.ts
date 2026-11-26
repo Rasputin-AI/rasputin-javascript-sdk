@@ -9,6 +9,7 @@ const RASPUTIN_PACKAGES = [
 	'instrumentation',
 	'elysia',
 	'express',
+	'hono',
 	'sveltekit',
 ] as const;
 

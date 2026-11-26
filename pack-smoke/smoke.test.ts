@@ -30,6 +30,7 @@ const coreDir = join(sdkRoot, 'packages/core');
 const nodeDir = join(sdkRoot, 'packages/node');
 const elysiaDir = join(sdkRoot, 'packages/elysia');
 const expressDir = join(sdkRoot, 'packages/express');
+const honoDir = join(sdkRoot, 'packages/hono');
 const nodeVersion = JSON.parse(readFileSync(join(nodeDir, 'package.json'), 'utf8')) as {
 	version: string;
 };
@@ -40,6 +41,7 @@ let packDir = '';
 const packedFiles: Record<string, string[]> = {};
 let elysiaTarball = '';
 let expressTarball = '';
+let honoTarball = '';
 const nodeBinary = process.env.RASPUTIN_NODE_BINARY ?? 'node';
 
 type NpmPackResult = {
@@ -112,7 +114,9 @@ const assertNoSdkFunctions = (
 ) => {
 	expect(
 		functions.filter((definition) =>
-			/^@rasputin-ai\/(?:core|node|elysia|express)$/.test(definition.source?.packageName ?? ''),
+			/^@rasputin-ai\/(?:core|node|elysia|express|hono)$/.test(
+				definition.source?.packageName ?? '',
+			),
 		),
 		'Packed instrumentation must never record SDK internals',
 	).toEqual([]);
@@ -150,6 +154,7 @@ beforeAll(async () => {
 	const nodeTarball = await packPackage(nodeDir);
 	elysiaTarball = await packPackage(elysiaDir);
 	expressTarball = await packPackage(expressDir);
+	honoTarball = await packPackage(honoDir);
 
 	workDir = mkdtempSync(join(tmpdir(), 'rasputin-pack-smoke-'));
 	writeFileSync(
@@ -309,6 +314,69 @@ await new Promise((resolve, reject) => {
 `,
 	);
 	writeFileSync(
+		join(workDir, 'hono-instrumented.mjs'),
+		`import { Hono } from 'hono';
+import { RasputinInit } from '@rasputin-ai/hono';
+
+const { client, middleware } = RasputinInit({
+  dsn: 'http://rdn_test@localhost/proj_test',
+  projectApiKey: 'rp_test',
+  environment: 'local',
+  release: 'aaaaaaa',
+  apiUrl: ${JSON.stringify(`http://127.0.0.1:${server.port}`)},
+  moduleUrl: import.meta.url,
+  enabled: true,
+});
+
+const loadWallet = (id) => ({ id, balance: 42 });
+const handleWallet = async (id) => {
+  const wallet = loadWallet(id);
+  throw new Error(\`HONO_INSTRUMENTATION_PROBE:\${wallet.id}\`);
+};
+
+const app = new Hono();
+app.use(middleware);
+app.get('/wallets/:id', async (c) => {
+  await handleWallet(c.req.param('id'));
+  return c.body(null);
+});
+app.onError((_error, c) => c.json({ message: 'handled-by-app' }, 500));
+
+const start = async () => {
+  if (typeof Bun !== 'undefined') {
+    const bunServer = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
+    return {
+      origin: \`http://127.0.0.1:\${bunServer.port}\`,
+      close: () => bunServer.stop(true),
+    };
+  }
+  const { serve } = await import('@hono/node-server');
+  const listening = await new Promise((resolve, reject) => {
+    const nodeServer = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }, (info) => {
+      resolve({
+        origin: \`http://127.0.0.1:\${info.port}\`,
+        close: () =>
+          new Promise((done, fail) => {
+            nodeServer.close((error) => (error ? fail(error) : done()));
+          }),
+      });
+    });
+    nodeServer.once('error', reject);
+  });
+  return listening;
+};
+
+const { origin, close } = await start();
+const response = await fetch(\`\${origin}/wallets/wallet-1\`);
+if (response.status !== 500) throw new Error(\`unexpected status: \${response.status}\`);
+const body = await response.json();
+if (body.message !== 'handled-by-app') throw new Error(\`unexpected body: \${JSON.stringify(body)}\`);
+await client.flush(5_000);
+await client.close();
+await close();
+`,
+	);
+	writeFileSync(
 		join(workDir, 'instrumented.cjs'),
 		`const loadInvoice = (id) => ({ id, total: 42 });
 
@@ -340,7 +408,7 @@ await new Promise((resolve, reject) => {
 `,
 	);
 
-	await $`npm install --no-package-lock ${coreTarball} ${nodeTarball} ${elysiaTarball} ${expressTarball} elysia@1.4.28 express@5.1.0`.cwd(
+	await $`npm install --no-package-lock ${coreTarball} ${nodeTarball} ${elysiaTarball} ${expressTarball} ${honoTarball} elysia@1.4.28 express@5.1.0 hono@4.13.22 @hono/node-server@2.1.11`.cwd(
 		workDir,
 	);
 }, 120_000);
@@ -527,6 +595,46 @@ describe('packed @rasputin-ai/node', () => {
 		expect(bunFunctions).toEqual(nodeFunctions);
 	}, 60_000);
 
+	const runHonoCapture = async (runtime: 'node' | 'bun') => {
+		const receivedBefore = received.length;
+		const binary = runtime === 'node' ? nodeBinary : 'bun';
+		const preloadFlag = runtime === 'node' ? '--import' : '--preload';
+		const adapter = `@rasputin-ai/hono/instrument/${runtime}`;
+		const { stdout, stderr } = await runConsumer([
+			binary,
+			preloadFlag,
+			adapter,
+			'hono-instrumented.mjs',
+		]);
+
+		const event = eventForProbe(receivedBefore, 'HONO_INSTRUMENTATION_PROBE:wallet-1');
+		const state = event?.runtime_state;
+		if (!state) {
+			throw new Error(
+				`${runtime}/hono: missing packed runtime state (stdout: ${stdout.slice(0, 500)}, stderr: ${stderr.slice(0, 500)})`,
+			);
+		}
+		expect(state.execution).toMatchObject({
+			kind: 'http',
+			request: { method: 'GET', route: '/wallets/:id', status: 500 },
+		});
+		assertNoSdkFunctions(state.functions ?? []);
+		expect(state.functions?.some((definition) => definition.name === 'handleWallet')).toBe(true);
+		expect(state.functions?.some((definition) => definition.name === 'loadWallet')).toBe(true);
+		expect(event && received.find((item) => item.events.includes(event))?.sdk_name).toBe(
+			'@rasputin-ai/hono',
+		);
+		return state;
+	};
+
+	test('gives Hono the same automatic HTTP execution tree on Node and Bun', async () => {
+		const nodeState = await runHonoCapture('node');
+		const bunState = await runHonoCapture('bun');
+		const nodeFunctions = nodeState?.events?.map(({ functionId }) => functionId).filter(Boolean);
+		const bunFunctions = bunState?.events?.map(({ functionId }) => functionId).filter(Boolean);
+		expect(bunFunctions).toEqual(nodeFunctions);
+	}, 60_000);
+
 	test('installs from tarball and resolves under bun', async () => {
 		const event = await runCapture('bun');
 
@@ -544,6 +652,8 @@ describe('packed @rasputin-ai/node', () => {
 		expect(existsSync(join(elysiaDir, 'dist/instrument/node.js'))).toBe(true);
 		expect(existsSync(join(expressDir, 'dist/instrument/bun.js'))).toBe(true);
 		expect(existsSync(join(expressDir, 'dist/instrument/node.js'))).toBe(true);
+		expect(existsSync(join(honoDir, 'dist/instrument/bun.js'))).toBe(true);
+		expect(existsSync(join(honoDir, 'dist/instrument/node.js'))).toBe(true);
 
 		for (const files of Object.values(packedFiles)) {
 			expect(
@@ -569,5 +679,10 @@ describe('packed @rasputin-ai/node', () => {
 		expect(expressTarball.endsWith('.tgz')).toBe(true);
 		expect(expressFiles).toContain('dist/instrument/bun.js');
 		expect(expressFiles).toContain('dist/instrument/node.js');
+
+		const honoFiles = packedFiles[honoDir] ?? [];
+		expect(honoTarball.endsWith('.tgz')).toBe(true);
+		expect(honoFiles).toContain('dist/instrument/bun.js');
+		expect(honoFiles).toContain('dist/instrument/node.js');
 	});
 });
