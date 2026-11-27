@@ -38,6 +38,8 @@ jobs:
           publish: bun run release
           commit: 'chore: version packages'
           title: 'chore: version packages'
+          # One lockstep SDK GitHub Release is created in scripts/release-sdk.ts.
+          createGithubReleases: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

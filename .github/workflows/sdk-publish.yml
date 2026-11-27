@@ -14,6 +14,9 @@ concurrency:
   group: sdk-publish
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
 jobs:
   publish:
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -48,3 +51,8 @@ jobs:
         run: bun scripts/publish-packages.ts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create GitHub Release
+        run: bun scripts/create-github-sdk-release.ts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

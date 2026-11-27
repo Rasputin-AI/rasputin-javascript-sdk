@@ -1,4 +1,8 @@
 import { $ } from 'bun';
+import {
+	githubReleaseAuthFromEnv,
+	publishGithubSdkReleaseFromEnv,
+} from './create-github-sdk-release';
 import { readPackageJson } from './sdk-packages';
 import { isSdkVersionRelease, listVersionCommitFiles, sdkReleaseTag } from './sdk-release-detect';
 
@@ -23,20 +27,23 @@ await $`bun run pack-smoke`;
 await $`bun run pack-check`;
 await import('./publish-packages.ts');
 
-const listed = await $`git tag -l ${tag}`.quiet().nothrow();
-if (listed.stdout.toString().trim() !== tag) {
-	await $`git config user.name github-actions[bot]`;
-	await $`git config user.email github-actions[bot]@users.noreply.github.com`;
-	await $`git tag ${tag}`;
-}
+if (githubReleaseAuthFromEnv()) {
+	const result = await publishGithubSdkReleaseFromEnv(version, tag);
+	console.log(
+		result === 'exists' ? `GitHub Release ${tag} already exists` : `Created GitHub Release ${tag}`,
+	);
+} else if (process.env.GITHUB_ACTIONS) {
+	throw new Error('GITHUB_TOKEN is required to create a GitHub Release');
+} else {
+	const listed = await $`git tag -l ${tag}`.quiet().nothrow();
+	if (listed.stdout.toString().trim() !== tag) {
+		await $`git config user.name github-actions[bot]`;
+		await $`git config user.email github-actions[bot]@users.noreply.github.com`;
+		await $`git tag ${tag}`;
+	}
 
-const remote = await $`git ls-remote --tags origin refs/tags/${tag}`.quiet().nothrow();
-if (!remote.stdout.toString().trim()) {
-	const repository = process.env.GITHUB_REPOSITORY;
-	const releaseToken = process.env.GH_RELEASE_TOKEN;
-	if (releaseToken && repository) {
-		await $`git push https://x-access-token:${releaseToken}@github.com/${repository}.git ${tag}`;
-	} else {
+	const remote = await $`git ls-remote --tags origin refs/tags/${tag}`.quiet().nothrow();
+	if (!remote.stdout.toString().trim()) {
 		await $`git push origin ${tag}`;
 	}
 }

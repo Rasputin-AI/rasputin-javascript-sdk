@@ -14,4 +14,4 @@ See `.changeset/README.md` for release details.
 
 ## Releases
 
-Merge the Changesets version PR; CI tags `sdk-vX.Y.Z` and publishes to npm.
+Merge the Changesets version PR; CI creates a GitHub Release `sdk-vX.Y.Z` and publishes to npm.

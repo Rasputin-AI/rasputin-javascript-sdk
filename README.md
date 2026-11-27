@@ -44,7 +44,7 @@ When changesets accumulate, GitHub Actions opens a **Version packages** PR. Merg
 
 ### 3. SDK publish (automatic)
 
-If the version PR includes SDK changes, CI tags `sdk-vX.Y.Z` and runs **SDK Publish**: tests, `pack-smoke`, `pack-check`, then npm publish (**core → node → elysia → express → fastify → hono → sveltekit**).
+If the version PR includes SDK changes, CI creates a GitHub Release `sdk-vX.Y.Z` and publishes to npm (**core → node → elysia → express → fastify → hono → sveltekit**).
 
 Set the `NPM_TOKEN` repository secret (npm access token with publish rights for `@rasputin-ai/*`).
 
@@ -66,6 +66,8 @@ bun run version:patch
 git tag sdk-v0.1.1 && git push origin sdk-v0.1.1
 ```
 
+Pushing the tag runs **SDK Publish**, which publishes to npm and creates the GitHub Release if it does not already exist.
+
 ---
 
 ## CI
@@ -76,4 +78,4 @@ git tag sdk-v0.1.1 && git push origin sdk-v0.1.1
 
 **Local fixture matrix:** `bun run fixtures` (builds `fixtures/dist/` then runs the harness).
 
-**On `sdk-v*` tags:** npm publish pipeline.
+**On `sdk-v*` tags:** npm publish pipeline, then a GitHub Release if one does not already exist.

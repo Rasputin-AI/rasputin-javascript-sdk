@@ -14,6 +14,7 @@
 			"entry": [
 				"scripts/sanitize-published-package-json.ts!",
 				"scripts/verify-pack-exports.ts",
+				"scripts/create-github-sdk-release.ts!",
 				"scripts/tests/**/*.ts"
 			],
 			"project": ["scripts/**/*.ts"]

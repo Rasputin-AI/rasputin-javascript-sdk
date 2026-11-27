@@ -14,4 +14,4 @@ Select `@rasputin-ai/core` (any SDK package — they version together). Write a 
 
 1. **Changesets** opens a **Version packages** PR when changesets accumulate.
 2. Merge it to bump SDK versions and update the SDK changelog.
-3. **Changesets** publishes to npm and tags `sdk-vX.Y.Z` (same workflow — tag push does not re-trigger publish).
+3. **Changesets** publishes to npm and creates a GitHub Release `sdk-vX.Y.Z` (same workflow — the release does not re-trigger publish).
