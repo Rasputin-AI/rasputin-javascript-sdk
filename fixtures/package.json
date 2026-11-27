@@ -16,7 +16,7 @@
 		"@rasputin-ai/node": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/bun": "1.3.14",
+		"@types/bun": "1.4.5",
 		"elysia": "1.4.28",
 		"esbuild": "0.25.12",
 		"tsx": "4.20.3",

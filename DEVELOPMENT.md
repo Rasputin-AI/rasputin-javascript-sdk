@@ -23,7 +23,7 @@ bun run pack-check
 
 **On every PR / push to `main`:** `bun run validate` and `bun test` (the fixture harness is excluded from the root suite).
 
-**When published packages change:** include a changeset, run `pack-smoke`, and the **SDK fixtures** workflow (Node 20/22/24 × Bun 1.2/1.3).
+**When published packages change:** include a changeset, run `pack-smoke`, and the **SDK fixtures** workflow (Node 20/22/24 × Bun 1.2/1.4).
 
 **Local fixture matrix:** `bun run fixtures` (builds `fixtures/dist/` then runs the harness).
 

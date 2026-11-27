@@ -56,13 +56,3 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how we take pull requests, and [DEVEL
 ## License
 
 [Apache License 2.0](LICENSE.md)
-
-## Contributors
-
-Thanks to everyone who has contributed to the Rasputin JavaScript SDKs! :)
-
-<a href="https://github.com/Rasputin-AI/rasputin-javascript-sdk/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Rasputin-AI/rasputin-javascript-sdk" alt="Contributors" />
-</a>
-
-Made with [contrib.rocks](https://contrib.rocks).
