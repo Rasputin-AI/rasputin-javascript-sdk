@@ -177,13 +177,21 @@ describe('packed @rasputin-ai/sveltekit', () => {
 			readFileSync(file, 'utf8').includes('@rasputin-ai/instrumentation'),
 		);
 		expect(leaked).toEqual([]);
-		const check = await $`npx tsc --noEmit -p tsconfig.json`.cwd(workDir).nothrow();
-		if (check.exitCode !== 0) {
-			throw new Error(
-				`packed sveltekit declarations failed:\n${check.stderr.toString()}\n${check.stdout.toString()}`,
-			);
+		const tsc = join(workDir, 'node_modules/typescript/bin/tsc');
+		const proc = Bun.spawn(['node', tsc, '--noEmit', '-p', 'tsconfig.json'], {
+			cwd: workDir,
+			stdout: 'pipe',
+			stderr: 'pipe',
+		});
+		const [exitCode, stdout, stderr] = await Promise.all([
+			proc.exited,
+			new Response(proc.stdout).text(),
+			new Response(proc.stderr).text(),
+		]);
+		if (exitCode !== 0) {
+			throw new Error(`packed sveltekit declarations failed:\n${stderr}\n${stdout}`);
 		}
-	});
+	}, 60_000);
 
 	test('imports /vite from a JS-only packed install that did not add typescript', async () => {
 		const installed = JSON.parse(
