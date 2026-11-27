@@ -1,81 +1,68 @@
-# Rasputin SDK
+<p align="center">
+  <img src=".github/rasputin-banner.png" alt="Rasputin" width="720" />
+</p>
 
-Published packages: `@rasputin-ai/core`, `@rasputin-ai/node`, `@rasputin-ai/elysia`, `@rasputin-ai/express`, `@rasputin-ai/fastify`, `@rasputin-ai/hono`, `@rasputin-ai/sveltekit`.
+# Rasputin
 
-Most apps install **`@rasputin-ai/node`**, **`@rasputin-ai/elysia`**, **`@rasputin-ai/express`**, **`@rasputin-ai/fastify`**, **`@rasputin-ai/hono`**, or **`@rasputin-ai/sveltekit`**. Start at **`0.x`** — the API is not frozen until `1.0.0`.
+JavaScript SDKs for the [Rasputin](https://github.com/Rasputin-AI/rasputin) runtime intelligence platform. Install a package, point it at your project, and Rasputin can capture errors, function-level metrics, and recorded executions from long-running Node.js and Bun servers.
 
-**Lockstep versioning:** published SDK packages always share the **same version** (e.g. all `0.1.0`). Framework packages pin exact matching versions of their SDK dependencies — never `^` ranges. One release number across the board.
+[Website](https://rasputinai.dev) · [Docs](https://rasputinai.dev/docs) · [Platform](https://github.com/Rasputin-AI/rasputin)
 
-**Changelog:** `CHANGELOG.md` (copied from `@rasputin-ai/core` on each release).
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE.md)
 
----
+## Packages
 
-## Semver
+Most apps install one framework package. `@rasputin-ai/core` is the shared implementation; you usually do not depend on it directly.
 
-| Bump | When |
-|------|------|
-| **Patch** | Bug fix, no behavior change for existing integrations |
-| **Minor** | Backward-compatible additions (new optional options, new exports). While on **`0.x`**, breaking changes can still ship here — tell beta users. |
-| **Major** | Anything that breaks code on the previous version: renamed/removed APIs, changed defaults that alter capture, wire payload changes, fingerprint input changes, tighter types |
+| Package | Docs |
+| --- | --- |
+| [`@rasputin-ai/node`](https://www.npmjs.com/package/@rasputin-ai/node) | [Node.js](https://rasputinai.dev/docs/sdks/node/installation) · [Bun](https://rasputinai.dev/docs/sdks/bun/installation) |
+| [`@rasputin-ai/elysia`](https://www.npmjs.com/package/@rasputin-ai/elysia) | [Elysia](https://rasputinai.dev/docs/sdks/elysia/installation) |
+| [`@rasputin-ai/express`](https://www.npmjs.com/package/@rasputin-ai/express) | [Express](https://rasputinai.dev/docs/sdks/express/installation) |
+| [`@rasputin-ai/fastify`](https://www.npmjs.com/package/@rasputin-ai/fastify) | [Fastify](https://rasputinai.dev/docs/sdks/fastify/installation) |
+| [`@rasputin-ai/hono`](https://www.npmjs.com/package/@rasputin-ai/hono) | [Hono](https://rasputinai.dev/docs/sdks/hono/installation) |
+| [`@rasputin-ai/sveltekit`](https://www.npmjs.com/package/@rasputin-ai/sveltekit) | [SvelteKit](https://rasputinai.dev/docs/sdks/sveltekit/installation) |
+| [`@rasputin-ai/core`](https://www.npmjs.com/package/@rasputin-ai/core) | Shared capture, stack parsing, and ingest |
 
-**SDK breaking is broader than “renamed a function.”** If the same app behaves differently after upgrading, it’s at least a minor on `0.x` and a major once you’re on `1.x`.
+Rasputin is not supported on serverless or edge runtimes (AWS Lambda, Vercel and Netlify functions, Cloudflare Workers, Deno, and similar).
 
-**Ingest compatibility:** old SDKs keep sending payloads for months. The API must accept older batch shapes. The SDK sends `sdk_version` / `sdk_name` on every batch so you can tell which client produced a payload.
+Published packages share a **lockstep version** (they always ship the same number).
 
----
+## Getting started
 
-## Release a new version
-
-Releases use [Changesets](https://github.com/changesets/changesets). You do not bump versions or edit the changelog by hand.
-
-### 1. Add a changeset in your PR
-
-```bash
-bun changeset
-```
-
-Select `@rasputin-ai/core` (or any SDK package — they version together). Write a short summary for consumers.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
-
-### 2. Merge to `main`
-
-When changesets accumulate, GitHub Actions opens a **Version packages** PR. Merge it to bump versions and update changelogs.
-
-### 3. SDK publish (automatic)
-
-If the version PR includes SDK changes, CI creates a GitHub Release `sdk-vX.Y.Z` and publishes to npm (**core → node → elysia → express → fastify → hono → sveltekit**).
-
-Set the `NPM_TOKEN` repository secret (npm access token with publish rights for `@rasputin-ai/*`).
-
-### Local checks (optional)
+Create a project at [rasputinai.dev](https://rasputinai.dev), then install an SDK:
 
 ```bash
-bun run validate
-bun test
-bun run pack-smoke
-bun run pack-check
+npm install @rasputin-ai/node
 ```
 
-### Manual fallback
+```ts
+import { RasputinInit } from '@rasputin-ai/node';
 
-Emergency version bump (bypasses Changesets):
-
-```bash
-bun run version:patch
-git tag sdk-v0.1.1 && git push origin sdk-v0.1.1
+const rasputin = RasputinInit({
+  dsn: process.env.RASPUTIN_DSN!,
+  projectApiKey: process.env.RASPUTIN_PROJECT_API_KEY!,
+  release: process.env.RASPUTIN_RELEASE!,
+  environment: 'production',
+});
 ```
 
-Pushing the tag runs **SDK Publish**, which publishes to npm and creates the GitHub Release if it does not already exist.
+Framework-specific setup, the runtime recorder, and redaction are in the [documentation](https://rasputinai.dev/docs).
 
----
+## Contributing
 
-## CI
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how we take pull requests, and [DEVELOPMENT.md](DEVELOPMENT.md) to install, test, and publish.
 
-**On every PR / push to `main`:** `bun run validate` and `bun test` (fixture harness excluded from the root suite).
+## License
 
-**When published packages change:** include a changeset, run `pack-smoke`, and the **SDK fixtures** workflow (Node 20/22/24 × Bun 1.2/1.3).
+[Apache License 2.0](LICENSE.md)
 
-**Local fixture matrix:** `bun run fixtures` (builds `fixtures/dist/` then runs the harness).
+## Contributors
 
-**On `sdk-v*` tags:** npm publish pipeline, then a GitHub Release if one does not already exist.
+Thanks to everyone who has contributed to the Rasputin JavaScript SDKs! :)
+
+<a href="https://github.com/Rasputin-AI/rasputin-javascript-sdk/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Rasputin-AI/rasputin-javascript-sdk" alt="Contributors" />
+</a>
+
+Made with [contrib.rocks](https://contrib.rocks).
