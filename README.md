@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/rasputin-banner.png" alt="Rasputin" width="720" />
+  <img src=".github/rasputin-banner.png" alt="Rasputin" width="100%" />
 </p>
 
 # Rasputin
