@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { $ } from 'bun';
 import {
 	githubReleaseAuthFromEnv,
@@ -21,7 +22,7 @@ console.log(`Releasing SDK ${version}…`);
 await $`bun run version:check`;
 await $`bun run test:ci`;
 await $`bun run fixtures`;
-await $`bun install --frozen-lockfile`;
+await $`bun ${join(import.meta.dir, '../fixtures/scripts/restore-workspace-sdk-links.ts')}`;
 await $`bun run auto-instrumentation-fixtures`;
 await $`bun run pack-smoke`;
 await $`bun run pack-check`;

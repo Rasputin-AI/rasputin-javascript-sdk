@@ -7,7 +7,7 @@
 		"build": "bun run scripts/build-all.ts",
 		"build:auto-instrumentation": "bun ../node_modules/typescript/bin/tsc -p auto-instrumentation/tsconfig.build.json && bun ../node_modules/typescript/bin/tsc -p auto-instrumentation/standard/tsconfig.build.json",
 		"test": "bun run build && bun test harness/run.test.ts",
-		"test:auto-instrumentation": "bun ../scripts/build-packages.ts && bun run build:auto-instrumentation && bun test auto-instrumentation/harness/automatic-recorder.test.ts",
+		"test:auto-instrumentation": "bun scripts/restore-workspace-sdk-links.ts && bun ../scripts/build-packages.ts && bun run build:auto-instrumentation && bun test auto-instrumentation/harness/automatic-recorder.test.ts",
 		"typecheck": "tsc --noEmit",
 		"lint": "biome check ."
 	},

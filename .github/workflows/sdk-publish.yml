@@ -42,7 +42,7 @@ jobs:
       - run: bun run version:check
       - run: bun run test:ci
       - run: bun run fixtures
-      - run: bun install --frozen-lockfile
+      - run: bun fixtures/scripts/restore-workspace-sdk-links.ts
       - run: bun run auto-instrumentation-fixtures
       - run: bun run pack-smoke
       - run: bun run pack-check
