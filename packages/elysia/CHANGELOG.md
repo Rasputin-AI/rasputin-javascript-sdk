@@ -1,5 +1,32 @@
 # @rasputin-ai/elysia
 
+## 1.0.0
+
+### Major Changes
+
+- 11fd031: Remove `@rasputin-ai/browser` and make `@rasputin-ai/sveltekit` server-only. `@rasputin-ai/sveltekit` no longer exports `./client` or `rasputinClientHooks`, and no longer depends on `@rasputin-ai/browser`. Publishing should run: `npm deprecate "@rasputin-ai/browser@*" "This package is no longer published. Use @rasputin-ai/node, @rasputin-ai/elysia, or @rasputin-ai/sveltekit."` as a release step. After that publish, pin Rasputin's web, API, and worker apps to the new lockstep version.
+
+### Minor Changes
+
+- de29285: Make adaptive execution recording the default on Node, Elysia, and SvelteKit. Omit `alwaysCaptureValues` or set it to `false` for light capture until a qualifying error; set `alwaysCaptureValues: true` to keep capturing values on every execution. Replace `adaptive.enabled` / `adaptive.fullCaptureDurationMs` with `alwaysCaptureValues` and `dynamicFullCaptureDurationMs` (default one hour).
+- 81b8549: Add `scope.captureInput()` so an execution can keep one input snapshot even in light adaptive mode. Elysia captures the parsed request body automatically; jobs and custom scopes call it directly.
+- 8fbd641: Add `@rasputin-ai/express` for Express 5. Node and Elysia now share runtime initialization through `@rasputin-ai/node/internal`.
+- 95dabb7: Add `@rasputin-ai/fastify` for Fastify 5.12.8+ on Node and Bun, with automatic HTTP execution recording through one plugin.
+- f61b9bc: Add `@rasputin-ai/hono` for Hono 4.8+ on Node and Bun, with automatic HTTP execution recording through one middleware.
+- 11fd031: Replace the server instrumentation manifest with a deduplicated source-file inventory. Uploads and prebuilt artifacts no longer include functions or call sites; skip reasons and instrumentation counts are computed locally, and source verification still comes from the server.
+
+### Patch Changes
+
+- Updated dependencies [de29285]
+- Updated dependencies [81b8549]
+- Updated dependencies [8fbd641]
+- Updated dependencies [95dabb7]
+- Updated dependencies [f61b9bc]
+- Updated dependencies [11fd031]
+- Updated dependencies [11fd031]
+  - @rasputin-ai/core@1.0.0
+  - @rasputin-ai/node@1.0.0
+
 ## 0.16.0
 
 ### Minor Changes

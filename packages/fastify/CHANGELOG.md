@@ -1,1 +1,19 @@
 # @rasputin-ai/fastify
+
+## 1.0.0
+
+### Minor Changes
+
+- 95dabb7: Add `@rasputin-ai/fastify` for Fastify 5.12.8+ on Node and Bun, with automatic HTTP execution recording through one plugin.
+
+### Patch Changes
+
+- Updated dependencies [de29285]
+- Updated dependencies [81b8549]
+- Updated dependencies [8fbd641]
+- Updated dependencies [95dabb7]
+- Updated dependencies [f61b9bc]
+- Updated dependencies [11fd031]
+- Updated dependencies [11fd031]
+  - @rasputin-ai/core@1.0.0
+  - @rasputin-ai/node@1.0.0
