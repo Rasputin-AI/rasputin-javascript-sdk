@@ -1,1 +1,21 @@
 # @rasputin-ai/express
+
+## 1.0.0
+
+### Minor Changes
+
+- 8fbd641: Add `@rasputin-ai/express` for Express 5. Node and Elysia now share runtime initialization through `@rasputin-ai/node/internal`.
+- 95dabb7: Add `@rasputin-ai/fastify` for Fastify 5.12.8+ on Node and Bun, with automatic HTTP execution recording through one plugin.
+- f61b9bc: Add `@rasputin-ai/hono` for Hono 4.8+ on Node and Bun, with automatic HTTP execution recording through one middleware.
+
+### Patch Changes
+
+- Updated dependencies [de29285]
+- Updated dependencies [81b8549]
+- Updated dependencies [8fbd641]
+- Updated dependencies [95dabb7]
+- Updated dependencies [f61b9bc]
+- Updated dependencies [11fd031]
+- Updated dependencies [11fd031]
+  - @rasputin-ai/core@1.0.0
+  - @rasputin-ai/node@1.0.0
