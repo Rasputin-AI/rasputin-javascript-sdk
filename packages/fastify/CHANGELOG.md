@@ -1,5 +1,13 @@
 # @rasputin-ai/fastify
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies [b9d8402]
+  - @rasputin-ai/core@1.0.1
+  - @rasputin-ai/node@1.0.1
+
 ## 1.0.0
 
 ### Minor Changes

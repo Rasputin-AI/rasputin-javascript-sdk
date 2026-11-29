@@ -1,5 +1,11 @@
 # @rasputin-ai/core
 
+## 1.0.1
+
+### Patch Changes
+
+- b9d8402: Include the Apache 2.0 license text and SPDX license identifier in every published SDK package.
+
 ## 1.0.0
 
 ### Major Changes
