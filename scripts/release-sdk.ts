@@ -14,7 +14,7 @@ if (!isSdkVersionRelease(changedFiles)) {
 	if (requireRelease) {
 		console.error('HEAD is not an SDK version commit (packages/core/CHANGELOG.md unchanged)');
 		process.exit(1);
-    }
+	}
 
 	console.log('No SDK release in this version commit, skipping');
 	process.exit(0);
