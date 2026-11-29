@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💡 Feature request
+    url: https://github.com/Rasputin-AI/rasputin-javascript-sdk/discussions/new?category=ideas
+    about: Suggest an SDK feature, framework, or API change.
+  - name: ❓ Ask a question
+    url: https://github.com/Rasputin-AI/rasputin-javascript-sdk/discussions/new/choose
+    about: How do I…? Pick a discussion category.
