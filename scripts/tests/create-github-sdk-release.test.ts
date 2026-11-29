@@ -3,6 +3,7 @@ import {
 	createGithubSdkRelease,
 	extractReleaseNotes,
 	type GithubFetcher,
+	githubReleaseAuthFromEnv,
 } from '../create-github-sdk-release';
 
 const changelog = `# @rasputin-ai/core
@@ -136,5 +137,74 @@ describe('createGithubSdkRelease', () => {
 		await expect(createGithubSdkRelease({ ...base, fetchImpl: failingCreate })).rejects.toThrow(
 			'bad token',
 		);
+	});
+});
+
+describe('githubReleaseAuthFromEnv', () => {
+	const keys = [
+		'GH_RELEASE_TOKEN',
+		'GITHUB_TOKEN',
+		'SDK_GITHUB_REPOSITORY',
+		'GITHUB_REPOSITORY',
+	] as const;
+	const previous: Partial<Record<(typeof keys)[number], string | undefined>> = {};
+
+	const setEnv = (vars: Partial<Record<(typeof keys)[number], string | undefined>>) => {
+		for (const key of keys) {
+			const value = vars[key];
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	};
+
+	test('prefers GH_RELEASE_TOKEN and SDK_GITHUB_REPOSITORY over Actions defaults', () => {
+		for (const key of keys) previous[key] = process.env[key];
+		try {
+			setEnv({
+				GH_RELEASE_TOKEN: 'release-token',
+				GITHUB_TOKEN: 'actions-token',
+				SDK_GITHUB_REPOSITORY: 'Rasputin-AI/rasputin-javascript-sdk',
+				GITHUB_REPOSITORY: 'Rasputin-AI/rasputin-deploy',
+			});
+			expect(githubReleaseAuthFromEnv()).toEqual({
+				token: 'release-token',
+				repository: 'Rasputin-AI/rasputin-javascript-sdk',
+			});
+		} finally {
+			setEnv(previous);
+		}
+	});
+
+	test('falls back to GITHUB_TOKEN and GITHUB_REPOSITORY', () => {
+		for (const key of keys) previous[key] = process.env[key];
+		try {
+			setEnv({
+				GH_RELEASE_TOKEN: undefined,
+				GITHUB_TOKEN: 'actions-token',
+				SDK_GITHUB_REPOSITORY: undefined,
+				GITHUB_REPOSITORY: 'Rasputin-AI/rasputin-javascript-sdk',
+			});
+			expect(githubReleaseAuthFromEnv()).toEqual({
+				token: 'actions-token',
+				repository: 'Rasputin-AI/rasputin-javascript-sdk',
+			});
+		} finally {
+			setEnv(previous);
+		}
+	});
+
+	test('returns undefined when token or repository is missing', () => {
+		for (const key of keys) previous[key] = process.env[key];
+		try {
+			setEnv({
+				GH_RELEASE_TOKEN: undefined,
+				GITHUB_TOKEN: undefined,
+				SDK_GITHUB_REPOSITORY: undefined,
+				GITHUB_REPOSITORY: 'Rasputin-AI/rasputin-javascript-sdk',
+			});
+			expect(githubReleaseAuthFromEnv()).toBeUndefined();
+		} finally {
+			setEnv(previous);
+		}
 	});
 });

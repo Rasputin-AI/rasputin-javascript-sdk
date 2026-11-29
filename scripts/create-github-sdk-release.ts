@@ -95,8 +95,8 @@ export const createGithubSdkRelease = async (options: {
 };
 
 export const githubReleaseAuthFromEnv = (): { token: string; repository: string } | undefined => {
-	const token = process.env.GITHUB_TOKEN ?? process.env.GH_RELEASE_TOKEN;
-	const repository = process.env.GITHUB_REPOSITORY;
+	const token = process.env.GH_RELEASE_TOKEN ?? process.env.GITHUB_TOKEN;
+	const repository = process.env.SDK_GITHUB_REPOSITORY ?? process.env.GITHUB_REPOSITORY;
 	if (!token || !repository) return undefined;
 	return { token, repository };
 };
@@ -107,11 +107,13 @@ export const publishGithubSdkReleaseFromEnv = async (
 ): Promise<CreateGithubSdkReleaseResult> => {
 	const auth = githubReleaseAuthFromEnv();
 	if (!auth) {
-		throw new Error('GITHUB_REPOSITORY and GITHUB_TOKEN are required to create a GitHub Release');
+		throw new Error(
+			'SDK_GITHUB_REPOSITORY (or GITHUB_REPOSITORY) and GH_RELEASE_TOKEN (or GITHUB_TOKEN) are required to create a GitHub Release',
+		);
 	}
 
 	const notes = extractReleaseNotes(readFileSync(join(SDK_ROOT, 'CHANGELOG.md'), 'utf8'), version);
-	const targetCommitish = process.env.GITHUB_SHA ?? (await $`git rev-parse HEAD`.text()).trim();
+	const targetCommitish = (await $`git rev-parse HEAD`.cwd(SDK_ROOT).text()).trim();
 	return createGithubSdkRelease({
 		version,
 		tag,

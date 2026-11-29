@@ -14,4 +14,4 @@ Select `@rasputin-ai/core` (any SDK package — they version together). Write a 
 
 1. **Changesets** opens a **Version packages** PR when changesets accumulate.
 2. Merge it to bump SDK versions and update the SDK changelog.
-3. **Changesets** publishes to npm and creates a GitHub Release `sdk-vX.Y.Z` (same workflow — the release does not re-trigger publish).
+3. Publish from the private [rasputin-deploy](https://github.com/Rasputin-AI/rasputin-deploy) repo (Actions → **SDK Publish**, ref = the version SHA or `main` if that commit is still HEAD). That job publishes to npm and creates GitHub Release `sdk-vX.Y.Z` on this repo in the same run.

@@ -17,9 +17,18 @@ if (!allowDirty) {
 	}
 }
 
+const npmHasVersion = async (pkgName: string, version: string): Promise<boolean> => {
+	const listed = await $`npm view ${pkgName}@${version} version`.cwd(SDK_ROOT).nothrow().quiet();
+	return listed.exitCode === 0 && listed.stdout.toString().trim() === version;
+};
+
 for (const name of PUBLISHABLE_PACKAGES) {
 	const dir = packageDir(name);
 	const { name: pkgName, version } = readPackageJson(name);
+	if (await npmHasVersion(pkgName, version)) {
+		console.log(`${pkgName}@${version} already on npm, skipping`);
+		continue;
+	}
 	const distTag = distTagFor(version);
 	console.log(`Publishing ${pkgName}@${version} with tag ${distTag}…`);
 	if (otp) {

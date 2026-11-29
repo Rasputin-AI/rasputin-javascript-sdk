@@ -8,8 +8,14 @@ import { readPackageJson } from './sdk-packages';
 import { isSdkVersionRelease, listVersionCommitFiles, sdkReleaseTag } from './sdk-release-detect';
 
 const changedFiles = await listVersionCommitFiles();
+const requireRelease = process.argv.includes('--require-release');
 
 if (!isSdkVersionRelease(changedFiles)) {
+	if (requireRelease) {
+		console.error('HEAD is not an SDK version commit (packages/core/CHANGELOG.md unchanged)');
+		process.exit(1);
+    }
+
 	console.log('No SDK release in this version commit, skipping');
 	process.exit(0);
 }
@@ -34,7 +40,9 @@ if (githubReleaseAuthFromEnv()) {
 		result === 'exists' ? `GitHub Release ${tag} already exists` : `Created GitHub Release ${tag}`,
 	);
 } else if (process.env.GITHUB_ACTIONS) {
-	throw new Error('GITHUB_TOKEN is required to create a GitHub Release');
+	throw new Error(
+		'GH_RELEASE_TOKEN (or GITHUB_TOKEN) and SDK_GITHUB_REPOSITORY (or GITHUB_REPOSITORY) are required to create a GitHub Release',
+	);
 } else {
 	const listed = await $`git tag -l ${tag}`.quiet().nothrow();
 	if (listed.stdout.toString().trim() !== tag) {

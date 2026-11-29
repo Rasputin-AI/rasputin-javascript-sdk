@@ -46,3 +46,13 @@ Select `@rasputin-ai/core` (or any SDK package — they version together). Write
 | **Major** | Anything that breaks code on the previous version |
 
 SDK breaking is broader than renaming a function. If the same app behaves differently after upgrading, it is at least a minor on `0.x` and a major once you are on `1.x`.
+
+## Publishing
+
+npm publish and the GitHub Release `sdk-vX.Y.Z` run together from [rasputin-deploy](https://github.com/Rasputin-AI/rasputin-deploy). Do not publish from this repo's Actions.
+
+After the Version packages PR is on `main` and CI is green:
+
+1. Open rasputin-deploy → Actions → **SDK Publish**.
+2. Set **ref** to the version commit SHA (or `main` if that commit is still HEAD).
+3. The job publishes every `@rasputin-ai/*` package, then creates the GitHub Release on this repo for the same SHA. If npm already has that version, it skips those packages and still creates the release.
