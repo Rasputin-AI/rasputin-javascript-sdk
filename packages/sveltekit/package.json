@@ -2,6 +2,7 @@
 	"name": "@rasputin-ai/sveltekit",
 	"version": "1.0.0",
 	"description": "Official Rasputin AI SDK for SvelteKit.",
+	"license": "Apache-2.0",
 	"type": "module",
 	"exports": {
 		".": {

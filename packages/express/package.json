@@ -2,6 +2,7 @@
 	"name": "@rasputin-ai/express",
 	"version": "1.0.0",
 	"description": "Official Rasputin AI SDK for Express 5.",
+	"license": "Apache-2.0",
 	"type": "module",
 	"exports": {
 		".": {

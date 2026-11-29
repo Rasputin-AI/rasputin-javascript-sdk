@@ -2,6 +2,7 @@
 	"name": "@rasputin-ai/core",
 	"version": "1.0.0",
 	"description": "Core error capture, stack parsing, and ingest transport for Rasputin AI.",
+	"license": "Apache-2.0",
 	"type": "module",
 	"exports": {
 		".": {

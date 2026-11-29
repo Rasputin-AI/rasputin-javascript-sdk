@@ -2,6 +2,7 @@
 	"name": "@rasputin-ai/elysia",
 	"version": "1.0.0",
 	"description": "Official Rasputin AI SDK for Elysia.",
+	"license": "Apache-2.0",
 	"type": "module",
 	"exports": {
 		".": {
