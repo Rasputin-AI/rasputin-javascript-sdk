@@ -47,7 +47,7 @@
 		"@rasputin-ai/node": "workspace:*",
 		"@types/bun": "1.4.5",
 		"@types/node": "22.13.10",
-		"elysia": "1.4.28",
+		"elysia": "1.4.29",
 		"typescript": "5"
 	}
 }

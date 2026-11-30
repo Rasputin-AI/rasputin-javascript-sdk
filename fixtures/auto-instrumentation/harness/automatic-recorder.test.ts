@@ -199,7 +199,7 @@ const preparePublishedFixtureWorkspace = async () => {
 			coreTarball,
 			nodeTarball,
 			elysiaTarball,
-			'elysia@1.4.28',
+			'elysia@1.4.29',
 		],
 		fixtureWorkspace,
 	);
@@ -249,7 +249,7 @@ const prepareLinkedFixtureWorkspace = async () => {
 					'@rasputin-ai/instrumentation': 'workspace:*',
 					'@rasputin-ai/node': 'workspace:*',
 					'@rasputin-ai/recorder': 'workspace:*',
-					elysia: '1.4.28',
+					elysia: '1.4.29',
 				},
 			},
 			null,

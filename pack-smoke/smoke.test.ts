@@ -470,7 +470,7 @@ await close();
 `,
 	);
 
-	await $`npm install --no-package-lock ${coreTarball} ${nodeTarball} ${elysiaTarball} ${expressTarball} ${fastifyTarball} ${honoTarball} elysia@1.4.28 express@5.1.0 fastify@5.12.8 hono@4.13.22 @hono/node-server@2.1.11`.cwd(
+	await $`npm install --no-package-lock ${coreTarball} ${nodeTarball} ${elysiaTarball} ${expressTarball} ${fastifyTarball} ${honoTarball} elysia@1.4.29 express@5.1.0 fastify@5.12.8 hono@4.13.22 @hono/node-server@2.1.11`.cwd(
 		workDir,
 	);
 }, 120_000);

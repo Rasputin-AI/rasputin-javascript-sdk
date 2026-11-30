@@ -94,7 +94,7 @@ if (typeof node !== 'function') throw new Error('missing node runtime');
 			2,
 		),
 	);
-	await $`npm install --no-package-lock ${core.tarball} ${node.tarball} ${sveltekit.tarball} @sveltejs/kit@2.49.4 @sveltejs/vite-plugin-svelte@5 svelte@5.55.2 vite@6.3.5 typescript@5.8.3 @types/node@22.13.10`.cwd(
+	await $`npm install --no-package-lock ${core.tarball} ${node.tarball} ${sveltekit.tarball} @sveltejs/kit@2.70.4 @sveltejs/vite-plugin-svelte@5 svelte@5.55.7 vite@6.4.5 typescript@5.8.3 @types/node@22.13.10`.cwd(
 		workDir,
 	);
 
