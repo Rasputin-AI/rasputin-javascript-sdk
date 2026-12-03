@@ -1,5 +1,11 @@
 # @rasputin-ai/core
 
+## 1.0.2
+
+### Patch Changes
+
+- 2699c9b: On init, log when the installed SDK is behind the latest npm release. Set `RASPUTIN_DISABLE_SDK_UPDATE_CHECK=1` to skip.
+
 ## 1.0.1
 
 ### Patch Changes

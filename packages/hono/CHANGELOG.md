@@ -1,5 +1,13 @@
 # @rasputin-ai/hono
 
+## 1.0.2
+
+### Patch Changes
+
+- Updated dependencies [2699c9b]
+  - @rasputin-ai/core@1.0.2
+  - @rasputin-ai/node@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

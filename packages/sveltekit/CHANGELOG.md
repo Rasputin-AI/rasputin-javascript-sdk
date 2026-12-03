@@ -1,5 +1,14 @@
 # @rasputin-ai/sveltekit
 
+## 1.0.2
+
+### Patch Changes
+
+- 1a5a772: Bump Elysia, SvelteKit, Svelte, and Vite development dependencies to address security advisories.
+- Updated dependencies [2699c9b]
+  - @rasputin-ai/core@1.0.2
+  - @rasputin-ai/node@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes
