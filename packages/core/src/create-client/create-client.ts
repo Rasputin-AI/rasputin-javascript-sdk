@@ -15,6 +15,7 @@ import { warnIfSuspiciousRepoRoot } from '../repo-root/warn-repo-root-setup';
 import { resolveSourceMaps } from '../resolve-source-maps/resolve-source-maps';
 import type { ResolvedFrame } from '../resolve-source-maps/resolved-frame';
 import { SDK_NAME, SDK_VERSION } from '../sdk-meta';
+import { scheduleSdkUpdateCheck } from '../sdk-update-check/sdk-update-check';
 import { computeBurstKey } from '../suppression/compute-burst-key';
 import { createSuppression } from '../suppression/create-suppression';
 import { createGroupingRefCache } from '../suppression/grouping-ref-cache';
@@ -94,6 +95,15 @@ export const createClient = (
 	hooks: CreateClientHooks = {},
 ): RasputinClient => {
 	try {
+		try {
+			scheduleSdkUpdateCheck({
+				packageName: hooks.sdkName ?? SDK_NAME,
+				currentVersion: hooks.sdkVersion ?? SDK_VERSION,
+			});
+		} catch {
+			// Version check must not disable the client.
+		}
+
 		const activation = resolveClientActivation(options);
 		if (!activation.enabled) return noopClient();
 
