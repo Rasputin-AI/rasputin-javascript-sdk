@@ -21,6 +21,8 @@ const MAX_MAP_CACHE_BYTES = 32 * 1024 * 1024;
 
 const mapCache = new Map<string, LoadedMap | null>();
 const mapCacheBytesByPath = new Map<string, number>();
+/** The frames of a stack are resolved at once, so they share a load that has not finished yet. */
+const pendingMaps = new Map<string, Promise<LoadedMap | null>>();
 let mapCacheBytes = 0;
 
 const evictOldestMap = () => {
@@ -123,17 +125,7 @@ const parseMap = (payload: string): LoadedMap => {
 	return { traceMap, bundledSources: readBundledSources(traceMap, json) };
 };
 
-const loadTraceMap = async (generatedPath: string): Promise<LoadedMap | null> => {
-	const cached = mapCache.get(generatedPath);
-	if (cached !== undefined) {
-		const bytes = mapCacheBytesByPath.get(generatedPath) ?? 0;
-		mapCache.delete(generatedPath);
-		mapCacheBytesByPath.delete(generatedPath);
-		mapCache.set(generatedPath, cached);
-		mapCacheBytesByPath.set(generatedPath, bytes);
-		return cached;
-	}
-
+const readTraceMap = async (generatedPath: string): Promise<LoadedMap | null> => {
 	const payload = await readMapPayload(generatedPath);
 	if (!payload) {
 		setMapCache(generatedPath, null, 0);
@@ -148,6 +140,26 @@ const loadTraceMap = async (generatedPath: string): Promise<LoadedMap | null> =>
 		setMapCache(generatedPath, null, payload.length);
 		return null;
 	}
+};
+
+const loadTraceMap = async (generatedPath: string): Promise<LoadedMap | null> => {
+	const cached = mapCache.get(generatedPath);
+	if (cached !== undefined) {
+		const bytes = mapCacheBytesByPath.get(generatedPath) ?? 0;
+		mapCache.delete(generatedPath);
+		mapCacheBytesByPath.delete(generatedPath);
+		mapCache.set(generatedPath, cached);
+		mapCacheBytesByPath.set(generatedPath, bytes);
+		return cached;
+	}
+
+	const pending = pendingMaps.get(generatedPath);
+	if (pending) return pending;
+
+	const load = readTraceMap(generatedPath).finally(() => pendingMaps.delete(generatedPath));
+	pendingMaps.set(generatedPath, load);
+
+	return load;
 };
 
 const isMapCandidate = (raw: RawFrame) =>
@@ -211,4 +223,5 @@ export const resolveSourceMaps = async (frames: RawFrame[]): Promise<ResolveSour
 /** Clears the per-process TraceMap cache (tests). */
 export const clearSourceMapCache = () => {
 	mapCache.clear();
+	pendingMaps.clear();
 };
