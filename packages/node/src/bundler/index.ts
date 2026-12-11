@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { sdkPackageScopeRootFrom } from '../auto-instrumentation/sdk-source-boundary';
 import { createBuildSettings } from './build-settings';
 import { createBundledModules } from './bundled-modules';
-import { applicationFileOf, instrumentModule } from './instrument-module';
+import { applicationFileOf, instrumentModule, isLoadedAsScript } from './instrument-module';
 import type { OutputSettings, RasputinBundlerOptions, RasputinBundlerPlugin } from './plugin-types';
 import { reportBuild } from './report-build';
 
@@ -50,9 +50,11 @@ export const rasputin = (options: RasputinBundlerOptions): RasputinBundlerPlugin
 
 		transform: {
 			order: 'pre',
-			handler(code, id) {
+			handler(code, id, module) {
+				// Only Rolldown says how it is loading the module, and leaves that out of Rollup's types.
+				const { moduleType } = (module ?? {}) as { moduleType?: string };
 				const filePath = applicationFileOf(id, excludedRoots);
-				if (!filePath) return undefined;
+				if (!filePath || !isLoadedAsScript(moduleType)) return undefined;
 
 				const instrumented = instrumentModule(code, filePath);
 				modules.add(filePath, instrumented?.functions ?? []);

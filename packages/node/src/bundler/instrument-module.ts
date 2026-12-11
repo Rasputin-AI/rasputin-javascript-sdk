@@ -22,6 +22,15 @@ export type InstrumentedModule = {
 	functions: InstrumentedFunction[];
 };
 
+const SCRIPT_TYPES = new Set(['js', 'jsx', 'ts', 'tsx']);
+
+/**
+ * A script file can be imported as text or other data, which must reach the app unchanged. Bundlers
+ * that do not say how they load a module only pass scripts.
+ */
+export const isLoadedAsScript = (moduleType: string | undefined): boolean =>
+	moduleType === undefined || SCRIPT_TYPES.has(moduleType);
+
 /** The file behind a module id, or `undefined` when the module is not part of the app. */
 export const applicationFileOf = (id: string, excludedRoots: string[]): string | undefined => {
 	// Bundlers mark modules they generated themselves with a leading null byte.
@@ -38,10 +47,7 @@ export const applicationFileOf = (id: string, excludedRoots: string[]): string |
 
 const wasInstrumented = (fn: RawManifestFunction): boolean => fn.instrumented !== false;
 
-export const instrumentModule = (
-	code: string,
-	filePath: string,
-): InstrumentedModule | undefined => {
+const rewriteModule = (code: string, filePath: string): InstrumentedModule | undefined => {
 	const source = withInlineSourceMap(code, filePath);
 	const transformed = transformSource(source, {
 		filePath,
@@ -56,4 +62,18 @@ export const instrumentModule = (
 		map: transformed.map,
 		functions: transformed.delta.functions.filter(wasInstrumented),
 	};
+};
+
+/** A module that cannot be instrumented is bundled as written, rather than failing the build. */
+export const instrumentModule = (
+	code: string,
+	filePath: string,
+): InstrumentedModule | undefined => {
+	try {
+		return rewriteModule(code, filePath);
+	} catch (error) {
+		console.warn(`[rasputin] could not instrument ${filePath}, so it was left as written`, error);
+
+		return undefined;
+	}
 };

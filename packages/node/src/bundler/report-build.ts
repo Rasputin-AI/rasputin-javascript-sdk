@@ -9,9 +9,16 @@ export const reportBuild = async (
 ) => {
 	console.log(modules.summary());
 
+	// Often an environment variable, which a build on a developer's machine does not have.
+	const release = options.release?.trim();
+	if (!release) {
+		console.warn('[rasputin] no release given, so the instrumentation manifest was not uploaded');
+		return;
+	}
+
 	await uploadBuildManifest({
 		manifest: modules.manifest(),
-		release: options.release.trim(),
+		release,
 		projectApiKey: options.projectApiKey,
 		apiUrl: options.apiUrl,
 	});

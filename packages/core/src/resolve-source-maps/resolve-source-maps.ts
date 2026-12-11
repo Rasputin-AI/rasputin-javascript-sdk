@@ -212,7 +212,9 @@ const resolveFrame = async (raw: RawFrame): Promise<ResolvedFrame> => {
 	return {
 		...base,
 		function: withoutBundlerSuffix(withOriginalClassName(base.function, bundledClasses)),
-		original: { ...original, source: bundledSource },
+		// A mapped name is whatever is written at that position, often the function being called, so it
+		// must not stand in for the name of a frame that has none.
+		original: { ...original, name: undefined, source: bundledSource },
 	};
 };
 

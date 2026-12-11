@@ -28,6 +28,7 @@ const withoutColumns = (report: Report) =>
 const directories: string[] = [];
 const baselines = new Map<string, Report>();
 let harness = '';
+let nodeLoader = '';
 
 const run = (command: string[], directory: string): Report => {
 	const result = Bun.spawnSync(command, { cwd: directory });
@@ -62,7 +63,7 @@ beforeAll(async () => {
 	// Unbundled is the source run as written, with the SDK's loader instrumenting it.
 	const project = copyFixtureApp();
 	const source = join(project, 'src/main.ts');
-	const nodeLoader = pathToFileURL(join(loaders, 'node.mjs')).href;
+	nodeLoader = pathToFileURL(join(loaders, 'node.mjs')).href;
 	const nodeFlags = ['--enable-source-maps', '--experimental-strip-types', '--import', nodeLoader];
 	const bunFlags = ['--preload', join(loaders, 'bun.mjs')];
 	baselines.set('node', run(['node', ...nodeFlags, harness, source], project));
@@ -112,6 +113,19 @@ describe('a workspace package used through its build output', () => {
 		directories.push(project, deployed);
 
 		const report = run(['node', harness, entryOf(deployed)], deployed);
+
+		expect(withoutColumns(report)).toEqual(withoutColumns(baselines.get('node') ?? []));
+	}, 60_000);
+});
+
+describe('a bundled app that is still started with the loader', () => {
+	test.each(['rolldown', 'esbuild'] as const)('%s: records every call once', async (bundler) => {
+		const project = copyFixtureApp();
+		await bundlers[bundler](project);
+		const deployed = deploy(project);
+		directories.push(project, deployed);
+
+		const report = run(['node', '--import', nodeLoader, harness, entryOf(deployed)], deployed);
 
 		expect(withoutColumns(report)).toEqual(withoutColumns(baselines.get('node') ?? []));
 	}, 60_000);

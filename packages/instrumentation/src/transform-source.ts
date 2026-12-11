@@ -65,8 +65,13 @@ export type TransformSourceOptions = {
 const RASPUTIN_INSTRUMENTATION_MARKER = 'rasputin.instrumented.v3';
 export const RASPUTIN_INSTRUMENTATION_PREAMBLE = `/*${RASPUTIN_INSTRUMENTATION_MARKER}*/`;
 
+/**
+ * Bundlers strip that comment, but keep the name under which instrumented code finds the SDK. A bundle
+ * holds that name when the bundler plugin instrumented it, or when the SDK itself was bundled into it.
+ * Either way, instrumenting it again would record every call twice or recurse into the SDK.
+ */
 export const sourceIsRasputinInstrumented = (source: string): boolean =>
-	source.includes(RASPUTIN_INSTRUMENTATION_PREAMBLE);
+	source.includes(RASPUTIN_INSTRUMENTATION_PREAMBLE) || source.includes(AUTOMATIC_RUNTIME_SYMBOL);
 
 export type TransformedSource = {
 	code: string;

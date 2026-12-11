@@ -79,7 +79,11 @@ describe('source maps', () => {
 });
 
 describe('instrumentation manifest', () => {
-	test('uploads the source files of the app once per build', async () => {
+	test.each([
+		'rolldown',
+		'esbuild',
+		'tsup',
+	] as const)('%s: uploads the source files of the app once per build', async (name) => {
 		const uploads: string[] = [];
 		// The server first gets a fingerprint, and asks for the manifest when it does not have it.
 		globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
@@ -93,7 +97,7 @@ describe('instrumentation manifest', () => {
 			});
 		}) as typeof fetch;
 
-		await bundlers.rolldown(project(), { projectApiKey: 'rp_sk_build_key' });
+		await bundlers[name](project(), { projectApiKey: 'rp_sk_build_key' });
 
 		expect(uploads).toHaveLength(1);
 		expect(uploads[0]).toContain('@shop/pricing');

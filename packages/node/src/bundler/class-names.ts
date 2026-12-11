@@ -3,7 +3,7 @@
  * rather than from the class's `name`, which `keepNames` preserves. esbuild renames classes, so the
  * names as written are recorded in the source map for the running app.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { originalPositionFor, sourceContentFor, TraceMap } from '@jridgewell/trace-mapping';
 import {
@@ -44,6 +44,13 @@ const classNameNodes = (sourceFile: ts.SourceFile): ts.Identifier[] => {
 	return names;
 };
 
+/** Compiled packages often name sources they do not ship, whose class names stay as built. */
+const readSource = (filePath: string): string => {
+	if (!existsSync(filePath)) return '';
+
+	return readFileSync(filePath, 'utf8');
+};
+
 export const withRenamedClasses = (code: string, payload: string, mapDirectory: string): string => {
 	const map = JSON.parse(payload) as { [BUNDLED_SOURCES_FIELD]: BundledSources };
 	const traceMap = new TraceMap(payload);
@@ -54,8 +61,7 @@ export const withRenamedClasses = (code: string, payload: string, mapDirectory: 
 		const known = sourceLines.get(source);
 		if (known) return known;
 
-		const content =
-			sourceContentFor(traceMap, source) ?? readFileSync(resolve(mapDirectory, source), 'utf8');
+		const content = sourceContentFor(traceMap, source) ?? readSource(resolve(mapDirectory, source));
 		const lines = content.split('\n');
 		sourceLines.set(source, lines);
 

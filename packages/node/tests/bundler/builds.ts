@@ -26,13 +26,21 @@ export type BuildOptions = {
 	/** Left out of the bundler's configuration when not given. */
 	sourcemap?: boolean;
 	projectApiKey?: string;
+	/** As when it comes from an environment variable that is not set. */
+	withoutRelease?: boolean;
 };
 
 export type Build = (project: string, options?: BuildOptions) => Promise<void>;
 
-const pluginOptions = ({ projectApiKey = '' }: BuildOptions) => ({
-	release: 'abcdef0',
-	projectApiKey,
+const releaseOf = ({ withoutRelease }: BuildOptions): string => {
+	if (withoutRelease) return undefined as unknown as string;
+
+	return 'abcdef0';
+};
+
+const pluginOptions = (options: BuildOptions) => ({
+	release: releaseOf(options),
+	projectApiKey: options.projectApiKey ?? '',
 });
 
 const plugin = (options: BuildOptions) => rasputin(pluginOptions(options));

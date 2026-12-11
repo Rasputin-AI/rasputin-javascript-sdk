@@ -3,19 +3,14 @@
  * original source, so recordings do not depend on how the bundle is written.
  */
 import { readFile } from 'node:fs/promises';
-import { dirname, extname } from 'node:path';
+import { basename, dirname, extname } from 'node:path';
 import { sdkPackageScopeRootFrom } from '../auto-instrumentation/sdk-source-boundary';
 import { createBuildSettings } from './build-settings';
 import { createBundledModules } from './bundled-modules';
 import { withRenamedClasses } from './class-names';
 import { type BuildOutputs, outputsOf } from './esbuild-outputs';
-import { applicationFileOf, instrumentModule } from './instrument-module';
-import type {
-	EsbuildBuild,
-	EsbuildLoader,
-	RasputinBundlerOptions,
-	RasputinEsbuildPlugin,
-} from './plugin-types';
+import { applicationFileOf, instrumentModule, isLoadedAsScript } from './instrument-module';
+import type { EsbuildBuild, RasputinBundlerOptions, RasputinEsbuildPlugin } from './plugin-types';
 import { reportBuild } from './report-build';
 
 export type { RasputinBundlerOptions, RasputinEsbuildPlugin } from './plugin-types';
@@ -23,7 +18,7 @@ export type { RasputinBundlerOptions, RasputinEsbuildPlugin } from './plugin-typ
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
 const SCRIPT_MAP = /\.[cm]?js\.map$/;
 
-const LOADERS: Record<string, EsbuildLoader> = {
+const LOADERS: Record<string, string> = {
 	'.js': 'js',
 	'.mjs': 'js',
 	'.cjs': 'js',
@@ -34,11 +29,19 @@ const LOADERS: Record<string, EsbuildLoader> = {
 	'.tsx': 'tsx',
 };
 
-/** The build may have chosen a loader of its own, such as `jsx` for `.js` files. */
-const loaderOf = (filePath: string, chosen: Record<string, string> = {}): EsbuildLoader => {
-	const extension = extname(filePath);
+/**
+ * The build may have chosen loaders of its own, such as `jsx` for `.js` files or `text` for
+ * `.inline.js` files. As in esbuild, the longest matching extension wins.
+ */
+const loaderOf = (filePath: string, chosen: Record<string, string> = {}): string | undefined => {
+	const name = basename(filePath);
 
-	return (chosen[extension] ?? LOADERS[extension]) as EsbuildLoader;
+	for (let dot = name.indexOf('.'); dot !== -1; dot = name.indexOf('.', dot + 1)) {
+		const loader = chosen[name.slice(dot)];
+		if (loader) return loader;
+	}
+
+	return LOADERS[extname(name)];
 };
 
 export const rasputin = (options: RasputinBundlerOptions): RasputinEsbuildPlugin => {
@@ -51,17 +54,18 @@ export const rasputin = (options: RasputinBundlerOptions): RasputinEsbuildPlugin
 	let reported = false;
 
 	const instrument = (build: EsbuildBuild) => {
-		build.onLoad({ filter: SCRIPT_FILE, namespace: 'file' }, async ({ path }) => {
-			const filePath = applicationFileOf(path, excludedRoots);
+		build.onLoad({ filter: SCRIPT_FILE, namespace: 'file' }, async (module) => {
+			const filePath = applicationFileOf(module.path, excludedRoots);
 			if (!filePath) return undefined;
+
+			const loader = loaderOf(filePath, build.initialOptions.loader);
+			if (!isLoadedAsScript(module.with?.type ?? loader)) return undefined;
 
 			const instrumented = instrumentModule(await readFile(filePath, 'utf8'), filePath);
 			modules.add(filePath, instrumented?.functions ?? []);
 			if (!instrumented) return undefined;
 
-			const loader = loaderOf(filePath, build.initialOptions.loader);
-
-			return { contents: instrumented.code, loader };
+			return { contents: instrumented.code, loader: loader as never };
 		});
 	};
 

@@ -16,8 +16,6 @@ export const scenarios: Record<string, () => unknown> = {
 	staticMethod: () => OrderService.open(),
 	asyncFunction: () => reserveStock('sku_1', { quantity: 3 }),
 	workspacePackage: () => routes.checkout(),
-	anonymousCallback: () =>
-		[1].map(() => {
-			throw new Error('callback failed');
-		}),
+	// The callback has no name of its own, and must not be given that of the function it calls.
+	anonymousCallback: () => [''].map((id) => placeOrder(id)),
 };

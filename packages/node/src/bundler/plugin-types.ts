@@ -46,14 +46,13 @@ export type RasputinBundlerPlugin = {
 	buildStart?(options: object): void;
 	transform?: {
 		order: 'pre';
-		handler(code: string, id: string): { code: string; map?: never } | undefined;
+		// `module` is an `object` because every bundler declares a type of its own for it.
+		handler(code: string, id: string, module?: object): { code: string; map?: never } | undefined;
 	};
 	outputOptions?(this: unknown, options: OutputSettings): OutputSettings;
 	generateBundle?(options: OutputSettings, bundle: Record<string, BundleFile>): void;
 	writeBundle?(): Promise<void>;
 };
-
-export type EsbuildLoader = 'js' | 'jsx' | 'ts' | 'tsx';
 
 export type EsbuildSettings = {
 	platform?: 'browser' | 'node' | 'neutral';
@@ -85,7 +84,9 @@ export type EsbuildBuild = {
 		options: { filter: RegExp; namespace: string },
 		callback: (module: {
 			path: string;
-		}) => Promise<{ contents: string; loader?: EsbuildLoader } | undefined>,
+			/** Import attributes, such as `with { type: 'text' }`. */
+			with?: { type?: string };
+		}) => Promise<{ contents: string; loader?: never } | undefined>,
 	): void;
 	onEnd(callback: (result: EsbuildResult) => Promise<void>): void;
 };
