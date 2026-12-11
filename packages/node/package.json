@@ -25,6 +25,11 @@
 			"import": "./dist/instrument/build.js",
 			"default": "./dist/instrument/build.js"
 		},
+		"./analyze": {
+			"types": "./dist/analyze.d.ts",
+			"import": "./dist/analyze.js",
+			"default": "./dist/analyze.js"
+		},
 		"./internal": {
 			"types": "./dist/internal.d.ts",
 			"import": "./dist/internal.js",
