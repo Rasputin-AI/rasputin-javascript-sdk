@@ -225,8 +225,21 @@ const preambleInsert = (source: string, position: number, preamble: string): str
 	return previous === ';' || previous === '\n' || previous === '\r' ? preamble : `;${preamble}`;
 };
 
-const modulePreamble = (runName: string, plansName: string, plansJson: string) =>
-	`${RASPUTIN_INSTRUMENTATION_PREAMBLE}const ${plansName}=${plansJson};const ${runName}=((g,k)=>{const r=g[k]??(g[k]={runtimes:[],modules:[],register(p){const d={run:(i,a,c)=>c(),enter(){return{leave(v){return v},fail(){},end(){},suspend(v){return v},resume(v){return v},run(c){return c()}}}};const m={plans:p,cell:d};this.modules.push(m);const n=this.runtimes.at(-1);if(n)n.bind(m);const f=(i,a,c,l)=>d.run(i,a,c,l);f.enter=(i,a,l)=>d.enter(i,a,l);return f}});return r.register(${plansName})})(globalThis,Symbol.for(${JSON.stringify(AUTOMATIC_RUNTIME_SYMBOL)}));`;
+/**
+ * The setup is a function declaration so that it is hoisted along with the module's own functions. In
+ * a circular import one of those can run before the module body, while a `const` is still unusable.
+ * The cache is a `var` without a value, so reaching its declaration later does not reset it.
+ */
+const modulePreamble = (
+	runName: string,
+	cacheName: string,
+	plansName: string,
+	plansJson: string,
+) => {
+	const register = `((g,k)=>{const r=g[k]??(g[k]={runtimes:[],modules:[],register(p){const d={run:(i,a,c)=>c(),enter(){return{leave(v){return v},fail(){},end(){},suspend(v){return v},resume(v){return v},run(c){return c()}}}};const m={plans:p,cell:d};this.modules.push(m);const n=this.runtimes.at(-1);if(n)n.bind(m);const f=(i,a,c,l)=>d.run(i,a,c,l);f.enter=(i,a,l)=>d.enter(i,a,l);return f}});return r.register(${plansName})})(globalThis,Symbol.for(${JSON.stringify(AUTOMATIC_RUNTIME_SYMBOL)}))`;
+
+	return `${RASPUTIN_INSTRUMENTATION_PREAMBLE}var ${cacheName};function ${runName}(){if(!${cacheName}){const ${plansName}=${plansJson};${cacheName}=${register}}return ${cacheName}}`;
+};
 
 const collectWrappedFunction = (
 	node: CollectableFunction,
@@ -395,6 +408,7 @@ export const transformSource = (
 	);
 	const runName = uniqueName(source, '__rasputinRun__');
 	const plansName = uniqueName(source, '__rasputinPlans__');
+	const cacheName = uniqueName(source, '__rasputinCache__');
 	const handleName = uniqueName(source, '__rasputinH__');
 	const errorName = uniqueName(source, '__rasputinE__');
 	const absolutePath = resolve(options.filePath);
@@ -560,7 +574,7 @@ export const transformSource = (
 			? arrowArgsCapture(entry.node)
 			: { args: 'arguments', omitValues: false };
 		const omitArg = captured.omitValues ? ',true' : '';
-		const enterCall = `${runName}.enter(${planIndex},${captured.args}${omitArg})`;
+		const enterCall = `${runName}().enter(${planIndex},${captured.args}${omitArg})`;
 		const epilogue = failEpilogue(handleName, errorName, captured.args, entry.suspendResume);
 		if (ts.isBlock(entry.node.body)) {
 			const prologueAt = insertAfterSuperOrPrologue(entry.node.body, sourceFile);
@@ -608,6 +622,7 @@ export const transformSource = (
 			insertAt,
 			modulePreamble(
 				runName,
+				cacheName,
 				plansName,
 				JSON.stringify(pending.map((entry) => entry.collected.plan)),
 			),

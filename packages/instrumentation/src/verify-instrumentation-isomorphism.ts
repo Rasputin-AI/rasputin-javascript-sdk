@@ -28,7 +28,14 @@ const identText = (node: ts.Node): string | undefined => {
 const calleeName = (expression: ts.Expression): string | undefined => {
 	if (ts.isIdentifier(expression)) return expression.text;
 	if (ts.isPropertyAccessExpression(expression)) {
-		const object = identText(expression.expression);
+		let target = expression.expression;
+
+		// The module runtime is fetched through a call: `__rasputinRun__().enter(...)`.
+		if (ts.isCallExpression(target) && target.arguments.length === 0) {
+			target = target.expression;
+		}
+
+		const object = identText(target);
 		const property = identText(expression.name);
 		if (object && isRasputinName(object) && property) return `${object}.${property}`;
 	}
@@ -58,6 +65,11 @@ const unwrapCall = (node: ts.Node): ts.Node => {
 
 const isRasputinStatement = (node: ts.Node): boolean => {
 	if (ts.isEmptyStatement(node)) return true;
+
+	if (ts.isFunctionDeclaration(node)) {
+		return node.name !== undefined && isRasputinName(node.name.text);
+	}
+
 	if (ts.isVariableStatement(node)) {
 		return node.declarationList.declarations.every((declaration) => {
 			const name = identText(declaration.name);
