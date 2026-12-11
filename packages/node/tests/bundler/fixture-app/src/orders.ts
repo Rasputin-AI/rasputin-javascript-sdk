@@ -15,7 +15,8 @@ export class OrderService {
 	}
 
 	static open(): never {
-		throw new Error('ordering is closed');
+		// Refers to its own class, which is when esbuild renames one even without minifying.
+		throw new Error(`${OrderService.name} is closed`);
 	}
 }
 

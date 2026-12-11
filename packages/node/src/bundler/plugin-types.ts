@@ -1,7 +1,15 @@
 /**
- * The parts of the Rollup, Rolldown, Vite and tsdown plugin interfaces this plugin uses. Declaring
- * them here means none of those packages has to be installed for the types to resolve.
+ * The parts of the Rollup, Rolldown, Vite, tsdown and esbuild plugin interfaces these plugins use.
+ * Declaring them here means none of those packages has to be installed for the types to resolve.
  */
+
+export type RasputinBundlerOptions = {
+	enabled?: boolean;
+	release: string;
+	/** Secret project API key used to upload the instrumentation manifest. */
+	projectApiKey?: string;
+	apiUrl?: string;
+};
 
 export type OutputSettings = {
 	dir?: string;
@@ -43,4 +51,46 @@ export type RasputinBundlerPlugin = {
 	outputOptions?(this: unknown, options: OutputSettings): OutputSettings;
 	generateBundle?(options: OutputSettings, bundle: Record<string, BundleFile>): void;
 	writeBundle?(): Promise<void>;
+};
+
+export type EsbuildLoader = 'js' | 'jsx' | 'ts' | 'tsx';
+
+export type EsbuildSettings = {
+	platform?: 'browser' | 'node' | 'neutral';
+	sourcemap?: boolean | 'linked' | 'external' | 'inline' | 'both';
+	sourcesContent?: boolean;
+	keepNames?: boolean;
+	metafile?: boolean;
+	loader?: Record<string, string>;
+	absWorkingDir?: string;
+};
+
+export type EsbuildOutputFile = {
+	path: string;
+	text: string;
+	contents: Uint8Array;
+};
+
+export type EsbuildResult = {
+	errors: unknown[];
+	/** Only there when esbuild leaves writing the files to its caller, as tsup does. */
+	outputFiles?: EsbuildOutputFile[];
+	metafile?: { outputs: Record<string, unknown> };
+};
+
+export type EsbuildBuild = {
+	initialOptions: EsbuildSettings;
+	onStart(callback: () => void): void;
+	onLoad(
+		options: { filter: RegExp; namespace: string },
+		callback: (module: {
+			path: string;
+		}) => Promise<{ contents: string; loader?: EsbuildLoader } | undefined>,
+	): void;
+	onEnd(callback: (result: EsbuildResult) => Promise<void>): void;
+};
+
+export type RasputinEsbuildPlugin = {
+	name: string;
+	setup(build: EsbuildBuild): void;
 };

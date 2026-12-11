@@ -103,11 +103,11 @@ export const normalizeFrames = (
 		const generated = normalizeFile(frame.generated.file, appRoot);
 		const original = frame.original ? normalizeFile(frame.original.file, appRoot) : undefined;
 
-        const generatedSource = generated.absolute
+		const generatedSource = generated.absolute
 			? sourceLocatorFromFile(generated.absolute)
 			: undefined;
 
-        const originalSource = originalLocator(frame.original?.source, original?.absolute);
+		const originalSource = originalLocator(frame.original?.source, original?.absolute);
 
 		const preferred = original ?? generated;
 		const locator = originalSource ?? generatedSource;

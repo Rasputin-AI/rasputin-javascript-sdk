@@ -78,7 +78,7 @@ export const createBundledModules = () => {
 		}
 	};
 
-	const withBundledSources = (payload: string, mapDirectory: string): string => {
+	const annotateSourceMap = (payload: string, mapDirectory: string): string => {
 		const map = JSON.parse(payload) as SourceMapFile;
 		nameOriginalFiles(map, mapDirectory);
 
@@ -97,7 +97,7 @@ export const createBundledModules = () => {
 			if (file.type !== 'asset' || !fileName.endsWith('.map')) continue;
 
 			const mapDirectory = resolve(outputDirectory, dirname(fileName));
-			file.source = withBundledSources(String(file.source), mapDirectory);
+			file.source = annotateSourceMap(String(file.source), mapDirectory);
 		}
 	};
 
@@ -121,5 +121,5 @@ export const createBundledModules = () => {
 		};
 	};
 
-	return { add, annotateSourceMaps, summary, manifest };
+	return { add, annotateSourceMap, annotateSourceMaps, summary, manifest };
 };

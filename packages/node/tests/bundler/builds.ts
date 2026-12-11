@@ -10,13 +10,16 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { build as esbuild } from 'esbuild';
 import { rolldown } from 'rolldown';
 import { type Plugin as RollupPlugin, rollup } from 'rollup';
 import { build as tsdown } from 'tsdown';
+import { build as tsup } from 'tsup';
 import ts from 'typescript';
 import { build as vite6 } from 'vite';
 import { build as vite8 } from 'vite8';
 import { rasputin } from '../../src/bundler';
+import { rasputin as rasputinEsbuild } from '../../src/bundler/esbuild';
 
 export type BuildOptions = {
 	minify?: boolean;
@@ -27,8 +30,14 @@ export type BuildOptions = {
 
 export type Build = (project: string, options?: BuildOptions) => Promise<void>;
 
-const plugin = ({ projectApiKey = '' }: BuildOptions) =>
-	rasputin({ release: 'abcdef0', projectApiKey });
+const pluginOptions = ({ projectApiKey = '' }: BuildOptions) => ({
+	release: 'abcdef0',
+	projectApiKey,
+});
+
+const plugin = (options: BuildOptions) => rasputin(pluginOptions(options));
+
+const esbuildPlugin = (options: BuildOptions) => rasputinEsbuild(pluginOptions(options));
 
 const sourcemapSetting = ({ sourcemap }: BuildOptions) => {
 	if (sourcemap === undefined) return {};
@@ -75,7 +84,9 @@ export const deploy = (project: string) => {
 
 export const entryOf = (directory: string) => {
 	const dist = join(directory, 'dist');
-	const entry = ['src/main.js', 'main.js', 'main.mjs'].find((file) => existsSync(join(dist, file)));
+	const entry = ['src/main.js', 'main.js', 'main.mjs', 'main.cjs'].find((file) =>
+		existsSync(join(dist, file)),
+	);
 	if (!entry) throw new Error(`no entry in ${readdirSync(dist).join(', ')}`);
 
 	return join(dist, entry);
@@ -159,10 +170,40 @@ const buildWithTsdown: Build = async (project, options = {}) => {
 	});
 };
 
+const buildWithEsbuild: Build = async (project, options = {}) => {
+	await esbuild({
+		absWorkingDir: project,
+		entryPoints: ['src/main.ts'],
+		outdir: 'dist',
+		bundle: true,
+		platform: 'node',
+		format: 'esm',
+		logLevel: 'silent',
+		minify: options.minify ?? false,
+		plugins: [esbuildPlugin(options)],
+		...sourcemapSetting(options),
+	});
+};
+
+/** Writes CommonJS, which is what tsup does unless told otherwise. */
+const buildWithTsup: Build = async (project, options = {}) => {
+	await tsup({
+		config: false,
+		entry: { main: join(project, 'src/main.ts') },
+		outDir: join(project, 'dist'),
+		silent: true,
+		minify: options.minify ?? false,
+		esbuildPlugins: [esbuildPlugin(options)],
+		...sourcemapSetting(options),
+	});
+};
+
 export const bundlers = {
 	rolldown: buildWithRolldown,
 	rollup: buildWithRollup,
 	'vite 6': buildWithVite6,
 	'vite 8': buildWithVite8,
 	tsdown: buildWithTsdown,
+	esbuild: buildWithEsbuild,
+	tsup: buildWithTsup,
 };

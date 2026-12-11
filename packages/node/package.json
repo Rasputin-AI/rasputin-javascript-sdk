@@ -30,6 +30,11 @@
 			"import": "./dist/bundler/index.js",
 			"default": "./dist/bundler/index.js"
 		},
+		"./esbuild": {
+			"types": "./dist/bundler/esbuild.d.ts",
+			"import": "./dist/bundler/esbuild.js",
+			"default": "./dist/bundler/esbuild.js"
+		},
 		"./analyze": {
 			"types": "./dist/analyze.d.ts",
 			"import": "./dist/analyze.js",
@@ -73,6 +78,7 @@
 		"rolldown": "1.5.0",
 		"rollup": "4.63.1",
 		"tsdown": "0.23.10",
+		"tsup": "8.5.1",
 		"vite": "6.4.5",
 		"vite8": "npm:vite@8.4.2"
 	}

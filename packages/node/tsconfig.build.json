@@ -14,5 +14,11 @@
 		},
 		"types": ["node"]
 	},
-	"include": ["./src/index.ts", "./src/internal.ts", "./src/analyze.ts", "./src/instrument/**/*.ts", "./src/bundler/**/*.ts"]
+	"include": [
+		"./src/index.ts",
+		"./src/internal.ts",
+		"./src/analyze.ts",
+		"./src/instrument/**/*.ts",
+		"./src/bundler/**/*.ts"
+	]
 }

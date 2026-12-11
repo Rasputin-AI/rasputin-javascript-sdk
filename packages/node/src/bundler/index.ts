@@ -3,22 +3,12 @@
  * rewritten from their original source, so recordings do not depend on how the bundle is written.
  */
 import { dirname, resolve } from 'node:path';
-import { uploadBuildManifest } from '@rasputin-ai/core';
 import { sdkPackageScopeRootFrom } from '../auto-instrumentation/sdk-source-boundary';
 import { createBuildSettings } from './build-settings';
 import { createBundledModules } from './bundled-modules';
 import { applicationFileOf, instrumentModule } from './instrument-module';
-import type { OutputSettings, RasputinBundlerPlugin } from './plugin-types';
-
-export type { RasputinBundlerPlugin } from './plugin-types';
-
-export type RasputinBundlerOptions = {
-	enabled?: boolean;
-	release: string;
-	/** Secret project API key used to upload the instrumentation manifest. */
-	projectApiKey?: string;
-	apiUrl?: string;
-};
+import type { OutputSettings, RasputinBundlerOptions, RasputinBundlerPlugin } from './plugin-types';
+import { reportBuild } from './report-build';
 
 const outputDirectoryOf = (options: OutputSettings, workingDirectory: string): string =>
 	resolve(workingDirectory, options.dir ?? dirname(options.file ?? '.'));
@@ -86,13 +76,7 @@ export const rasputin = (options: RasputinBundlerOptions): RasputinBundlerPlugin
 			if (reported) return;
 			reported = true;
 
-			console.log(modules.summary());
-			await uploadBuildManifest({
-				manifest: modules.manifest(),
-				release: options.release.trim(),
-				projectApiKey: options.projectApiKey,
-				apiUrl: options.apiUrl,
-			});
+			await reportBuild(modules, options);
 		},
 	};
 };

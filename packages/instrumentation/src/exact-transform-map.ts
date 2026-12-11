@@ -76,8 +76,8 @@ const originalOffsetToGenerated = (originalOffset: number, edits: readonly Edit[
 };
 
 const tokenStartsOf = (text: string): number[] => {
-    return Array.from(text.matchAll(TOKEN), (token) => token.index);
-}
+	return Array.from(text.matchAll(TOKEN), (token) => token.index);
+};
 
 const mappingOffsets = (
 	original: string,
@@ -86,18 +86,18 @@ const mappingOffsets = (
 ): number[] => {
 	const offsets = new Set<number>([0, original.length]);
 
-    for (const start of lineStartsOf(original)) offsets.add(start);
+	for (const start of lineStartsOf(original)) offsets.add(start);
 
-    if (everyToken) {
+	if (everyToken) {
 		for (const start of tokenStartsOf(original)) offsets.add(start);
 	}
 
-    for (const edit of edits) {
+	for (const edit of edits) {
 		offsets.add(edit.position);
 		offsets.add(edit.position + edit.deleteCount);
 	}
 
-    return [...offsets]
+	return [...offsets]
 		.filter((offset) => offset >= 0 && offset <= original.length)
 		.sort((left, right) => left - right);
 };
@@ -131,7 +131,7 @@ const encodeColumnMappings = (
 	const map = new GenMapping({ file });
 	const seen = new Set<string>();
 
-    for (const originalOffset of mappingOffsets(original, edits, everyToken)) {
+	for (const originalOffset of mappingOffsets(original, edits, everyToken)) {
 		const generatedOffset = Math.min(
 			originalOffsetToGenerated(originalOffset, applied),
 			generated.length,
@@ -183,7 +183,7 @@ export const exactTransformMap = (
 ): ExactTransformMap => {
 	const withoutUpstream = generated.replace(SOURCEMAP_COMMENT, '');
 
-    const { sources, mappings } = encodeColumnMappings(
+	const { sources, mappings } = encodeColumnMappings(
 		original,
 		withoutUpstream,
 		file,
@@ -191,7 +191,7 @@ export const exactTransformMap = (
 		everyToken,
 	);
 
-    return { version: 3, file, sources, mappings };
+	return { version: 3, file, sources, mappings };
 };
 
 export const attachInlineSourceMap = (
@@ -205,7 +205,7 @@ export const attachInlineSourceMap = (
 	const file = basenameOf(filePath);
 	const withoutUpstream = generated.replace(SOURCEMAP_COMMENT, '');
 
-    const { sources, mappings } = encodeColumnMappings(
+	const { sources, mappings } = encodeColumnMappings(
 		original,
 		withoutUpstream,
 		file,
@@ -213,11 +213,11 @@ export const attachInlineSourceMap = (
 		everyToken,
 	);
 
-    const comment = `/*# sourceMappingURL=data:application/json;base64,${Buffer.from(
+	const comment = `/*# sourceMappingURL=data:application/json;base64,${Buffer.from(
 		JSON.stringify({ version: 3, file, sources, mappings }),
 	).toString('base64')} */`;
 
-    return withoutUpstream.endsWith('\n')
+	return withoutUpstream.endsWith('\n')
 		? `${withoutUpstream.slice(0, -1)}${comment}\n`
 		: `${withoutUpstream}${comment}`;
 };

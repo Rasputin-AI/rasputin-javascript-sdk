@@ -5,6 +5,8 @@ import { bundlers, copyFixtureApp } from './builds';
 
 const directories: string[] = [];
 const bundlerNames = Object.keys(bundlers) as Array<keyof typeof bundlers>;
+// tsup passes esbuild `sourcemap: false` when unset, so there is nothing to turn on.
+const turningSourceMapsOn = bundlerNames.filter((name) => name !== 'tsup');
 const previousFetch = globalThis.fetch;
 
 const project = () => {
@@ -27,7 +29,9 @@ afterAll(() => {
 });
 
 describe('source maps', () => {
-	test.each(bundlerNames)('%s: turned on without the source code when unset', async (name) => {
+	test.each(
+		turningSourceMapsOn,
+	)('%s: turned on without the source code when unset', async (name) => {
 		const log = spyOn(console, 'log');
 		const directory = project();
 
@@ -41,8 +45,19 @@ describe('source maps', () => {
 		});
 		expect(log.mock.calls.flat()).toContainEqual(expect.stringContaining('source maps enabled'));
 		// The per-module maps hold source code and must not end up in the bundle.
-		expect(outputFiles(directory, /\.m?js$/).join('')).not.toContain('sourceMappingURL=data:');
+		expect(outputFiles(directory, /\.[cm]?js$/).join('')).not.toContain('sourceMappingURL=data:');
 		log.mockRestore();
+	});
+
+	test('tsup: says how to turn them on when unset', async () => {
+		const warn = spyOn(console, 'warn');
+		const directory = project();
+
+		await bundlers.tsup(directory);
+
+		expect(outputFiles(directory, /\.map$/)).toEqual([]);
+		expect(warn.mock.calls.flat()).toContainEqual(expect.stringContaining('source maps are off'));
+		warn.mockRestore();
 	});
 
 	test.each(bundlerNames)('%s: left off when turned off', async (name) => {

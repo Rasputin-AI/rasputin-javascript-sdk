@@ -101,10 +101,13 @@ describe('a workspace package used through its build output', () => {
 		'vite 6',
 		'vite 8',
 		'tsdown',
+		'esbuild',
+		'tsup',
 	] as const)('%s: still reports its original source', async (bundler) => {
 		const project = copyFixtureApp();
 		usePrebuiltPricing(project);
-		await bundlers[bundler](project);
+		// Said out loud, because tsup writes no source maps unless asked.
+		await bundlers[bundler](project, { sourcemap: true });
 		const deployed = deploy(project);
 		directories.push(project, deployed);
 
@@ -115,9 +118,9 @@ describe('a workspace package used through its build output', () => {
 });
 
 describe('error columns', () => {
-	test('a bundled error points at the exact place in the source', async () => {
+	test.each(['rolldown', 'esbuild'] as const)('%s: points at the exact place', async (bundler) => {
 		const project = copyFixtureApp();
-		await bundlers.rolldown(project);
+		await bundlers[bundler](project);
 		const deployed = deploy(project);
 		directories.push(project, deployed);
 
@@ -138,6 +141,10 @@ const builds = [
 	{ bundler: 'vite 8', minify: true, runtimes: ['node'] },
 	{ bundler: 'tsdown', minify: false, runtimes: ['node'] },
 	{ bundler: 'tsdown', minify: true, runtimes: ['node'] },
+	{ bundler: 'esbuild', minify: false, runtimes },
+	{ bundler: 'esbuild', minify: true, runtimes },
+	{ bundler: 'tsup', minify: false, runtimes: ['node'], sourcemap: true },
+	{ bundler: 'tsup', minify: true, runtimes: ['node'], sourcemap: true },
 ] as const;
 
 for (const build of builds) {
@@ -146,7 +153,8 @@ for (const build of builds) {
 	describe(`${build.bundler}, ${label}`, () => {
 		test('reports the same as the unbundled app', async () => {
 			const project = copyFixtureApp();
-			await bundlers[build.bundler](project, { minify: build.minify });
+			const sourcemap = 'sourcemap' in build ? build.sourcemap : undefined;
+			await bundlers[build.bundler](project, { minify: build.minify, sourcemap });
 			const deployed = deploy(project);
 			directories.push(project, deployed);
 

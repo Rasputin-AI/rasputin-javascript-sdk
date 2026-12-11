@@ -29,12 +29,12 @@ export type AutomaticFunctionSource = {
 export const encodeFunctionPlan = (source: AutomaticFunctionSource): EncodedFunctionPlan => {
 	const locator = sourceLocatorFromFile(source.filePath);
 
-    const definition = {
+	const definition = {
 		name: source.name,
 		...(locator ? { source: { ...locator, line: source.line, column: source.column } } : {}),
 	};
 
-    const plan: EncodedFunctionPlan = [
+	const plan: EncodedFunctionPlan = [
 		runtimeFunctionId(definition),
 		source.name,
 		locator?.packageName ?? null,
@@ -59,7 +59,7 @@ export const definitionFromEncodedPlan = (plan: EncodedFunctionPlan): RuntimeFun
 			}
 		: undefined;
 
-    const params = encodedPlanParams(plan);
+	const params = encodedPlanParams(plan);
 
 	return {
 		functionId,

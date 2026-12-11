@@ -159,8 +159,14 @@ export { parseStack } from './parse-stack/parse-stack';
 export type { RawFrame } from './parse-stack/raw-frame';
 export { repoRootFrom } from './repo-root/repo-root-from';
 export { resolveRepoRoot } from './repo-root/resolve-repo-root';
-export type { BundledSources } from './resolve-source-maps/bundled-sources';
-export { BUNDLED_SOURCES_FIELD } from './resolve-source-maps/bundled-sources';
+export type {
+	BundledClasses,
+	BundledSources,
+} from './resolve-source-maps/bundled-sources';
+export {
+	BUNDLED_CLASSES_FIELD,
+	BUNDLED_SOURCES_FIELD,
+} from './resolve-source-maps/bundled-sources';
 export { resolveSourceMaps } from './resolve-source-maps/resolve-source-maps';
 export type {
 	ResolvedFrame,

@@ -4,12 +4,18 @@ import { fileURLToPath } from 'node:url';
 import { LEAST_UPPER_BOUND, originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import type { RawFrame } from '../parse-stack/raw-frame';
 import type { SourceLocator } from '../source-identity/source-identity';
-import { readBundledSources, withoutBundlerSuffix } from './bundled-sources';
+import {
+	readBundledClasses,
+	readBundledSources,
+	withOriginalClassName,
+	withoutBundlerSuffix,
+} from './bundled-sources';
 import type { ResolvedFrame, ResolveSourceMapsResult } from './resolved-frame';
 
 type LoadedMap = {
 	traceMap: TraceMap;
 	bundledSources: Map<string, SourceLocator>;
+	bundledClasses: Map<string, string>;
 };
 
 const SOURCE_EXT = /\.(ts|tsx|mts|cts)$/i;
@@ -122,7 +128,11 @@ const parseMap = (payload: string): LoadedMap => {
 	const json = JSON.parse(payload);
 	const traceMap = new TraceMap(json);
 
-	return { traceMap, bundledSources: readBundledSources(traceMap, json) };
+	return {
+		traceMap,
+		bundledSources: readBundledSources(traceMap, json),
+		bundledClasses: readBundledClasses(json),
+	};
 };
 
 const readTraceMap = async (generatedPath: string): Promise<LoadedMap | null> => {
@@ -179,7 +189,7 @@ const resolveFrame = async (raw: RawFrame): Promise<ResolvedFrame> => {
 	const loaded = await loadTraceMap(generatedPath);
 	if (!loaded) return base;
 
-	const { traceMap, bundledSources } = loaded;
+	const { traceMap, bundledSources, bundledClasses } = loaded;
 
 	const column = raw.column ?? 0;
 	let pos = originalPositionFor(traceMap, { line: raw.line, column });
@@ -201,7 +211,7 @@ const resolveFrame = async (raw: RawFrame): Promise<ResolvedFrame> => {
 
 	return {
 		...base,
-		function: withoutBundlerSuffix(base.function),
+		function: withoutBundlerSuffix(withOriginalClassName(base.function, bundledClasses)),
 		original: { ...original, source: bundledSource },
 	};
 };

@@ -91,14 +91,14 @@ export const instrumentCompiledDirectory = (
 		// The rewritten file gets a new source map, which has to lead on to the original files.
 		const mappedSource = withInlineSourceMap(source, filePath);
 
-        const transformed = transformSource(mappedSource, {
+		const transformed = transformSource(mappedSource, {
 			filePath,
 			mapLocation: createSourceMapLocationMapper(filePath, mappedSource),
 			functionMetrics: true,
 			mapEveryToken: true,
 		});
 
-        if (!transformed) continue;
+		if (!transformed) continue;
 
 		const outputPath = join(outputDir, relative(inputDir, filePath));
 		// Nothing to rewrite leaves the file as the compiler wrote it.

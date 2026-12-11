@@ -263,7 +263,7 @@ const collectWrappedFunction = (
 	const name = functionName(node, sourceFile).replace(/@\d+:\d+$/, '');
 	const { params, paramNames } = collectFunctionParams(node, sourceFile);
 
-    const plan = encodeFunctionPlan({
+	const plan = encodeFunctionPlan({
 		filePath: start.filePath,
 		name,
 		line: start.line,
@@ -271,7 +271,7 @@ const collectWrappedFunction = (
 		params,
 	});
 
-    return {
+	return {
 		plan,
 		functionId: plan[0],
 		filePath: start.filePath,
