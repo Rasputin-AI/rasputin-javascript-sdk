@@ -1,5 +1,39 @@
 # @rasputin-ai/node
 
+## 1.1.0
+
+### Minor Changes
+
+- 63bf7d1: Add support for bundled and minified server apps with `rasputin()` from `@rasputin-ai/node/bundler`, for Rolldown, tsdown, Vite (SSR builds) and Rollup. Stack traces keep their function and package names, and source maps are turned on when the build has not set them.
+
+  Apps instrumented while they are built, including SvelteKit, now record argument names.
+
+- a96c798: Add an esbuild plugin, `@rasputin-ai/node/esbuild`, which also works with tsup through its `esbuildPlugins` option.
+
+  ```ts
+  import { rasputin } from "@rasputin-ai/node/esbuild";
+
+  // esbuild: plugins: [...]. tsup: esbuildPlugins: [...].
+  rasputin({
+    release: process.env.GIT_SHA!,
+    projectApiKey: process.env.RASPUTIN_API_KEY,
+  });
+  ```
+
+  List it after any other plugin that loads source files. With tsup, set `sourcemap: true`.
+
+- 180aa16: `dynamicDurationSampling` is now on by default to keep overhead low: every call and failure is still counted, but only a sample of calls is timed. Set it to `false` to time every call.
+
+### Patch Changes
+
+- 180aa16: Check for recording sessions every 5 seconds instead of every 30, so a session you start in Rasputin is picked up sooner.
+- 5cb7080: Fix a startup crash (`Cannot access '__rasputinRun__' before initialization`) when a circular import calls an instrumented function before its module has finished loading.
+- 602dd79: The runtime loader and `rasputin-instrument` now leave a bundle alone when it is already instrumented or has the SDK bundled into it. Loading such a bundle used to record every call twice, or crash with a stack overflow when the SDK was inside it.
+- 63bf7d1: Fix error stack traces from `rasputin-instrument` pointing at compiled files or the wrong line. Errors now point at your original TypeScript, so existing error groups from compiled apps regroup once.
+- 82050a3: Add the `@rasputin-ai/node/analyze` entry point, which counts the functions Rasputin can instrument in a source file without running it.
+- 180aa16: Fix the `rasputin-instrument` command, which did not run when installed from npm: it failed on Linux and macOS, and did nothing on Windows.
+  - @rasputin-ai/core@1.1.0
+
 ## 1.0.2
 
 ### Patch Changes
