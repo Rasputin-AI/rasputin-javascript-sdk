@@ -71,17 +71,19 @@ export type RasputinNodeOptions = RasputinOptions & {
 	installTransportSignalHandlers?: boolean;
 
 	/**
-	 * Measure durations on a progressive schedule shared by function metrics,
-	 * execution metrics, and lightweight execution recording. Default false
-	 * times every eligible call and execution. True counts every call,
-	 * execution, and failure, and times a subset. Function durations are
-	 * keyed by function, direct caller, and execution type. Execution
-	 * durations use a separate counter per execution type so they cannot
-	 * move function sampling. Counters reset hourly. After 5,000 samples
-	 * the tail rate still samples. Selected sessions, activations, and full
-	 * capture still record every duration; metric duration statistics follow
-	 * this schedule so incident traffic does not bias aggregates. Invalid
-	 * values are treated as false.
+	 * Time a sample of calls instead of every call, to keep overhead low.
+	 * Default true; only false turns it off, which times every eligible call
+	 * and execution.
+	 *
+	 * Every call, execution, and failure is still counted. Function metrics,
+	 * execution metrics, and lightweight execution recording share one
+	 * progressive schedule. Function durations are keyed by function, direct
+	 * caller, and execution type. Execution durations use a separate counter
+	 * per execution type so they cannot move function sampling. Counters reset
+	 * hourly. After 5,000 samples the tail rate still samples. Selected
+	 * sessions, activations, and full capture still record every duration;
+	 * metric duration statistics follow this schedule so incident traffic does
+	 * not bias aggregates.
 	 */
 	dynamicDurationSampling?: boolean;
 };
@@ -239,7 +241,7 @@ export const createRasputinRuntime = (
 		const enabled = isClientEnabled(options);
 		const activation = resolveClientActivation(options);
 		const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
-		const durationSampling = options.dynamicDurationSampling === true;
+		const durationSampling = options.dynamicDurationSampling !== false;
 		const fetch = config.fetch;
 
 		const metrics = activation.enabled

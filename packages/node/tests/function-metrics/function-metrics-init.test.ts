@@ -84,7 +84,7 @@ describe('RasputinInit function metrics', () => {
 			true,
 		);
 		const batch = metricsBatchOf(metricsPosts[0]?.body);
-		expect(batch.measurement_format).toBe('timing_full_v1');
+		expect(batch.measurement_format).toBe('timing_sampled_v1');
 		expect(batch.minutes[0]).toMatchObject({
 			started_calls: 1,
 			completed_calls: 1,
@@ -129,7 +129,7 @@ describe('RasputinInit function metrics', () => {
 			recorded.requests.some((request) => request.url.includes('/ingest/executionMetrics')),
 		).toBe(true);
 		const firstBatch = metricsBatchOf(metricsPosts[0]?.body);
-		expect(firstBatch.measurement_format).toBe('timing_full_v1');
+		expect(firstBatch.measurement_format).toBe('timing_sampled_v1');
 		expect(firstBatch.minutes[0]).toMatchObject({
 			started_calls: 1,
 			completed_calls: 1,
@@ -208,7 +208,7 @@ describe('RasputinInit function metrics', () => {
 			expect(firstPosts[0]?.authorization).toBe('Bearer rdn_one');
 			expect(metricsBatchOf(firstPosts[0]?.body).environment).toBe('local');
 			expect(metricsBatchOf(firstPosts[0]?.body).release).toBe('abcdef0');
-			expect(metricsBatchOf(firstPosts[0]?.body).measurement_format).toBe('timing_full_v1');
+			expect(metricsBatchOf(firstPosts[0]?.body).measurement_format).toBe('timing_sampled_v1');
 			expect(metricsBatchOf(firstPosts[0]?.body).minutes[0]).toMatchObject({
 				started_calls: 1,
 				completed_calls: 1,

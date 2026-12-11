@@ -158,7 +158,7 @@ const createBoundRuntime = (
 } => {
 	const enabled = capture && isClientEnabled(options);
 	const recorderEnabled = enabled && options.executionRecorder?.enabled !== false;
-	const durationSampling = options.dynamicDurationSampling === true;
+	const durationSampling = options.dynamicDurationSampling !== false;
 
 	const activation = resolveClientActivation({
 		enabled: options.enabled === false || !capture ? false : options.enabled,

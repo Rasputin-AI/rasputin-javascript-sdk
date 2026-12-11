@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /** Build-time Rasputin instrumentation for compiled unbundled JavaScript. */
 import { instrumentCompiledDirectory } from '../auto-instrumentation/instrument-compiled-esm';
 import { sdkPackageScopeRootFrom } from '../auto-instrumentation/sdk-source-boundary';

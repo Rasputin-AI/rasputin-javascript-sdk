@@ -19,6 +19,16 @@
 			"types": "./dist/instrument/node.d.ts",
 			"import": "./dist/instrument/node.js",
 			"default": "./dist/instrument/node.js"
+		},
+		"./bundler": {
+			"types": "./dist/bundler.d.ts",
+			"import": "./dist/bundler.js",
+			"default": "./dist/bundler.js"
+		},
+		"./esbuild": {
+			"types": "./dist/esbuild.d.ts",
+			"import": "./dist/esbuild.js",
+			"default": "./dist/esbuild.js"
 		}
 	},
 	"files": [
