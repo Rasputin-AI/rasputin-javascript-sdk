@@ -25,6 +25,11 @@
 			"import": "./dist/instrument/build.js",
 			"default": "./dist/instrument/build.js"
 		},
+		"./bundler": {
+			"types": "./dist/bundler/index.d.ts",
+			"import": "./dist/bundler/index.js",
+			"default": "./dist/bundler/index.js"
+		},
 		"./analyze": {
 			"types": "./dist/analyze.d.ts",
 			"import": "./dist/analyze.js",
@@ -64,6 +69,11 @@
 		"@rasputin-ai/recorder": "workspace:*",
 		"@types/bun": "1.4.5",
 		"@types/node": "22.13.10",
-		"esbuild": "0.25.12"
+		"esbuild": "0.25.12",
+		"rolldown": "1.5.0",
+		"rollup": "4.63.1",
+		"tsdown": "0.23.10",
+		"vite": "6.4.5",
+		"vite8": "npm:vite@8.4.2"
 	}
 }

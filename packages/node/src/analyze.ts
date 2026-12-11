@@ -16,7 +16,7 @@ export const analyzeSource = (source: string, filePath: string): SourceFunctionC
 	const functions = transformSource(source, { filePath })?.delta.functions ?? [];
 	const skippedByReason: Record<string, number> = {};
 
-    let instrumentable = 0;
+	let instrumentable = 0;
 	for (const fn of functions) {
 		if (fn.instrumented === false) {
 			const reason = fn.skipReason ?? 'unknown';
@@ -26,5 +26,5 @@ export const analyzeSource = (source: string, filePath: string): SourceFunctionC
 		instrumentable += 1;
 	}
 
-    return { total: functions.length, instrumentable, skippedByReason };
+	return { total: functions.length, instrumentable, skippedByReason };
 };

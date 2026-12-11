@@ -39,12 +39,22 @@ const toFilePath = (source: string, generatedPath: string): string => {
 	return isAbsolute(source) ? source : join(dirname(generatedPath), source);
 };
 
-export const sourceMapPayloadForCache = (generatedPath: string, source: string): string => {
+export const sourceMapPayloadOf = (generatedPath: string, source: string): string => {
 	try {
 		return sourceMapFor(generatedPath, source)?.payload ?? '';
 	} catch {
 		return '';
 	}
+};
+
+/** Moves the module's own source map inline, where the transform finds it and composes with it. */
+export const withInlineSourceMap = (code: string, filePath: string): string => {
+	const map = sourceMapPayloadOf(filePath, code);
+	if (!map) return code;
+
+	const encoded = Buffer.from(map).toString('base64');
+
+	return `${code}\n//# sourceMappingURL=data:application/json;base64,${encoded}\n`;
 };
 
 export const createSourceMapLocationMapper = (

@@ -3,15 +3,23 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LEAST_UPPER_BOUND, originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import type { RawFrame } from '../parse-stack/raw-frame';
+import type { SourceLocator } from '../source-identity/source-identity';
+import { readBundledSources, withoutBundlerSuffix } from './bundled-sources';
 import type { ResolvedFrame, ResolveSourceMapsResult } from './resolved-frame';
+
+type LoadedMap = {
+	traceMap: TraceMap;
+	bundledSources: Map<string, SourceLocator>;
+};
 
 const SOURCE_EXT = /\.(ts|tsx|mts|cts)$/i;
 const SOURCEMAP_COMMENT =
 	/(?:\/\/[#@][ \t]*sourceMappingURL=([^\s'"]+)|\/\*[#@][ \t]*sourceMappingURL=([^\s*'"]+)[ \t]*\*\/)\s*$/;
 
 const MAX_MAP_CACHE = 64;
-const MAX_MAP_CACHE_BYTES = 8 * 1024 * 1024;
-const mapCache = new Map<string, TraceMap | null>();
+const MAX_MAP_CACHE_BYTES = 32 * 1024 * 1024;
+
+const mapCache = new Map<string, LoadedMap | null>();
 const mapCacheBytesByPath = new Map<string, number>();
 let mapCacheBytes = 0;
 
@@ -24,7 +32,7 @@ const evictOldestMap = () => {
 	return true;
 };
 
-const setMapCache = (generatedPath: string, map: TraceMap | null, bytes: number) => {
+const setMapCache = (generatedPath: string, map: LoadedMap | null, bytes: number) => {
 	const previous = mapCacheBytesByPath.get(generatedPath) ?? 0;
 	if (mapCache.has(generatedPath)) {
 		mapCache.delete(generatedPath);
@@ -108,7 +116,14 @@ const readMapPayload = async (generatedPath: string): Promise<string | null> => 
 	}
 };
 
-const loadTraceMap = async (generatedPath: string): Promise<TraceMap | null> => {
+const parseMap = (payload: string): LoadedMap => {
+	const json = JSON.parse(payload);
+	const traceMap = new TraceMap(json);
+
+	return { traceMap, bundledSources: readBundledSources(traceMap, json) };
+};
+
+const loadTraceMap = async (generatedPath: string): Promise<LoadedMap | null> => {
 	const cached = mapCache.get(generatedPath);
 	if (cached !== undefined) {
 		const bytes = mapCacheBytesByPath.get(generatedPath) ?? 0;
@@ -126,7 +141,7 @@ const loadTraceMap = async (generatedPath: string): Promise<TraceMap | null> => 
 	}
 
 	try {
-		const map = new TraceMap(payload);
+		const map = parseMap(payload);
 		setMapCache(generatedPath, map, payload.length);
 		return map;
 	} catch {
@@ -149,25 +164,33 @@ const resolveFrame = async (raw: RawFrame): Promise<ResolvedFrame> => {
 	if (raw.line === undefined || !isResolvableFile(raw.file)) return base;
 
 	const generatedPath = toPath(raw.file);
-	const map = await loadTraceMap(generatedPath);
-	if (!map) return base;
+	const loaded = await loadTraceMap(generatedPath);
+	if (!loaded) return base;
+
+	const { traceMap, bundledSources } = loaded;
 
 	const column = raw.column ?? 0;
-	let pos = originalPositionFor(map, { line: raw.line, column });
+	let pos = originalPositionFor(traceMap, { line: raw.line, column });
 	// column 0 often has no exact mapping — take the next mapping on the line
 	if ((!pos.source || pos.line == null) && column === 0) {
-		pos = originalPositionFor(map, { line: raw.line, column: 0, bias: LEAST_UPPER_BOUND });
+		pos = originalPositionFor(traceMap, { line: raw.line, column: 0, bias: LEAST_UPPER_BOUND });
 	}
 	if (!pos.source || pos.line == null) return base;
 
+	const original = {
+		file: isAbsolute(pos.source) ? pos.source : join(dirname(generatedPath), pos.source),
+		line: pos.line,
+		column: pos.column ?? undefined,
+		name: pos.name ?? undefined,
+	};
+
+	const bundledSource = bundledSources.get(pos.source);
+	if (!bundledSource) return { ...base, original };
+
 	return {
 		...base,
-		original: {
-			file: isAbsolute(pos.source) ? pos.source : join(dirname(generatedPath), pos.source),
-			line: pos.line,
-			column: pos.column ?? undefined,
-			name: pos.name ?? undefined,
-		},
+		function: withoutBundlerSuffix(base.function),
+		original: { ...original, source: bundledSource },
 	};
 };
 

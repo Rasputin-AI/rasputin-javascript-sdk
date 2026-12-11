@@ -24,7 +24,7 @@ import type {
 } from '@rasputin-ai/instrumentation';
 import { transformSource } from '@rasputin-ai/instrumentation';
 import { SDK_VERSION } from '../sdk-meta';
-import { sourceMapPayloadForCache } from './source-map-locations';
+import { sourceMapPayloadOf } from './source-map-locations';
 
 type CachedFunction = Omit<RawManifestFunction, 'paramNames'> & { paramNames: string[] };
 
@@ -126,7 +126,7 @@ const cacheKey = (
 		.update('\0')
 		.update(source)
 		.update('\0')
-		.update(sourceMapPayloadForCache(filePath, source))
+		.update(sourceMapPayloadOf(filePath, source))
 		.update('\0')
 		.update(verifyTransform ? '1' : '0')
 		.update('\0')

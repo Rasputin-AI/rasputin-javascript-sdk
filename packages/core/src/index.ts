@@ -145,6 +145,7 @@ export type {
 	SourceVerificationIssue,
 } from './instrumentation-manifest/instrumentation-manifest-types';
 export { INSTRUMENTATION_MANIFEST_SCHEMA_VERSION } from './instrumentation-manifest/instrumentation-manifest-types';
+export { uploadBuildManifest } from './instrumentation-manifest/upload-build-manifest';
 export { uploadInstrumentationManifest } from './instrumentation-manifest/upload-instrumentation-manifest';
 export type { Frame } from './normalize-frames/normalize-frames';
 export { normalizeFrames } from './normalize-frames/normalize-frames';
@@ -158,6 +159,8 @@ export { parseStack } from './parse-stack/parse-stack';
 export type { RawFrame } from './parse-stack/raw-frame';
 export { repoRootFrom } from './repo-root/repo-root-from';
 export { resolveRepoRoot } from './repo-root/resolve-repo-root';
+export type { BundledSources } from './resolve-source-maps/bundled-sources';
+export { BUNDLED_SOURCES_FIELD } from './resolve-source-maps/bundled-sources';
 export { resolveSourceMaps } from './resolve-source-maps/resolve-source-maps';
 export type {
 	ResolvedFrame,

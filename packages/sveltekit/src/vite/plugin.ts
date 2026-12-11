@@ -2,7 +2,7 @@
  * Vite coordinator for SvelteKit SSR builds. Client bundles are not transformed.
  * The machine running Vite is not assumed to be the deployment runtime.
  */
-import type { RasputinEnvironment } from '@rasputin-ai/core';
+import { type RasputinEnvironment, uploadBuildManifest } from '@rasputin-ai/core';
 import type { Plugin } from 'vite';
 import { decideSvelteSsrFunction, recognizeSvelteSsrModule } from '../compiler/ssr-policy';
 import { normalizeExplicitCompileId } from './build-identity';
@@ -11,10 +11,7 @@ import { isApplicationJsPath, isCompiledSveltePath } from './module-kind';
 import { isRasputinSdkPath, normalizeModulePath } from './rasputin-sdk-path';
 import { createTargetState, forgetModule } from './target-state';
 import { instrumentServerModule } from './transform-module';
-import {
-	snapshotServerInstrumentationManifest,
-	uploadServerBuildManifest,
-} from './upload-build-artifacts';
+import { snapshotServerInstrumentationManifest } from './upload-build-artifacts';
 
 export type RasputinSvelteKitViteOptions = {
 	enabled?: boolean;
@@ -92,7 +89,7 @@ export const rasputin = (options: RasputinSvelteKitViteOptions): Plugin[] => {
 		async generateBundle() {
 			if (identify(this) !== 'ssr' || command !== 'build') return;
 			try {
-				await uploadServerBuildManifest({
+				await uploadBuildManifest({
 					manifest: snapshotServerInstrumentationManifest(server),
 					release,
 					projectApiKey: options.projectApiKey,

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { foldSyntheticFrames } from '../parse-stack/fold-synthetic-frames';
 import type { ResolvedFrame } from '../resolve-source-maps/resolved-frame';
 import {
+	type SourceLocator,
 	type SourcePosition,
 	sourceDisplayPath,
 	sourceLocatorFromFile,
@@ -67,6 +68,17 @@ const normalizeFile = (
 	return { file: absolute, absolute, underRoot: false };
 };
 
+/** A package recorded at build time wins: a deployed bundle has no `package.json` to read it from. */
+const originalLocator = (
+	recorded: SourceLocator | undefined,
+	absolute: string | undefined,
+): SourceLocator | undefined => {
+	if (recorded) return recorded;
+	if (!absolute) return undefined;
+
+	return sourceLocatorFromFile(absolute);
+};
+
 const isInApp = (
 	file: string,
 	absolute: string | undefined,
@@ -90,12 +102,12 @@ export const normalizeFrames = (
 	return foldSyntheticFrames(frames).map((frame) => {
 		const generated = normalizeFile(frame.generated.file, appRoot);
 		const original = frame.original ? normalizeFile(frame.original.file, appRoot) : undefined;
-		const generatedSource = generated.absolute
+
+        const generatedSource = generated.absolute
 			? sourceLocatorFromFile(generated.absolute)
 			: undefined;
-		const originalSource = original?.absolute
-			? sourceLocatorFromFile(original.absolute)
-			: undefined;
+
+        const originalSource = originalLocator(frame.original?.source, original?.absolute);
 
 		const preferred = original ?? generated;
 		const locator = originalSource ?? generatedSource;

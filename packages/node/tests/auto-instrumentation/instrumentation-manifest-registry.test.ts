@@ -4,7 +4,6 @@ import { functionMetricsTraceDeclaration } from '@rasputin-ai/core';
 import { type InstrumentationManifestDelta, transformSource } from '@rasputin-ai/instrumentation';
 import { encodeFunctionPlan } from '@rasputin-ai/recorder';
 import {
-	paramsForRuntimeFunction,
 	recordInstrumentationManifestDelta,
 	recordPrebuiltInstrumentationManifest,
 	resetInstrumentationManifestRegistry,
@@ -145,16 +144,5 @@ describe('instrumentation manifest registry', () => {
 		});
 
 		expect(snapshotInstrumentationManifest()?.sources[0]?.packageRelativePath).toBe('src/app.ts');
-	});
-
-	test('looks up Node params from the registry for recordings', () => {
-		const filePath = resolve('packages/node/src/orders.ts');
-		const fail = functionDelta(filePath, 'fail', 4, 19);
-		recordInstrumentationManifestDelta(filePath, {
-			functions: [fail],
-			callSites: [],
-			destructures: [],
-		});
-		expect(paramsForRuntimeFunction(fail.functionId)).toEqual([{ kind: 'identifier', name: 'id' }]);
 	});
 });

@@ -5,6 +5,7 @@
  * `@rasputin-ai/recorder/runtime` instead of this file.
  */
 import {
+	type InstrumentationParamBinding,
 	type RuntimeFunctionDefinition,
 	runtimeFunctionId,
 	sourceLocatorFromFile,
@@ -12,6 +13,8 @@ import {
 import {
 	type EncodedFunctionPlan,
 	encodedPlanHasPreBodyParameterEvaluation,
+	encodedPlanParams,
+	withParams,
 } from './encoded-function-plan';
 
 export type AutomaticFunctionSource = {
@@ -19,15 +22,19 @@ export type AutomaticFunctionSource = {
 	name: string;
 	line: number;
 	column: number;
+	/** Parameter names, carried in the plan so that build-time instrumented apps keep them. */
+	params?: InstrumentationParamBinding[];
 };
 
 export const encodeFunctionPlan = (source: AutomaticFunctionSource): EncodedFunctionPlan => {
 	const locator = sourceLocatorFromFile(source.filePath);
-	const definition = {
+
+    const definition = {
 		name: source.name,
 		...(locator ? { source: { ...locator, line: source.line, column: source.column } } : {}),
 	};
-	return [
+
+    const plan: EncodedFunctionPlan = [
 		runtimeFunctionId(definition),
 		source.name,
 		locator?.packageName ?? null,
@@ -35,6 +42,10 @@ export const encodeFunctionPlan = (source: AutomaticFunctionSource): EncodedFunc
 		source.line,
 		source.column,
 	];
+
+	if (!source.params?.length) return plan;
+
+	return withParams(plan, source.params);
 };
 
 export const definitionFromEncodedPlan = (plan: EncodedFunctionPlan): RuntimeFunctionDefinition => {
@@ -47,10 +58,14 @@ export const definitionFromEncodedPlan = (plan: EncodedFunctionPlan): RuntimeFun
 				...(column == null ? {} : { column }),
 			}
 		: undefined;
+
+    const params = encodedPlanParams(plan);
+
 	return {
 		functionId,
 		name,
 		...(source ? { source } : {}),
+		...(params ? { params } : {}),
 		...(encodedPlanHasPreBodyParameterEvaluation(plan)
 			? { parentAttribution: 'pre_body_parameter_evaluation' as const }
 			: {}),

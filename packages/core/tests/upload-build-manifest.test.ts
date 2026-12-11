@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { INSTRUMENTATION_MANIFEST_SCHEMA_VERSION } from '@rasputin-ai/core';
-import { uploadServerBuildManifest } from '../../src/vite/upload-build-artifacts';
+import { INSTRUMENTATION_MANIFEST_SCHEMA_VERSION, uploadBuildManifest } from '../src/index';
 
 const API_URL = 'http://rasputin.test';
 const previousFetch = globalThis.fetch;
@@ -9,7 +8,7 @@ afterEach(() => {
 	globalThis.fetch = previousFetch;
 });
 
-describe('uploadServerBuildManifest', () => {
+describe('uploadBuildManifest', () => {
 	test('treats a stored preflight as a successful build upload', async () => {
 		const urls: string[] = [];
 		globalThis.fetch = (async (input: string | URL | Request) => {
@@ -24,7 +23,7 @@ describe('uploadServerBuildManifest', () => {
 		}) as typeof fetch;
 
 		expect(
-			await uploadServerBuildManifest({
+			await uploadBuildManifest({
 				manifest: {
 					schema_version: INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
 					sources: [],

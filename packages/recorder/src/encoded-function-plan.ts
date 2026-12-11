@@ -4,6 +4,8 @@
  * Browser emit may ship empty plans and resolve names from build identities.
  * Path and position fields stay available for Node and for artifacts.
  */
+import type { InstrumentationParamBinding } from '@rasputin-ai/core';
+
 export type EncodedFunctionPlan = readonly [
 	functionId: string,
 	name: string,
@@ -15,38 +17,48 @@ export type EncodedFunctionPlan = readonly [
 	preBodyParameterEvaluation?: 1,
 	skipEvents?: 1,
 	reactiveSparse?: 1,
+	params?: InstrumentationParamBinding[],
 ];
 
-export const encodedPlanOmitsCallValues = (plan: EncodedFunctionPlan): boolean => plan[6] === 1;
+const OMIT_CALL_VALUES = 6;
+const PRE_BODY_PARAMETER_EVALUATION = 7;
+const PARAMS = 10;
+
+const withElement = (
+	plan: EncodedFunctionPlan,
+	index: number,
+	value: unknown,
+): EncodedFunctionPlan => {
+	const next: unknown[] = [...plan];
+	next[index] = value;
+
+	return next as unknown as EncodedFunctionPlan;
+};
+
+export const encodedPlanOmitsCallValues = (plan: EncodedFunctionPlan): boolean =>
+	plan[OMIT_CALL_VALUES] === 1;
 
 export const encodedPlanHasPreBodyParameterEvaluation = (plan: EncodedFunctionPlan): boolean =>
-	plan[7] === 1;
+	plan[PRE_BODY_PARAMETER_EVALUATION] === 1;
 
 export const encodedPlanSkipsEvents = (plan: EncodedFunctionPlan): boolean => plan[8] === 1;
 
 export const encodedPlanIsReactiveSparse = (plan: EncodedFunctionPlan): boolean => plan[9] === 1;
 
-export const withOmittedCallValues = (plan: EncodedFunctionPlan): EncodedFunctionPlan => [
-	plan[0],
-	plan[1],
-	plan[2],
-	plan[3],
-	plan[4],
-	plan[5],
-	1,
-	plan[7],
-];
+export const encodedPlanParams = (
+	plan: EncodedFunctionPlan,
+): InstrumentationParamBinding[] | undefined => plan[PARAMS] ?? undefined;
 
-export const withPreBodyParameterEvaluation = (plan: EncodedFunctionPlan): EncodedFunctionPlan => [
-	plan[0],
-	plan[1],
-	plan[2],
-	plan[3],
-	plan[4],
-	plan[5],
-	plan[6],
-	1,
-];
+export const withOmittedCallValues = (plan: EncodedFunctionPlan): EncodedFunctionPlan =>
+	withElement(plan, OMIT_CALL_VALUES, 1);
+
+export const withPreBodyParameterEvaluation = (plan: EncodedFunctionPlan): EncodedFunctionPlan =>
+	withElement(plan, PRE_BODY_PARAMETER_EVALUATION, 1);
+
+export const withParams = (
+	plan: EncodedFunctionPlan,
+	params: InstrumentationParamBinding[],
+): EncodedFunctionPlan => withElement(plan, PARAMS, params);
 
 export const compactRuntimeFunctionId = (moduleIndex: number, planIndex: number): string =>
 	`${moduleIndex}.${planIndex}`;

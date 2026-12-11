@@ -55,6 +55,11 @@ export type TransformSourceOptions = {
 	}) => TransformFunctionDecision | undefined;
 	/** When set, the transform also records function-metric declarations for this artifact. */
 	functionMetrics?: boolean;
+	/**
+	 * Map every token, not just each line. Needed when this map is composed with another one, which
+	 * can only keep the positions that both of them have.
+	 */
+	mapEveryToken?: boolean;
 };
 
 const RASPUTIN_INSTRUMENTATION_MARKER = 'rasputin.instrumented.v3';
@@ -257,13 +262,16 @@ const collectWrappedFunction = (
 	const end = mappedLocation(sourceFile, node.end, absolutePath, mapLocation) ?? start;
 	const name = functionName(node, sourceFile).replace(/@\d+:\d+$/, '');
 	const { params, paramNames } = collectFunctionParams(node, sourceFile);
-	const plan = encodeFunctionPlan({
+
+    const plan = encodeFunctionPlan({
 		filePath: start.filePath,
 		name,
 		line: start.line,
 		column: start.column,
+		params,
 	});
-	return {
+
+    return {
 		plan,
 		functionId: plan[0],
 		filePath: start.filePath,
@@ -663,8 +671,21 @@ export const transformSource = (
 		return refuseTransformed();
 	}
 	return withDeclarations({
-		code: attachInlineSourceMap(source, transformed, options.filePath, edits, basename),
+		code: attachInlineSourceMap(
+			source,
+			transformed,
+			options.filePath,
+			edits,
+			basename,
+			options.mapEveryToken,
+		),
 		delta,
-		map: exactTransformMap(source, transformed, basename(options.filePath), edits),
+		map: exactTransformMap(
+			source,
+			transformed,
+			basename(options.filePath),
+			edits,
+			options.mapEveryToken,
+		),
 	});
 };

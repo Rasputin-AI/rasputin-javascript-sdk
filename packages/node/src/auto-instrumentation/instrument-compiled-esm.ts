@@ -19,7 +19,7 @@ import {
 	snapshotInstrumentationManifest,
 } from './instrumentation-manifest-registry';
 import { isApplicationSource } from './source-classification';
-import { createSourceMapLocationMapper } from './source-map-locations';
+import { createSourceMapLocationMapper, withInlineSourceMap } from './source-map-locations';
 
 const compiledJavaScript = /\.[cm]?js$/i;
 
@@ -88,17 +88,26 @@ export const instrumentCompiledDirectory = (
 			continue;
 		}
 
-		const transformed = transformSource(source, {
+		// The rewritten file gets a new source map, which has to lead on to the original files.
+		const mappedSource = withInlineSourceMap(source, filePath);
+
+        const transformed = transformSource(mappedSource, {
 			filePath,
-			mapLocation: createSourceMapLocationMapper(filePath, source),
+			mapLocation: createSourceMapLocationMapper(filePath, mappedSource),
 			functionMetrics: true,
+			mapEveryToken: true,
 		});
-		if (!transformed) continue;
+
+        if (!transformed) continue;
 
 		const outputPath = join(outputDir, relative(inputDir, filePath));
+		// Nothing to rewrite leaves the file as the compiler wrote it.
+		let code = source;
+		if (transformed.code !== mappedSource) code = transformed.code;
+
 		writeText(
 			outputPath,
-			withFunctionMetricDeclarationRegistration(transformed.code, transformed.declarations),
+			withFunctionMetricDeclarationRegistration(code, transformed.declarations),
 		);
 		recordInstrumentationManifestDelta(filePath, transformed.delta);
 		transformedFiles.push(outputPath);

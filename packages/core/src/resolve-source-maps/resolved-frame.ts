@@ -1,3 +1,5 @@
+import type { SourceLocator } from '../source-identity/source-identity';
+
 /** A file position before or after source-map resolution. */
 type FramePosition = {
 	file: string;
@@ -11,7 +13,8 @@ type FramePosition = {
  */
 export type ResolvedFrame = {
 	generated: FramePosition;
-	original?: FramePosition & { name?: string };
+	/** `source` is only set when the source map says which package the file came from. */
+	original?: FramePosition & { name?: string; source?: SourceLocator };
 	function?: string;
 };
 

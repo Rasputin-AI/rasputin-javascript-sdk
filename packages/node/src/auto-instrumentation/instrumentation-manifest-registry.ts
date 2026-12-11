@@ -8,7 +8,6 @@ import {
 	INSTRUMENTATION_MANIFEST_SCHEMA_VERSION,
 	type InstrumentationManifestContent,
 	type InstrumentationManifestSourceFile,
-	type InstrumentationParamBinding,
 	sourceLocatorFromFile,
 	sourceLocatorKey,
 } from '@rasputin-ai/core';
@@ -34,10 +33,6 @@ type InstrumentationManifestRegistry = {
 	alreadyInstrumented: number;
 	onDirty?: () => void;
 	snapshotCache?: SnapshotCache;
-	paramsCache?: {
-		generation: number;
-		params: Map<string, InstrumentationParamBinding[]>;
-	};
 };
 
 type SnapshotOptions = {
@@ -261,29 +256,6 @@ export const snapshotInstrumentationManifest = (
 			: {}),
 		sources: [...sources.values()],
 	});
-};
-
-const collectParamsByFunctionId = (): Map<string, InstrumentationParamBinding[]> => {
-	const registry = getRegistry();
-	if (registry.paramsCache?.generation === registry.generation) return registry.paramsCache.params;
-
-	const params = new Map<string, InstrumentationParamBinding[]>();
-	for (const delta of registry.files.values()) {
-		for (const fn of delta.functions) {
-			if (!fn.params || fn.params.length === 0) continue;
-			const definition = definitionFromEncodedPlan(fn.plan);
-			params.set(definition.functionId, fn.params);
-		}
-	}
-	registry.paramsCache = { generation: registry.generation, params };
-	return params;
-};
-
-export const paramsForRuntimeFunction = (
-	functionId: string,
-): InstrumentationParamBinding[] | undefined => {
-	const params = collectParamsByFunctionId().get(functionId);
-	return params && params.length > 0 ? params : undefined;
 };
 
 export const markInstrumentationManifestUploaded = (generation: number): void => {

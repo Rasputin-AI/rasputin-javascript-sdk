@@ -22,7 +22,6 @@ import {
 	passthroughHandle,
 	runExactlyOnce,
 } from '@rasputin-ai/recorder';
-import { paramsForRuntimeFunction } from '../auto-instrumentation/instrumentation-manifest-registry';
 import type { ExecutionMetricsState } from '../execution-metrics/execution-metrics-collector';
 import { createMetricsOnlyRuntime } from '../function-metrics/create-metrics-only-runtime';
 import { functionMetricDeclarationFor } from '../function-metrics/function-metric-declaration-registry';
@@ -960,17 +959,15 @@ export const createExecutionRecorder = (
 		if (cached) return cached;
 		const prepared = plans.map((encoded) => {
 			const definition = definitionFromEncodedPlan(encoded);
-			const params = paramsForRuntimeFunction(definition.functionId);
-			const withParams = params && params.length > 0 ? { ...definition, params } : definition;
 
 			return storePlan({
 				runtimePlanId: nextRuntimePlanId++,
-				definition: withParams,
-				functionId: withParams.functionId,
-				excluded: excludesSource(withParams),
-				estimatedCallBytes: estimatedCallBytesFor(withParams.functionId),
+				definition,
+				functionId: definition.functionId,
+				excluded: excludesSource(definition),
+				estimatedCallBytes: estimatedCallBytesFor(definition.functionId),
 				omitCallValues: encodedPlanOmitsCallValues(encoded),
-				metricsDeclaration: functionMetricDeclarationFor(withParams.functionId),
+				metricsDeclaration: functionMetricDeclarationFor(definition.functionId),
 			});
 		});
 		preparedModules.set(plans, prepared);
