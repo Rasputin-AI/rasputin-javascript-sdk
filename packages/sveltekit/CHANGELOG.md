@@ -1,5 +1,30 @@
 # @rasputin-ai/sveltekit
 
+## 1.1.0
+
+### Minor Changes
+
+- 180aa16: `dynamicDurationSampling` is now on by default to keep overhead low: every call and failure is still counted, but only a sample of calls is timed. Set it to `false` to time every call.
+
+### Patch Changes
+
+- 63bf7d1: Add support for bundled and minified server apps with `rasputin()` from `@rasputin-ai/node/bundler`, for Rolldown, tsdown, Vite (SSR builds) and Rollup. Stack traces keep their function and package names, and source maps are turned on when the build has not set them.
+
+  Apps instrumented while they are built, including SvelteKit, now record argument names.
+
+- 5cb7080: Fix a startup crash (`Cannot access '__rasputinRun__' before initialization`) when a circular import calls an instrumented function before its module has finished loading.
+- Updated dependencies [63bf7d1]
+- Updated dependencies [180aa16]
+- Updated dependencies [5cb7080]
+- Updated dependencies [602dd79]
+- Updated dependencies [63bf7d1]
+- Updated dependencies [82050a3]
+- Updated dependencies [a96c798]
+- Updated dependencies [180aa16]
+- Updated dependencies [180aa16]
+  - @rasputin-ai/node@1.1.0
+  - @rasputin-ai/core@1.1.0
+
 ## 1.0.2
 
 ### Patch Changes

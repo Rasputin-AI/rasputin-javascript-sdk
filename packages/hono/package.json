@@ -1,6 +1,6 @@
 {
 	"name": "@rasputin-ai/hono",
-	"version": "1.0.2",
+	"version": "1.1.0",
 	"description": "Official Rasputin AI SDK for Hono 4.8+.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -46,8 +46,8 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"@rasputin-ai/core": "1.0.2",
-		"@rasputin-ai/node": "1.0.2"
+		"@rasputin-ai/core": "1.1.0",
+		"@rasputin-ai/node": "1.1.0"
 	},
 	"peerDependencies": {
 		"hono": ">=4.8.0 <5"

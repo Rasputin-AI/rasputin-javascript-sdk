@@ -1,5 +1,25 @@
 # @rasputin-ai/fastify
 
+## 1.1.0
+
+### Minor Changes
+
+- 180aa16: Import the bundler plugins from the framework package: `@rasputin-ai/express/bundler` and `@rasputin-ai/express/esbuild`, and the same for Fastify, Hono and Elysia. Apps do not need to install `@rasputin-ai/node` themselves.
+
+### Patch Changes
+
+- Updated dependencies [63bf7d1]
+- Updated dependencies [180aa16]
+- Updated dependencies [5cb7080]
+- Updated dependencies [602dd79]
+- Updated dependencies [63bf7d1]
+- Updated dependencies [82050a3]
+- Updated dependencies [a96c798]
+- Updated dependencies [180aa16]
+- Updated dependencies [180aa16]
+  - @rasputin-ai/node@1.1.0
+  - @rasputin-ai/core@1.1.0
+
 ## 1.0.2
 
 ### Patch Changes
