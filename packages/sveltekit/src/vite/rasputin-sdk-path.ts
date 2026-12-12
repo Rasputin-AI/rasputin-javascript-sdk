@@ -11,6 +11,7 @@ const RASPUTIN_PACKAGES = [
 	'express',
 	'fastify',
 	'hono',
+	'koa',
 	'sveltekit',
 ] as const;
 

@@ -43,6 +43,7 @@ const syncPackage = (name: SdkPackageName, version: string) => {
 		name === 'express' ||
 		name === 'fastify' ||
 		name === 'hono' ||
+		name === 'koa' ||
 		name === 'sveltekit'
 	) {
 		pkg.dependencies = {

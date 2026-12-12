@@ -1,0 +1,64 @@
+{
+	"name": "@rasputin-ai/koa",
+	"version": "1.0.2",
+	"description": "Official Rasputin AI SDK for Koa 2 and 3.",
+	"license": "Apache-2.0",
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		},
+		"./instrument/bun": {
+			"types": "./dist/instrument/bun.d.ts",
+			"import": "./dist/instrument/bun.js",
+			"default": "./dist/instrument/bun.js"
+		},
+		"./instrument/node": {
+			"types": "./dist/instrument/node.d.ts",
+			"import": "./dist/instrument/node.js",
+			"default": "./dist/instrument/node.js"
+		},
+		"./bundler": {
+			"types": "./dist/bundler.d.ts",
+			"import": "./dist/bundler.js",
+			"default": "./dist/bundler.js"
+		},
+		"./esbuild": {
+			"types": "./dist/esbuild.d.ts",
+			"import": "./dist/esbuild.js",
+			"default": "./dist/esbuild.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "bun ../../scripts/build-package.ts .",
+		"prepublishOnly": "npm run build && bun ../../scripts/check-lockstep-versions.ts",
+		"pack:check": "npm run build && npm pack --dry-run",
+		"typecheck": "bun ../../scripts/generate-sdk-meta.ts . && bunx tsc --noEmit",
+		"lint": "biome check .",
+		"test": "bun test"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"dependencies": {
+		"@rasputin-ai/core": "1.0.2",
+		"@rasputin-ai/node": "1.0.2"
+	},
+	"peerDependencies": {
+		"koa": ">=2 <4"
+	},
+	"devDependencies": {
+		"@rasputin-ai/core": "workspace:*",
+		"@rasputin-ai/node": "workspace:*",
+		"@types/bun": "1.4.5",
+		"@types/koa": "3.0.1",
+		"@types/node": "22.13.10",
+		"koa": "3.0.1",
+		"typescript": "5"
+	}
+}

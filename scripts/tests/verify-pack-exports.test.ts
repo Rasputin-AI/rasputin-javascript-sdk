@@ -26,6 +26,10 @@ describe('collectPackExportErrors', () => {
 		expect(collectPackExportErrors('hono')).toEqual([]);
 	});
 
+	test('koa exports only reference published dist files', () => {
+		expect(collectPackExportErrors('koa')).toEqual([]);
+	});
+
 	test('sveltekit exports only reference published dist files', () => {
 		expect(collectPackExportErrors('sveltekit')).toEqual([]);
 	});

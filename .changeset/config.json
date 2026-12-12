@@ -10,6 +10,7 @@
 			"@rasputin-ai/express",
 			"@rasputin-ai/fastify",
 			"@rasputin-ai/hono",
+			"@rasputin-ai/koa",
 			"@rasputin-ai/sveltekit"
 		]
 	],

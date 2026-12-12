@@ -14,11 +14,12 @@ const manifests = (): SdkLockstepManifests => ({
 	express: readPackageJson('express'),
 	fastify: readPackageJson('fastify'),
 	hono: readPackageJson('hono'),
+	koa: readPackageJson('koa'),
 	sveltekit: readPackageJson('sveltekit'),
 });
 
 describe('check-lockstep-versions', () => {
-	test('passes when core, node, elysia, express, fastify, hono, and sveltekit share one version', () => {
+	test('passes when core, node, elysia, express, fastify, hono, koa, and sveltekit share one version', () => {
 		expect(collectLockstepErrors()).toEqual([]);
 	});
 

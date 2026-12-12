@@ -35,6 +35,7 @@ jobs:
               - 'packages/express/**'
               - 'packages/fastify/**'
               - 'packages/hono/**'
+              - 'packages/koa/**'
               - 'packages/sveltekit/**'
             pack_smoke:
               - 'packages/core/**'
@@ -45,6 +46,7 @@ jobs:
               - 'packages/express/**'
               - 'packages/fastify/**'
               - 'packages/hono/**'
+              - 'packages/koa/**'
               - 'packages/sveltekit/**'
               - 'pack-smoke/**'
 

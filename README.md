@@ -21,6 +21,7 @@ Most apps install one framework package. `@rasputin-ai/core` is the shared imple
 | [`@rasputin-ai/express`](https://www.npmjs.com/package/@rasputin-ai/express) | [Express](https://rasputinai.dev/docs/sdks/express/installation) |
 | [`@rasputin-ai/fastify`](https://www.npmjs.com/package/@rasputin-ai/fastify) | [Fastify](https://rasputinai.dev/docs/sdks/fastify/installation) |
 | [`@rasputin-ai/hono`](https://www.npmjs.com/package/@rasputin-ai/hono) | [Hono](https://rasputinai.dev/docs/sdks/hono/installation) |
+| [`@rasputin-ai/koa`](https://www.npmjs.com/package/@rasputin-ai/koa) | [Koa](https://rasputinai.dev/docs/sdks/koa/installation) |
 | [`@rasputin-ai/sveltekit`](https://www.npmjs.com/package/@rasputin-ai/sveltekit) | [SvelteKit](https://rasputinai.dev/docs/sdks/sveltekit/installation) |
 | [`@rasputin-ai/core`](https://www.npmjs.com/package/@rasputin-ai/core) | Shared capture, stack parsing, and ingest |
 
