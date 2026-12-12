@@ -139,10 +139,10 @@
     },
     "packages/koa": {
       "name": "@rasputin-ai/koa",
-      "version": "1.0.2",
+      "version": "1.1.0",
       "dependencies": {
-        "@rasputin-ai/core": "1.0.2",
-        "@rasputin-ai/node": "1.0.2",
+        "@rasputin-ai/core": "1.1.0",
+        "@rasputin-ai/node": "1.1.0",
       },
       "devDependencies": {
         "@rasputin-ai/core": "workspace:*",
@@ -1294,10 +1294,6 @@
     "@rasputin-ai/hono/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
     "@rasputin-ai/instrumentation/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
-
-    "@rasputin-ai/koa/@rasputin-ai/core": ["@rasputin-ai/core@1.0.2", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.31" } }, "sha512-wuZCG8o49Lf5xTyxvy2WZYrQ34/DzqrSPm7fCa1jUA192Fl8UuZtfb0wiqmmMeqUmU6IR2xK97h4c9EyFC38vA=="],
-
-    "@rasputin-ai/koa/@rasputin-ai/node": ["@rasputin-ai/node@1.0.2", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.31", "@rasputin-ai/core": "1.0.2", "typescript": "5" }, "bin": { "rasputin-instrument": "dist/instrument/build.js" } }, "sha512-FduOAKqg70ARuKv/y1MlRhEAEV3BTQYFO1IjcfZgS6stIVemV85dMrfb+pFmYgg1pdmii/v/IeaRfV256HvO/Q=="],
 
     "@rasputin-ai/koa/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
