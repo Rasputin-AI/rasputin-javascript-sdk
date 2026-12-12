@@ -1,6 +1,6 @@
 {
 	"name": "@rasputin-ai/elysia",
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"description": "Official Rasputin AI SDK for Elysia.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -46,8 +46,8 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"@rasputin-ai/core": "1.1.0",
-		"@rasputin-ai/node": "1.1.0"
+		"@rasputin-ai/core": "1.2.0",
+		"@rasputin-ai/node": "1.2.0"
 	},
 	"peerDependencies": {
 		"elysia": ">=1.4.0 <2"
