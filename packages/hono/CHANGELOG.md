@@ -1,5 +1,12 @@
 # @rasputin-ai/hono
 
+## 1.2.0
+
+### Patch Changes
+
+- @rasputin-ai/core@1.2.0
+- @rasputin-ai/node@1.2.0
+
 ## 1.1.0
 
 ### Minor Changes
