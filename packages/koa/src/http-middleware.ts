@@ -179,14 +179,29 @@ const watchAppErrors = (client: RasputinNodeClient, ctx: Context) => {
 	});
 };
 
+// Without request recording there is no scope, but thrown errors are still reported.
+const captureWithoutScope = (client: RasputinNodeClient, ctx: Context, error: unknown) => {
+	try {
+		const request = requestLabels(ctx, { error, escaped: true });
+		client.captureException(error, { request });
+	} catch {
+		// SDK must never throw into the host app.
+	}
+};
+
 export const createKoaMiddleware = (
 	client: RasputinNodeClient,
 	runtime: ExecutionRuntime,
 	wrapRequests: boolean,
 ): Middleware => {
 	if (!wrapRequests) {
-		return async (_ctx, next) => {
-			await next();
+		return async (ctx, next) => {
+			try {
+				await next();
+			} catch (error) {
+				captureWithoutScope(client, ctx, error);
+				throw error;
+			}
 		};
 	}
 
